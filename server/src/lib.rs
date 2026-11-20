@@ -11,6 +11,7 @@ pub mod extract;
 pub mod hostops;
 pub mod jobs;
 pub mod live;
+pub mod monitoring;
 pub mod notify;
 pub mod oidc;
 pub mod ratelimit;

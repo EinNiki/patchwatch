@@ -69,7 +69,7 @@ pub async fn roles(_: Authed<authz::p::UsersManage>) -> Json<Value> {
     use Permission::*;
     // (Gruppe, [(Recht, Beschriftung, Erklärung)]): Quelle der Wahrheit für die Oberfläche (Schalter und Vorlagen).
     type Entry = (Permission, &'static str, &'static str);
-    let groups: [(&str, &[Entry]); 7] = [
+    let groups: [(&str, &[Entry]); 8] = [
         (
             "Hosts",
             &[
@@ -88,6 +88,14 @@ pub async fn roles(_: Authed<authz::p::UsersManage>) -> Json<Value> {
             &[
                 (ContainersRead, "Container ansehen", "Docker-Container und Image-Versionen der Hosts lesen."),
                 (ContainersCheck, "Image-Versionen prüfen", "Eine Prüfung der Image-Versionen bei der Registry anstoßen (es wird nie etwas aktualisiert)."),
+            ],
+        ),
+        (
+            "Monitoring",
+            &[
+                (MonitoringRead, "Checks ansehen", "Zustand, Verlauf, Graphen und Backups der Checks lesen."),
+                (MonitoringOperate, "Checks bestätigen und Wartung planen", "Probleme bestätigen und Wartungsfenster anlegen oder entfernen."),
+                (MonitoringWrite, "Checks einrichten", "Passive und externe Checks anlegen, ändern, löschen, ihre Tokens erneuern und die Bewertung einstellen."),
             ],
         ),
         (

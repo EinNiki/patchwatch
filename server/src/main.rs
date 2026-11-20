@@ -198,6 +198,7 @@ async fn main() -> Result<()> {
             tokio::spawn(worker::scheduler(state.clone()));
             tokio::spawn(patchwatch_server::cve::refresh::run(state.clone()));
             tokio::spawn(patchwatch_server::containers::worker::run(state.clone()));
+            tokio::spawn(patchwatch_server::monitoring::external::run(state.clone()));
             let w = state.clone();
             tokio::spawn(async move {
                 if let Err(e) = worker::run(w).await {

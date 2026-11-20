@@ -153,6 +153,102 @@ fn matrix() -> Vec<(Method, &'static str, Permission, bool)> {
             ContainersCheck,
             true,
         ),
+        (
+            Method::GET,
+            "/api/v1/monitoring/services",
+            MonitoringRead,
+            true,
+        ),
+        (
+            Method::GET,
+            "/api/v1/monitoring/services/1",
+            MonitoringRead,
+            true,
+        ),
+        (
+            Method::GET,
+            "/api/v1/monitoring/services/1/results",
+            MonitoringRead,
+            true,
+        ),
+        (
+            Method::GET,
+            "/api/v1/monitoring/metrics/1/series",
+            MonitoringRead,
+            true,
+        ),
+        (
+            Method::GET,
+            "/api/v1/monitoring/maintenance",
+            MonitoringRead,
+            true,
+        ),
+        (
+            Method::GET,
+            "/api/v1/monitoring/backups",
+            MonitoringRead,
+            true,
+        ),
+        (
+            Method::POST,
+            "/api/v1/monitoring/services",
+            MonitoringWrite,
+            true,
+        ),
+        (
+            Method::PATCH,
+            "/api/v1/monitoring/services/1",
+            MonitoringWrite,
+            true,
+        ),
+        (
+            Method::DELETE,
+            "/api/v1/monitoring/services/1",
+            MonitoringWrite,
+            true,
+        ),
+        (
+            Method::POST,
+            "/api/v1/monitoring/services/1/token",
+            MonitoringWrite,
+            true,
+        ),
+        (
+            Method::POST,
+            "/api/v1/monitoring/services/1/ack",
+            MonitoringOperate,
+            true,
+        ),
+        (
+            Method::DELETE,
+            "/api/v1/monitoring/services/1/ack",
+            MonitoringOperate,
+            true,
+        ),
+        (
+            Method::POST,
+            "/api/v1/monitoring/maintenance",
+            MonitoringOperate,
+            true,
+        ),
+        (
+            Method::DELETE,
+            "/api/v1/monitoring/maintenance/1",
+            MonitoringOperate,
+            true,
+        ),
+        (
+            Method::GET,
+            "/api/v1/monitoring/settings",
+            SettingsRead,
+            true,
+        ),
+        (
+            Method::PUT,
+            "/api/v1/monitoring/settings",
+            SettingsWrite,
+            true,
+        ),
         (Method::GET, "/api/v1/matrix", HostsRead, true),
         (Method::POST, "/api/v1/hosts", HostsWrite, false),
         (Method::DELETE, "/api/v1/hosts/1", HostsDelete, true),
@@ -349,6 +445,8 @@ fn every_registered_route_is_in_the_matrix_or_explicitly_exempt() {
     let exempt = [
         "/report",
         "/agent/checkin",
+        "/agent/checks",
+        "/passive",
         "/auth/login",
         "/auth/2fa",
         "/auth/sessions",
@@ -411,7 +509,7 @@ fn every_registered_route_is_in_the_matrix_or_explicitly_exempt() {
 #[test]
 fn every_handler_requires_a_permission_extractor() {
     let modsrc = include_str!("../src/routes/mod.rs");
-    let files: [(&str, &str); 14] = [
+    let files: [(&str, &str); 17] = [
         ("auth", include_str!("../src/routes/auth.rs")),
         ("cves", include_str!("../src/routes/cves.rs")),
         ("feeds", include_str!("../src/routes/feeds.rs")),
@@ -429,6 +527,9 @@ fn every_handler_requires_a_permission_extractor() {
         ("settings", include_str!("../src/routes/settings.rs")),
         ("users", include_str!("../src/routes/users.rs")),
         ("agent", include_str!("../src/routes/agent.rs")),
+        ("packages", include_str!("../src/routes/packages.rs")),
+        ("containers", include_str!("../src/routes/containers.rs")),
+        ("monitoring", include_str!("../src/routes/monitoring.rs")),
     ];
     // Handler ohne Benutzerrecht: öffentlich (Anmeldung), Host-Token (Agent), Gesundheit.
     let exempt = [
@@ -441,6 +542,9 @@ fn every_handler_requires_a_permission_extractor() {
         "oidc::callback",
         "agent::checkin",
         "report::post_report",
+        // Host-Token bzw. Token genau eines passiven Checks; eigene Tests in tests/monitoring.rs.
+        "monitoring::agent_checks",
+        "monitoring::passive",
         "health::healthz",
         "health::readyz",
     ];
@@ -461,7 +565,9 @@ fn every_handler_requires_a_permission_extractor() {
                 continue;
             }
             let key = format!("{module}::{name}");
-            if exempt.contains(&key.as_str()) {
+            // Konstanten (z. B. Body-Grenzen wie `monitoring::PASSIVE_MAX_BODY`) sind keine Handler.
+            if name.starts_with(|c: char| c.is_ascii_uppercase()) || exempt.contains(&key.as_str())
+            {
                 continue;
             }
             let sig_start = src

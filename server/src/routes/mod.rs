@@ -9,6 +9,7 @@ mod ldap;
 mod live;
 mod matrix;
 mod mfa;
+mod monitoring;
 mod notifications;
 mod oidc;
 mod packages;
@@ -53,6 +54,53 @@ pub fn router(state: AppState) -> Router {
             post(report::post_report).layer(axum::extract::DefaultBodyLimit::max(report::MAX_BODY)),
         )
         .route("/agent/checkin", post(agent::checkin))
+        .route(
+            "/agent/checks",
+            post(monitoring::agent_checks)
+                .layer(axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024)),
+        )
+        .route(
+            "/passive",
+            post(monitoring::passive).layer(axum::extract::DefaultBodyLimit::max(
+                monitoring::PASSIVE_MAX_BODY,
+            )),
+        )
+        .route(
+            "/monitoring/services",
+            get(monitoring::list).post(monitoring::create),
+        )
+        .route(
+            "/monitoring/services/{id}",
+            get(monitoring::detail)
+                .patch(monitoring::update)
+                .delete(monitoring::remove),
+        )
+        .route(
+            "/monitoring/services/{id}/results",
+            get(monitoring::results),
+        )
+        .route(
+            "/monitoring/services/{id}/token",
+            post(monitoring::rotate_token),
+        )
+        .route(
+            "/monitoring/services/{id}/ack",
+            post(monitoring::ack).delete(monitoring::unack),
+        )
+        .route("/monitoring/metrics/{id}/series", get(monitoring::series))
+        .route(
+            "/monitoring/maintenance",
+            get(monitoring::maintenance_list).post(monitoring::maintenance_create),
+        )
+        .route(
+            "/monitoring/maintenance/{id}",
+            axum::routing::delete(monitoring::maintenance_delete),
+        )
+        .route("/monitoring/backups", get(monitoring::backups))
+        .route(
+            "/monitoring/settings",
+            get(monitoring::settings_get).put(monitoring::settings_put),
+        )
         .route("/auth/login", post(auth::login))
         .route("/auth/login/mfa", post(mfa::login_mfa))
         .route("/auth/logout", post(auth::logout))

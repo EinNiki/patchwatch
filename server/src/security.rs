@@ -18,6 +18,11 @@ pub fn new_agent_token() -> String {
     format!("pw_{}", random_b64(32))
 }
 
+/// Token eines passiven Checks: darf nur Ergebnisse für genau diesen einen Service melden.
+pub fn new_passive_token() -> String {
+    format!("pwp_{}", random_b64(32))
+}
+
 pub fn new_session_id() -> String {
     random_b64(32)
 }

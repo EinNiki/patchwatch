@@ -17,6 +17,7 @@ path = "src/main.rs"
 
 [dependencies]
 debversion = { path = "../crates/debversion" }
+nagios-plugin = { path = "../crates/nagios-plugin" }
 anyhow = "1"
 async-trait = "0.1"
 argon2 = "0.5"
@@ -29,6 +30,8 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 ring = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# ICMP-Echo der externen Checks (Datagramm-Socket ohne Root); bereits über tokio im Abhängigkeitsbaum.
+socket2 = "0.6"
 sha2 = "0.10"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "migrate", "macros", "chrono", "json"] }
 subtle = "2"

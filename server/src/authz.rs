@@ -13,6 +13,9 @@ pub enum Permission {
     AgentsTokens,
     ContainersRead,
     ContainersCheck,
+    MonitoringRead,
+    MonitoringOperate,
+    MonitoringWrite,
     CvesRead,
     CvesWatch,
     SourcesRead,
@@ -33,7 +36,7 @@ pub enum Permission {
 use Permission::*;
 
 /// Alle Rechte (Reihenfolge = Anzeige in der Rechtevorschau).
-pub const ALL: [Permission; 22] = [
+pub const ALL: [Permission; 25] = [
     HostsRead,
     HostsWrite,
     HostsDelete,
@@ -41,6 +44,9 @@ pub const ALL: [Permission; 22] = [
     AgentsTokens,
     ContainersRead,
     ContainersCheck,
+    MonitoringRead,
+    MonitoringOperate,
+    MonitoringWrite,
     CvesRead,
     CvesWatch,
     SourcesRead,
@@ -69,6 +75,9 @@ impl Permission {
             AgentsTokens => "agents.tokens",
             ContainersRead => "containers.read",
             ContainersCheck => "containers.check",
+            MonitoringRead => "monitoring.read",
+            MonitoringOperate => "monitoring.operate",
+            MonitoringWrite => "monitoring.write",
             CvesRead => "cves.read",
             CvesWatch => "cves.watch",
             SourcesRead => "sources.read",
@@ -102,14 +111,15 @@ impl Permission {
             HostsWrite | HostsRun | AgentsTokens => &[HostsRead],
             HostsDelete => &[HostsWrite],
             ContainersCheck => &[ContainersRead],
+            MonitoringOperate | MonitoringWrite => &[MonitoringRead],
             CvesWatch => &[CvesRead],
             SourcesWrite | SourcesRun => &[SourcesRead],
             SourcesSecrets => &[SourcesWrite],
             ChannelsWrite | ChannelsTest => &[ChannelsRead],
             ChannelsSecrets => &[ChannelsWrite],
             SettingsWrite | OidcManage => &[SettingsRead],
-            HostsRead | ContainersRead | CvesRead | SourcesRead | ChannelsRead | SettingsRead
-            | UsersManage | AuditRead => &[],
+            HostsRead | ContainersRead | MonitoringRead | CvesRead | SourcesRead | ChannelsRead
+            | SettingsRead | UsersManage | AuditRead => &[],
         }
     }
 
@@ -223,7 +233,8 @@ macro_rules! markers {
 /// Marker-Typen für `Authed<authz::p::HostsRead>` usw.
 pub mod p {
     markers! {
-        HostsRead, HostsWrite, HostsDelete, HostsRun, AgentsTokens, ContainersRead, ContainersCheck, CvesRead, CvesWatch, SourcesRead, SourcesWrite,
+        HostsRead, HostsWrite, HostsDelete, HostsRun, AgentsTokens, ContainersRead, ContainersCheck, MonitoringRead, MonitoringOperate,
+        MonitoringWrite, CvesRead, CvesWatch, SourcesRead, SourcesWrite,
         SourcesRun, SourcesSecrets, ChannelsRead, ChannelsWrite, ChannelsTest, ChannelsSecrets, SettingsRead, SettingsWrite, UsersManage, OidcManage, AuditRead,
     }
 }

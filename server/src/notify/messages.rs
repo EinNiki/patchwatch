@@ -119,7 +119,7 @@ pub async fn daily_summary_message(pool: &sqlx::PgPool) -> sqlx::Result<Message>
         .iter()
         .map(|(s, n)| format!("{n} × {}", HostStatus::label_de(s)))
         .collect();
-    let (title, priority) = if attention == 0 {
+    let (mut title, mut priority) = if attention == 0 {
         (format!("Tagesübersicht: alle {total} Hosts aktuell"), 2)
     } else {
         (
@@ -127,17 +127,82 @@ pub async fn daily_summary_message(pool: &sqlx::PgPool) -> sqlx::Result<Message>
             3,
         )
     };
-    let body = if lines.is_empty() {
+    let mut body = if lines.is_empty() {
         "Keine Hosts angelegt.".to_owned()
     } else {
         lines.join("\n")
     };
+    // Checks (harte Zustände), nur wenn es welche gibt.
+    let (crit, warn, unknown, backups, checks): (i64, i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE hard_state = 2), count(*) FILTER (WHERE hard_state = 1),                 count(*) FILTER (WHERE hard_state = 3),                 count(*) FILTER (WHERE category = 'backup' AND hard_state > 0), count(*)          FROM monitor_services WHERE retired_at IS NULL",
+    )
+    .fetch_one(pool)
+    .await?;
+    if checks > 0 {
+        let problems = crit + warn + unknown;
+        body.push_str(&format!(
+            "\nChecks: {crit} kritisch, {warn} Warnung, {unknown} unbekannt (von {checks})"
+        ));
+        if backups > 0 {
+            body.push_str(&format!("\nBackups mit Problem: {backups}"));
+        }
+        if problems > 0 {
+            title.push_str(&format!(", {problems} Checks mit Problem"));
+            priority = priority.max(3);
+        }
+    }
     Ok(Message {
         title,
         body,
         priority,
         tags: vec!["bar_chart"],
     })
+}
+
+/// Zustandswechsel eines Checks (Problem, Wiederholung, Entwarnung, Flattern). Der Text ist die erste Zeile der
+/// Plugin-Ausgabe (bereinigt und begrenzt durch den Parser).
+pub fn service_message(p: &serde_json::Value) -> Message {
+    let service = str_of(p, "service");
+    let name = match p.get("host").and_then(serde_json::Value::as_str) {
+        Some(h) if !h.is_empty() => format!("{h}/{service}"),
+        _ => service.to_owned(),
+    };
+    let state = str_of(p, "state");
+    let problem_priority = match state {
+        "CRITICAL" => 5,
+        "WARNING" => 4,
+        _ => 3,
+    };
+    let (title, priority, tags) = match str_of(p, "type") {
+        "recovery" => (format!("{name}: wieder OK"), 2, vec!["white_check_mark"]),
+        "repeat" => (
+            format!("{name}: weiterhin {state}"),
+            problem_priority,
+            vec!["warning"],
+        ),
+        "flapping_start" => (
+            format!("{name}: wechselt häufig den Zustand"),
+            3,
+            vec!["information_source"],
+        ),
+        "flapping_stop" => (
+            format!("{name}: wieder stabil ({state})"),
+            2,
+            vec!["information_source"],
+        ),
+        _ => (
+            format!("{name}: {state}"),
+            problem_priority,
+            vec!["warning"],
+        ),
+    };
+    let body: String = str_of(p, "output").chars().take(500).collect();
+    Message {
+        title,
+        body,
+        priority,
+        tags,
+    }
 }
 
 /// Neue Sicherheitsupdates auf einem Host (je Report gebündelt, höchstens fünf Namen).

@@ -60,6 +60,7 @@ pub async fn process_events(state: &AppState) -> anyhow::Result<usize> {
         // UI-Aktualisierung unabhängig von Benachrichtigungskanälen.
         let live_type = match kind.as_str() {
             "host_status_changed" => Some("host_status"),
+            "service_notification" => Some("service_state"),
             "host_cve_status_changed" => Some("host_cve_status"),
             _ => None,
         };
@@ -281,6 +282,10 @@ pub async fn schedule_once(state: &AppState) -> anyhow::Result<()> {
     let stale_after = crate::schedule::stale_after(&state.pool, state.cfg.stale_after_hours).await;
     hostops::mark_stale_hosts(&state.pool, stale_after).await?;
     request_reports_if_due(state).await?;
+    // Checks: Fristen und Verdichtung; ein Fehler hier hält den Rest des Schedulers nicht auf.
+    if let Err(e) = crate::monitoring::tick(&state.pool, Utc::now()).await {
+        tracing::warn!(error = %e, "Monitoring-Durchlauf fehlgeschlagen");
+    }
 
     let now = Utc::now();
     let mut conn = state.pool.acquire().await?;

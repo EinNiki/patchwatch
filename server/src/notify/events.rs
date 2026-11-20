@@ -2,7 +2,7 @@
 
 use super::messages::{
     cve_change_message, feed_failing_message, host_cve_message, image_update_message,
-    security_update_message, status_change_message, Message,
+    security_update_message, service_message, status_change_message, Message,
 };
 use serde_json::Value;
 use std::collections::HashSet;
@@ -15,8 +15,9 @@ pub const FEED_FAILING: &str = "feed_failing";
 pub const DAILY_SUMMARY: &str = "daily_summary";
 pub const SECURITY_UPDATE_NEW: &str = "security_update_new";
 pub const IMAGE_UPDATE: &str = "image_update";
+pub const SERVICE_STATE: &str = "service_state";
 
-pub const ALL: [&str; 8] = [
+pub const ALL: [&str; 9] = [
     HOST_STATUS,
     AGENT_SILENT,
     WATCHLIST_CVE,
@@ -25,6 +26,7 @@ pub const ALL: [&str; 8] = [
     DAILY_SUMMARY,
     SECURITY_UPDATE_NEW,
     IMAGE_UPDATE,
+    SERVICE_STATE,
 ];
 
 /// Ereignisarten, die für neu angelegte Kanäle nicht vorausgewählt sind (sie können häufig auftreten).
@@ -86,6 +88,7 @@ pub fn route(
         "feed_failing" => Some((FEED_FAILING, feed_failing_message(payload))),
         "security_updates_new" => Some((SECURITY_UPDATE_NEW, security_update_message(payload))),
         "image_update" => Some((IMAGE_UPDATE, image_update_message(payload))),
+        "service_notification" => Some((SERVICE_STATE, service_message(payload))),
         _ => None,
     }
 }
@@ -231,6 +234,54 @@ mod tests {
         );
         assert!(m.body.contains("1.27.5"), "{}", m.body);
         assert!(ALL.contains(&IMAGE_UPDATE) && DEFAULT_OFF.contains(&IMAGE_UPDATE));
+    }
+
+    #[test]
+    fn service_notifications_are_on_by_default_and_read_well() {
+        let ev = |t: &str, s: &str, host: Value| {
+            json!({"service_id": 1, "service": "backup-home", "host": host, "type": t, "state": s,
+                "output": "CRITICAL - Noch nie gemeldet", "category": "backup", "kind": "passive"})
+        };
+        let (cat, m) = route(
+            "service_notification",
+            &ev("problem", "CRITICAL", json!("nas")),
+            false,
+        )
+        .unwrap();
+        assert_eq!(cat, SERVICE_STATE);
+        assert!(!DEFAULT_OFF.contains(&SERVICE_STATE));
+        assert_eq!(m.title, "nas/backup-home: CRITICAL");
+        assert_eq!(m.body, "CRITICAL - Noch nie gemeldet");
+        assert_eq!(m.priority, 5);
+        let (_, m) = route(
+            "service_notification",
+            &ev("recovery", "OK", Value::Null),
+            false,
+        )
+        .unwrap();
+        assert_eq!(m.title, "backup-home: wieder OK");
+        assert_eq!(m.priority, 2);
+        let (_, m) = route(
+            "service_notification",
+            &ev("repeat", "WARNING", json!("h")),
+            false,
+        )
+        .unwrap();
+        assert_eq!(m.title, "h/backup-home: weiterhin WARNING");
+        let (_, m) = route(
+            "service_notification",
+            &ev("flapping_start", "CRITICAL", json!("h")),
+            false,
+        )
+        .unwrap();
+        assert!(m.title.contains("wechselt häufig"), "{}", m.title);
+        let (_, m) = route(
+            "service_notification",
+            &ev("flapping_stop", "OK", json!("h")),
+            false,
+        )
+        .unwrap();
+        assert!(m.title.contains("wieder stabil"), "{}", m.title);
     }
 
     #[test]

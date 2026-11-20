@@ -215,6 +215,9 @@ pub struct Config {
     /// Hosts/IPs, die Kanäle trotz privater Adresse erreichen dürfen (exakte Übereinstimmung).
     /// Loopback und Link-Local (inkl. 169.254.169.254) bleiben immer gesperrt.
     pub notify_allowed_hosts: Vec<String>,
+    /// Interne Ziele, die externe Checks (Ping/TCP/HTTP) prüfen dürfen: exakter Name oder IP, oder Netz in
+    /// CIDR-Schreibweise. Loopback und Link-Local (inkl. 169.254.169.254) bleiben immer gesperrt.
+    pub monitor_allowed_targets: Vec<String>,
     /// Zusätzliche Origins (exakt, z. B. `https://ui.example.org`), die den Live-WebSocket öffnen dürfen.
     /// Standard: nur die Origin, die zum `Host`-Header passt.
     pub allowed_origins: Vec<String>,
@@ -239,6 +242,7 @@ impl Default for Config {
             cve: CveConfig::default(),
             secret_key: None,
             notify_allowed_hosts: Vec::new(),
+            monitor_allowed_targets: Vec::new(),
             allowed_origins: Vec::new(),
             oidc: Oidc::default(),
             public_url: None,
@@ -328,6 +332,16 @@ impl Config {
                 .filter(|x| !x.is_empty())
                 .collect();
         }
+        if let Some(v) = s("MONITOR_ALLOWED_TARGETS") {
+            c.monitor_allowed_targets = v
+                .split(',')
+                .map(|x| x.trim().to_ascii_lowercase())
+                .filter(|x| !x.is_empty())
+                .collect();
+        }
+        // Ungültige Einträge sind ein Startfehler, nie ein stilles „nichts erlaubt“ oder „alles erlaubt“.
+        crate::monitoring::external::Policy::parse(&c.monitor_allowed_targets)
+            .map_err(anyhow::Error::msg)?;
         if let Some(v) = s("ALLOWED_ORIGINS") {
             c.allowed_origins = v
                 .split(',')
