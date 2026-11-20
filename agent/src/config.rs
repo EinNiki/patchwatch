@@ -34,6 +34,13 @@ pub struct Config {
     /// `unix:///var/run/docker.sock` oder ein Socket-Proxy auf Loopback (`http://127.0.0.1:2375`).
     #[serde(default = "default_docker_endpoint")]
     pub docker_endpoint: String,
+    /// Verzeichnis der lokalen Check-Definitionen (`*.toml`, root-eigen); nur diese Plugins führt der Agent aus.
+    #[serde(default = "default_checks_dir")]
+    pub checks_dir: PathBuf,
+}
+
+fn default_checks_dir() -> PathBuf {
+    PathBuf::from(crate::checks::defs::DEFAULT_DIR)
 }
 
 fn default_docker_endpoint() -> String {
@@ -105,6 +112,13 @@ impl Config {
         }
     }
 
+    pub fn checks_url(&self) -> String {
+        format!(
+            "{}/api/v1/agent/checks",
+            self.server_url.trim_end_matches('/')
+        )
+    }
+
     pub fn report_url(&self) -> String {
         format!("{}/api/v1/report", self.server_url.trim_end_matches('/'))
     }
@@ -149,6 +163,8 @@ mod tests {
             "https://pw.example.org/api/v1/agent/checkin?wait=40"
         );
         assert_eq!(c.report_url(), "https://pw.example.org/api/v1/report");
+        assert_eq!(c.checks_url(), "https://pw.example.org/api/v1/agent/checks");
+        assert_eq!(c.checks_dir, PathBuf::from("/etc/patchwatch/checks.d"));
     }
 
     #[test]

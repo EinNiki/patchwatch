@@ -72,3 +72,17 @@ pub fn send<T: Serialize>(cfg: &Config, token: &str, report: &T) -> Result<Reply
         Err(e) => Err(AgentError::Network(e.to_string())),
     }
 }
+
+/// Sendet Check-Ergebnisse. Die Antwort wird nicht ausgewertet: der Server kann dem Agent darüber nichts mitteilen,
+/// schon gar keine Befehle.
+pub fn send_checks<T: Serialize>(cfg: &Config, token: &str, payload: &T) -> Result<(), AgentError> {
+    match http_agent(cfg)
+        .post(&cfg.checks_url())
+        .header("Authorization", &format!("Bearer {token}"))
+        .send_json(payload)
+    {
+        Ok(_) => Ok(()),
+        Err(ureq::Error::StatusCode(code)) => Err(AgentError::Rejected(code)),
+        Err(e) => Err(AgentError::Network(e.to_string())),
+    }
+}

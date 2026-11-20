@@ -1,0 +1,6 @@
+# Arbeitsspeicher (MemAvailable). Aktivieren: Datei ohne .example kopieren.
+name = "mem"
+command = ["/usr/local/lib/patchwatch/plugins/check_pw_mem", "-w", "85", "-c", "95"]
+interval_secs = 60
+timeout_secs = 10
+category = "system"

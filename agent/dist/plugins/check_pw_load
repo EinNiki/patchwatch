@@ -1,0 +1,22 @@
+#!/bin/sh
+# patchwatch Beispiel-Plugin (Nagios-Format): Systemlast je CPU. Liest nur /proc/loadavg.
+#   check_pw_load [-w WARN] [-c CRIT]   Schwellen für die 5-Minuten-Last je CPU (Standard 1.5 und 3)
+set -u
+W=1.5; C=3
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -w) W=${2:-}; shift 2 ;;
+    -c) C=${2:-}; shift 2 ;;
+    *) echo "UNKNOWN - Aufruf: check_pw_load [-w WARN] [-c CRIT]"; exit 3 ;;
+  esac
+done
+case "$W$C" in *[!0-9.]*|'') echo "UNKNOWN - Schwellen müssen Zahlen sein"; exit 3 ;; esac
+[ -r /proc/loadavg ] || { echo "UNKNOWN - /proc/loadavg nicht lesbar"; exit 3; }
+CPUS=$(nproc 2>/dev/null || echo 1)
+awk -v w="$W" -v c="$C" -v n="$CPUS" '{
+  l1=$1; l5=$2; l15=$3; per=l5/n
+  st="OK"; rc=0
+  if (per >= c) { st="CRITICAL"; rc=2 } else if (per >= w) { st="WARNING"; rc=1 }
+  printf "LOAD %s - Last %s %s %s (1/5/15 min) bei %d CPUs | load1=%s;%.2f;%.2f;0 load5=%s;%.2f;%.2f;0 load15=%s;%.2f;%.2f;0\n", st, l1, l5, l15, n, l1, w*n, c*n, l5, w*n, c*n, l15, w*n, c*n
+  exit rc
+}' /proc/loadavg

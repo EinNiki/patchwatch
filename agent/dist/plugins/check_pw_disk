@@ -1,0 +1,27 @@
+#!/bin/sh
+# patchwatch Beispiel-Plugin (Nagios-Format): Belegung eines Dateisystems (df -P).
+#   check_pw_disk -p PFAD [-w PROZENT] [-c PROZENT]   Standard 80 und 90
+set -u
+P=/; W=80; C=90
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -p) P=${2:-}; shift 2 ;;
+    -w) W=${2:-}; shift 2 ;;
+    -c) C=${2:-}; shift 2 ;;
+    *) echo "UNKNOWN - Aufruf: check_pw_disk -p PFAD [-w PROZENT] [-c PROZENT]"; exit 3 ;;
+  esac
+done
+case "$W$C" in *[!0-9]*|'') echo "UNKNOWN - Schwellen müssen ganze Zahlen sein"; exit 3 ;; esac
+case "$P" in /*) ;; *) echo "UNKNOWN - PFAD muss absolut sein"; exit 3 ;; esac
+case "$P" in *"'"*) echo "UNKNOWN - PFAD darf kein ' enthalten"; exit 3 ;; esac
+OUT=$(df -P -k -- "$P" 2>/dev/null | awk 'NR==2 { print $2, $3, $4 }')
+[ -n "$OUT" ] || { echo "UNKNOWN - df für $P fehlgeschlagen"; exit 3; }
+# shellcheck disable=SC2086
+set -- $OUT
+awk -v size="$1" -v used="$2" -v avail="$3" -v w="$W" -v c="$C" -v p="$P" 'BEGIN {
+  tot=used+avail; if (tot <= 0) { print "UNKNOWN - Größe 0"; exit 3 }
+  pct=used*100/tot; s="OK"; rc=0
+  if (pct >= c) { s="CRITICAL"; rc=2 } else if (pct >= w) { s="WARNING"; rc=1 }
+  printf "DISK %s - %s %.0f %% belegt, %.1f GiB frei | %c%s%c=%.0fB;%.0f;%.0f;0;%.0f %c%s used%c=%.1f%%;%d;%d;0;100\n", s, p, pct, avail/1048576, 39, p, 39, used*1024, tot*1024*w/100, tot*1024*c/100, tot*1024, 39, p, 39, pct, w, c
+  exit rc
+}'

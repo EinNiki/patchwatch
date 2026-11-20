@@ -1,0 +1,7 @@
+# Festplatte /. Für weitere Dateisysteme eine Kopie mit anderem name und -p anlegen.
+# Mit dem Paket monitoring-plugins geht auch: command = ["/usr/lib/nagios/plugins/check_disk", "-w", "20%", "-c", "10%", "-p", "/"]
+name = "disk-root"
+command = ["/usr/local/lib/patchwatch/plugins/check_pw_disk", "-p", "/", "-w", "80", "-c", "90"]
+interval_secs = 300
+timeout_secs = 20
+category = "system"

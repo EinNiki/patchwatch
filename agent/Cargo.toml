@@ -9,6 +9,7 @@ rust-version.workspace = true
 
 [dependencies]
 debversion = { path = "../crates/debversion" }
+nagios-plugin = { path = "../crates/nagios-plugin" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = { version = "0.8", default-features = false, features = ["parse"] }

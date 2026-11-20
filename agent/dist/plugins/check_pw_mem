@@ -1,0 +1,23 @@
+#!/bin/sh
+# patchwatch Beispiel-Plugin (Nagios-Format): belegter Arbeitsspeicher (MemTotal minus MemAvailable). Liest nur /proc/meminfo.
+#   check_pw_mem [-w PROZENT] [-c PROZENT]   Standard 85 und 95
+set -u
+W=85; C=95
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -w) W=${2:-}; shift 2 ;;
+    -c) C=${2:-}; shift 2 ;;
+    *) echo "UNKNOWN - Aufruf: check_pw_mem [-w PROZENT] [-c PROZENT]"; exit 3 ;;
+  esac
+done
+case "$W$C" in *[!0-9]*|'') echo "UNKNOWN - Schwellen müssen ganze Zahlen sein"; exit 3 ;; esac
+[ -r /proc/meminfo ] || { echo "UNKNOWN - /proc/meminfo nicht lesbar"; exit 3; }
+awk -v w="$W" -v c="$C" '
+  /^MemTotal:/ { t=$2 } /^MemAvailable:/ { a=$2 } /^SwapTotal:/ { st=$2 } /^SwapFree:/ { sf=$2 }
+  END {
+    if (t == "" || a == "" || t == 0) { print "UNKNOWN - MemTotal/MemAvailable fehlt"; exit 3 }
+    u=t-a; p=u*100/t; s="OK"; rc=0
+    if (p >= c) { s="CRITICAL"; rc=2 } else if (p >= w) { s="WARNING"; rc=1 }
+    printf "RAM %s - %.0f %% belegt (%.1f von %.1f GiB) | used=%.0fB;%.0f;%.0f;0;%.0f used_pct=%.1f%%;%d;%d;0;100 swap_used=%.0fB;;;0;%.0f\n", s, p, u/1048576, t/1048576, u*1024, t*1024*w/100, t*1024*c/100, t*1024, p, w, c, (st-sf)*1024, st*1024
+    exit rc
+  }' /proc/meminfo

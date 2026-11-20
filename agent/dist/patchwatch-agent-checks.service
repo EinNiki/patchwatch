@@ -1,0 +1,33 @@
+[Unit]
+Description=patchwatch agent Checks (führt nur die Plugins aus /etc/patchwatch/checks.d aus)
+Documentation=https://github.com/EinNiki/patchwatch
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=patchwatch
+Group=patchwatch
+# Token-Datei gehört root:root 0600; systemd stellt sie dem Dienst als Credential bereit.
+LoadCredential=token:/etc/patchwatch/token
+# Zeitpunkte der letzten Läufe je Check; gehört dem Dienstbenutzer.
+StateDirectory=patchwatch-agent
+StateDirectoryMode=0700
+ExecStart=/usr/local/bin/patchwatch-agent checks --config /etc/patchwatch/agent.toml
+TimeoutStartSec=300
+# Plugins laufen mit genau diesen Rechten (Benutzer patchwatch, keine neuen Rechte, Dateisystem schreibgeschützt).
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service

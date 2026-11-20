@@ -1,0 +1,9 @@
+[Unit]
+Description=patchwatch agent Checks (minütlich; welche fällig sind, steht in interval_secs der Definitionen)
+
+[Timer]
+OnCalendar=minutely
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

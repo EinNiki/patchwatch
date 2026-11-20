@@ -1,0 +1,25 @@
+#!/bin/sh
+# patchwatch Beispiel-Plugin (Nagios-Format): Alter einer Datei, z. B. einer Erfolgsmarke, die ein Backup-Skript
+# nach jedem erfolgreichen Lauf anlegt (touch /var/lib/backup/last-success). Liest nur die Änderungszeit.
+#   check_pw_file_age -f DATEI [-w STUNDEN] [-c STUNDEN]   Standard 26 und 50
+set -u
+F=""; W=26; C=50
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -f) F=${2:-}; shift 2 ;;
+    -w) W=${2:-}; shift 2 ;;
+    -c) C=${2:-}; shift 2 ;;
+    *) echo "UNKNOWN - Aufruf: check_pw_file_age -f DATEI [-w STUNDEN] [-c STUNDEN]"; exit 3 ;;
+  esac
+done
+case "$W$C" in *[!0-9]*|'') echo "UNKNOWN - Schwellen müssen ganze Zahlen sein"; exit 3 ;; esac
+case "$F" in /*) ;; *) echo "UNKNOWN - DATEI muss absolut sein"; exit 3 ;; esac
+[ -e "$F" ] || { echo "CRITICAL - $F fehlt (noch nie erfolgreich gelaufen?)"; exit 2; }
+M=$(stat -c %Y -- "$F" 2>/dev/null) || { echo "UNKNOWN - $F nicht lesbar"; exit 3; }
+N=$(date +%s)
+awk -v m="$M" -v n="$N" -v w="$W" -v c="$C" -v f="$F" 'BEGIN {
+  age=n-m; h=age/3600; s="OK"; rc=0
+  if (h >= c) { s="CRITICAL"; rc=2 } else if (h >= w) { s="WARNING"; rc=1 }
+  printf "FILE_AGE %s - %s ist %.1f h alt | age=%.0fs;%.0f;%.0f;0\n", s, f, h, age, w*3600, c*3600
+  exit rc
+}'

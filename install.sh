@@ -430,6 +430,209 @@ AccuracySec=1s
 WantedBy=timers.target
 EOF
 
+# Checks (Nagios-Plugins): Der Agent führt nur aus, was in /etc/patchwatch/checks.d/*.toml steht (root-eigen).
+cat > /etc/systemd/system/patchwatch-agent-checks.service <<'EOF'
+[Unit]
+Description=patchwatch agent Checks (führt nur die Plugins aus /etc/patchwatch/checks.d aus)
+Documentation=https://github.com/EinNiki/patchwatch
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=patchwatch
+Group=patchwatch
+# Token-Datei gehört root:root 0600; systemd stellt sie dem Dienst als Credential bereit.
+LoadCredential=token:/etc/patchwatch/token
+# Zeitpunkte der letzten Läufe je Check; gehört dem Dienstbenutzer.
+StateDirectory=patchwatch-agent
+StateDirectoryMode=0700
+ExecStart=/usr/local/bin/patchwatch-agent checks --config /etc/patchwatch/agent.toml
+TimeoutStartSec=300
+# Plugins laufen mit genau diesen Rechten (Benutzer patchwatch, keine neuen Rechte, Dateisystem schreibgeschützt).
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+EOF
+
+cat > /etc/systemd/system/patchwatch-agent-checks.timer <<'EOF'
+[Unit]
+Description=patchwatch agent Checks (minütlich; welche fällig sind, steht in interval_secs der Definitionen)
+
+[Timer]
+OnCalendar=minutely
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
+EOF
+
+# Beispiel-Plugins (POSIX-sh, nur /proc, df, stat) und Beispiel-Definitionen; aktive *.toml werden nie verändert.
+install -d -m 0755 /usr/local/lib/patchwatch/plugins /etc/patchwatch/checks.d
+cat > /usr/local/lib/patchwatch/plugins/check_pw_disk <<'PWPLUGIN'
+#!/bin/sh
+# patchwatch Beispiel-Plugin (Nagios-Format): Belegung eines Dateisystems (df -P).
+#   check_pw_disk -p PFAD [-w PROZENT] [-c PROZENT]   Standard 80 und 90
+set -u
+P=/; W=80; C=90
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -p) P=${2:-}; shift 2 ;;
+    -w) W=${2:-}; shift 2 ;;
+    -c) C=${2:-}; shift 2 ;;
+    *) echo "UNKNOWN - Aufruf: check_pw_disk -p PFAD [-w PROZENT] [-c PROZENT]"; exit 3 ;;
+  esac
+done
+case "$W$C" in *[!0-9]*|'') echo "UNKNOWN - Schwellen müssen ganze Zahlen sein"; exit 3 ;; esac
+case "$P" in /*) ;; *) echo "UNKNOWN - PFAD muss absolut sein"; exit 3 ;; esac
+case "$P" in *"'"*) echo "UNKNOWN - PFAD darf kein ' enthalten"; exit 3 ;; esac
+OUT=$(df -P -k -- "$P" 2>/dev/null | awk 'NR==2 { print $2, $3, $4 }')
+[ -n "$OUT" ] || { echo "UNKNOWN - df für $P fehlgeschlagen"; exit 3; }
+# shellcheck disable=SC2086
+set -- $OUT
+awk -v size="$1" -v used="$2" -v avail="$3" -v w="$W" -v c="$C" -v p="$P" 'BEGIN {
+  tot=used+avail; if (tot <= 0) { print "UNKNOWN - Größe 0"; exit 3 }
+  pct=used*100/tot; s="OK"; rc=0
+  if (pct >= c) { s="CRITICAL"; rc=2 } else if (pct >= w) { s="WARNING"; rc=1 }
+  printf "DISK %s - %s %.0f %% belegt, %.1f GiB frei | %c%s%c=%.0fB;%.0f;%.0f;0;%.0f %c%s used%c=%.1f%%;%d;%d;0;100\n", s, p, pct, avail/1048576, 39, p, 39, used*1024, tot*1024*w/100, tot*1024*c/100, tot*1024, 39, p, 39, pct, w, c
+  exit rc
+}'
+PWPLUGIN
+chmod 0755 /usr/local/lib/patchwatch/plugins/check_pw_disk
+cat > /usr/local/lib/patchwatch/plugins/check_pw_file_age <<'PWPLUGIN'
+#!/bin/sh
+# patchwatch Beispiel-Plugin (Nagios-Format): Alter einer Datei, z. B. einer Erfolgsmarke, die ein Backup-Skript
+# nach jedem erfolgreichen Lauf anlegt (touch /var/lib/backup/last-success). Liest nur die Änderungszeit.
+#   check_pw_file_age -f DATEI [-w STUNDEN] [-c STUNDEN]   Standard 26 und 50
+set -u
+F=""; W=26; C=50
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -f) F=${2:-}; shift 2 ;;
+    -w) W=${2:-}; shift 2 ;;
+    -c) C=${2:-}; shift 2 ;;
+    *) echo "UNKNOWN - Aufruf: check_pw_file_age -f DATEI [-w STUNDEN] [-c STUNDEN]"; exit 3 ;;
+  esac
+done
+case "$W$C" in *[!0-9]*|'') echo "UNKNOWN - Schwellen müssen ganze Zahlen sein"; exit 3 ;; esac
+case "$F" in /*) ;; *) echo "UNKNOWN - DATEI muss absolut sein"; exit 3 ;; esac
+[ -e "$F" ] || { echo "CRITICAL - $F fehlt (noch nie erfolgreich gelaufen?)"; exit 2; }
+M=$(stat -c %Y -- "$F" 2>/dev/null) || { echo "UNKNOWN - $F nicht lesbar"; exit 3; }
+N=$(date +%s)
+awk -v m="$M" -v n="$N" -v w="$W" -v c="$C" -v f="$F" 'BEGIN {
+  age=n-m; h=age/3600; s="OK"; rc=0
+  if (h >= c) { s="CRITICAL"; rc=2 } else if (h >= w) { s="WARNING"; rc=1 }
+  printf "FILE_AGE %s - %s ist %.1f h alt | age=%.0fs;%.0f;%.0f;0\n", s, f, h, age, w*3600, c*3600
+  exit rc
+}'
+PWPLUGIN
+chmod 0755 /usr/local/lib/patchwatch/plugins/check_pw_file_age
+cat > /usr/local/lib/patchwatch/plugins/check_pw_load <<'PWPLUGIN'
+#!/bin/sh
+# patchwatch Beispiel-Plugin (Nagios-Format): Systemlast je CPU. Liest nur /proc/loadavg.
+#   check_pw_load [-w WARN] [-c CRIT]   Schwellen für die 5-Minuten-Last je CPU (Standard 1.5 und 3)
+set -u
+W=1.5; C=3
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -w) W=${2:-}; shift 2 ;;
+    -c) C=${2:-}; shift 2 ;;
+    *) echo "UNKNOWN - Aufruf: check_pw_load [-w WARN] [-c CRIT]"; exit 3 ;;
+  esac
+done
+case "$W$C" in *[!0-9.]*|'') echo "UNKNOWN - Schwellen müssen Zahlen sein"; exit 3 ;; esac
+[ -r /proc/loadavg ] || { echo "UNKNOWN - /proc/loadavg nicht lesbar"; exit 3; }
+CPUS=$(nproc 2>/dev/null || echo 1)
+awk -v w="$W" -v c="$C" -v n="$CPUS" '{
+  l1=$1; l5=$2; l15=$3; per=l5/n
+  st="OK"; rc=0
+  if (per >= c) { st="CRITICAL"; rc=2 } else if (per >= w) { st="WARNING"; rc=1 }
+  printf "LOAD %s - Last %s %s %s (1/5/15 min) bei %d CPUs | load1=%s;%.2f;%.2f;0 load5=%s;%.2f;%.2f;0 load15=%s;%.2f;%.2f;0\n", st, l1, l5, l15, n, l1, w*n, c*n, l5, w*n, c*n, l15, w*n, c*n
+  exit rc
+}' /proc/loadavg
+PWPLUGIN
+chmod 0755 /usr/local/lib/patchwatch/plugins/check_pw_load
+cat > /usr/local/lib/patchwatch/plugins/check_pw_mem <<'PWPLUGIN'
+#!/bin/sh
+# patchwatch Beispiel-Plugin (Nagios-Format): belegter Arbeitsspeicher (MemTotal minus MemAvailable). Liest nur /proc/meminfo.
+#   check_pw_mem [-w PROZENT] [-c PROZENT]   Standard 85 und 95
+set -u
+W=85; C=95
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -w) W=${2:-}; shift 2 ;;
+    -c) C=${2:-}; shift 2 ;;
+    *) echo "UNKNOWN - Aufruf: check_pw_mem [-w PROZENT] [-c PROZENT]"; exit 3 ;;
+  esac
+done
+case "$W$C" in *[!0-9]*|'') echo "UNKNOWN - Schwellen müssen ganze Zahlen sein"; exit 3 ;; esac
+[ -r /proc/meminfo ] || { echo "UNKNOWN - /proc/meminfo nicht lesbar"; exit 3; }
+awk -v w="$W" -v c="$C" '
+  /^MemTotal:/ { t=$2 } /^MemAvailable:/ { a=$2 } /^SwapTotal:/ { st=$2 } /^SwapFree:/ { sf=$2 }
+  END {
+    if (t == "" || a == "" || t == 0) { print "UNKNOWN - MemTotal/MemAvailable fehlt"; exit 3 }
+    u=t-a; p=u*100/t; s="OK"; rc=0
+    if (p >= c) { s="CRITICAL"; rc=2 } else if (p >= w) { s="WARNING"; rc=1 }
+    printf "RAM %s - %.0f %% belegt (%.1f von %.1f GiB) | used=%.0fB;%.0f;%.0f;0;%.0f used_pct=%.1f%%;%d;%d;0;100 swap_used=%.0fB;;;0;%.0f\n", s, p, u/1048576, t/1048576, u*1024, t*1024*w/100, t*1024*c/100, t*1024, p, w, c, (st-sf)*1024, st*1024
+    exit rc
+  }' /proc/meminfo
+PWPLUGIN
+chmod 0755 /usr/local/lib/patchwatch/plugins/check_pw_mem
+cat > /etc/patchwatch/checks.d/backup-stamp.toml.example <<'PWCHECK'
+# Backup über eine Erfolgsmarke: das Backup-Skript legt nach jedem erfolgreichen Lauf die Datei neu an
+# (restic backup ... && touch /var/lib/backup/last-success). Der Agent prüft nur ihr Alter (Benutzer patchwatch
+# braucht dafür nur Suchrecht auf das Verzeichnis). Alternative ohne Agent: passiver Check per HTTPS (README, "Monitoring").
+name = "backup-home"
+command = ["/usr/local/lib/patchwatch/plugins/check_pw_file_age", "-f", "/var/lib/backup/last-success", "-w", "26", "-c", "50"]
+interval_secs = 900
+timeout_secs = 10
+category = "backup"
+max_check_attempts = 1
+PWCHECK
+chmod 0644 /etc/patchwatch/checks.d/backup-stamp.toml.example
+cat > /etc/patchwatch/checks.d/disk-root.toml.example <<'PWCHECK'
+# Festplatte /. Für weitere Dateisysteme eine Kopie mit anderem name und -p anlegen.
+# Mit dem Paket monitoring-plugins geht auch: command = ["/usr/lib/nagios/plugins/check_disk", "-w", "20%", "-c", "10%", "-p", "/"]
+name = "disk-root"
+command = ["/usr/local/lib/patchwatch/plugins/check_pw_disk", "-p", "/", "-w", "80", "-c", "90"]
+interval_secs = 300
+timeout_secs = 20
+category = "system"
+PWCHECK
+chmod 0644 /etc/patchwatch/checks.d/disk-root.toml.example
+cat > /etc/patchwatch/checks.d/load.toml.example <<'PWCHECK'
+# Systemlast. Aktivieren: sudo cp /etc/patchwatch/checks.d/load.toml.example /etc/patchwatch/checks.d/load.toml
+# Nur Dateien mit der Endung .toml zählen; Datei und Plugin müssen root gehören (nicht für andere beschreibbar).
+name = "load"
+command = ["/usr/local/lib/patchwatch/plugins/check_pw_load", "-w", "1.5", "-c", "3"]
+interval_secs = 60
+timeout_secs = 10
+category = "system"
+PWCHECK
+chmod 0644 /etc/patchwatch/checks.d/load.toml.example
+cat > /etc/patchwatch/checks.d/mem.toml.example <<'PWCHECK'
+# Arbeitsspeicher (MemAvailable). Aktivieren: Datei ohne .example kopieren.
+name = "mem"
+command = ["/usr/local/lib/patchwatch/plugins/check_pw_mem", "-w", "85", "-c", "95"]
+interval_secs = 60
+timeout_secs = 10
+category = "system"
+PWCHECK
+chmod 0644 /etc/patchwatch/checks.d/mem.toml.example
+chown -R root:root /usr/local/lib/patchwatch/plugins /etc/patchwatch/checks.d
+
 # Automatische Updates (nur auf Wunsch, Standard AUS): wöchentlich als root, nur das Binary der festen Hauptversion.
 if [ "$AUTO_UPDATE" = "yes" ]; then
   cat > /etc/systemd/system/patchwatch-agent-update.service <<'EOF'
@@ -464,6 +667,8 @@ if [ "$AUTO_UPDATE" = "yes" ]; then systemctl enable --now patchwatch-agent-upda
 systemctl enable --now patchwatch-agent.timer
 # Check-in-Timer: weckt den Agent minütlich; bei checkin_enabled = false beendet er sich sofort.
 systemctl enable --now patchwatch-agent-checkin.timer
+# Checks-Timer: minütlich; ohne aktive Definition in /etc/patchwatch/checks.d endet der Lauf sofort ohne Netzverkehr.
+systemctl enable --now patchwatch-agent-checks.timer
 echo "Test-Lauf ..."
 rc=0; pw_test_run || rc=$?
 case "$rc" in

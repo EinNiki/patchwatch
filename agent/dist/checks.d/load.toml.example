@@ -1,0 +1,7 @@
+# Systemlast. Aktivieren: sudo cp /etc/patchwatch/checks.d/load.toml.example /etc/patchwatch/checks.d/load.toml
+# Nur Dateien mit der Endung .toml zählen; Datei und Plugin müssen root gehören (nicht für andere beschreibbar).
+name = "load"
+command = ["/usr/local/lib/patchwatch/plugins/check_pw_load", "-w", "1.5", "-c", "3"]
+interval_secs = 60
+timeout_secs = 10
+category = "system"

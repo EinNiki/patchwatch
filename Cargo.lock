@@ -1700,6 +1700,7 @@ name = "patchwatch-agent"
 version = "0.1.2"
 dependencies = [
  "debversion",
+ "nagios-plugin",
  "serde",
  "serde_json",
  "toml",

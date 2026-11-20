@@ -1,0 +1,9 @@
+# Backup über eine Erfolgsmarke: das Backup-Skript legt nach jedem erfolgreichen Lauf die Datei neu an
+# (restic backup ... && touch /var/lib/backup/last-success). Der Agent prüft nur ihr Alter (Benutzer patchwatch
+# braucht dafür nur Suchrecht auf das Verzeichnis). Alternative ohne Agent: passiver Check per HTTPS (README, "Monitoring").
+name = "backup-home"
+command = ["/usr/local/lib/patchwatch/plugins/check_pw_file_age", "-f", "/var/lib/backup/last-success", "-w", "26", "-c", "50"]
+interval_secs = 900
+timeout_secs = 10
+category = "backup"
+max_check_attempts = 1
