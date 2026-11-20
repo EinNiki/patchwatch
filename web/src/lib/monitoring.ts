@@ -256,7 +256,13 @@ export function axisTicks(min: number, max: number, unit: Unit | string, count =
   return niceTicks(min / scale, max / scale, count).map((t) => t * scale);
 }
 
-/** Wertebereich der y-Achse: Messwerte, Schwellen und bei Prozent immer 0 bis 100 (wenn Werte darin liegen). */
+/** Schwellen, die so weit über den Messwerten liegen, stauchen die Kurve; sie stehen dann nur in der Beschriftung. */
+const THRESHOLD_REACH = 3;
+
+/**
+ * Wertebereich der y-Achse: Messwerte, nahe Schwellen (bis zum Dreifachen des größten Werts) und bei Prozent immer 0 bis 100
+ * (wenn Werte darin liegen).
+ */
 export function valueDomain(points: Point[], unit: Unit | string, lines: number[]): [number, number] {
   let lo = Infinity;
   let hi = -Infinity;
@@ -264,7 +270,8 @@ export function valueDomain(points: Point[], unit: Unit | string, lines: number[
     lo = Math.min(lo, p[2]);
     hi = Math.max(hi, p[3]);
   }
-  for (const l of lines) {
+  const reach = Number.isFinite(hi) && hi > 0 ? hi * THRESHOLD_REACH : Infinity;
+  for (const l of lines.filter((x) => x <= reach)) {
     lo = Math.min(lo, l);
     hi = Math.max(hi, l);
   }

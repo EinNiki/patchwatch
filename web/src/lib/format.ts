@@ -36,6 +36,11 @@ export function clockTime(iso: string): string {
 }
 
 const dayMonth = new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit", timeZone: TIME_ZONE });
+/** Tag und Monat in Europe/Berlin, z. B. "06.11." (Zeitachsen über mehrere Tage). */
+export function dayMonthLabel(ms: number): string {
+  return dayMonth.format(ms);
+}
+
 /** Kurzes Datum mit Uhrzeit in Europe/Berlin, z. B. "06.11. 22:27". */
 export function shortDateTime(ms: number): string {
   return `${dayMonth.format(ms)} ${clock.format(ms)}`;

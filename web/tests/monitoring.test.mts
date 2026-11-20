@@ -50,6 +50,9 @@ test("Achsen: runde Striche, Bytes in Zweierpotenzen, Prozent 0–100", () => {
   assert.deepEqual(valueDomain(pts, "", [80]), [30, 80]);
   assert.deepEqual(valueDomain([], "", []), [0, 1]);
   assert.deepEqual(valueDomain(pts, "s", []), [0, 60]);
+  // Weit entfernte Schwellen (Last 0,4, Schwelle 12) stauchen die Kurve nicht.
+  assert.deepEqual(valueDomain([[0, 0.3, 0.2, 0.4]], "", [6, 12]), [0.2, 0.4]);
+  assert.deepEqual(valueDomain([[0, 0.3, 0.2, 0.4]], "", [1]), [0.2, 1]);
 });
 
 test("Schwellen werden zu Linien, unendliche Grenzen nicht", () => {

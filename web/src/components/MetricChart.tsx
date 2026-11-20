@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/Icons";
-import { absTime } from "@/lib/format";
+import { absTime, clockTime, dayMonthLabel } from "@/lib/format";
 import { axisTicks, formatValue, thresholdLines, valueDomain, type Metric, type Point, type Series } from "@/lib/monitoring";
 
 const PLOT_H = 160;
@@ -11,11 +11,9 @@ const PAD_L = 64;
 const PAD_R = 12;
 const PAD_T = 8;
 
+/** Achsenbeschriftung in derselben Zeitzone wie alle anderen Zeiten der Oberfläche (Europe/Berlin). */
 function timeLabel(ms: number, spanMs: number): string {
-  const d = new Date(ms);
-  return spanMs <= 36 * 3600_000
-    ? d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })
-    : d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" });
+  return spanMs <= 36 * 3600_000 ? clockTime(new Date(ms).toISOString()) : dayMonthLabel(ms);
 }
 
 /** Linienzüge; eine Lücke von mehr als drei Eimern unterbricht die Linie (fehlende Daten werden nie verbunden). */
@@ -36,7 +34,8 @@ function segments(points: Point[], bucketMs: number): Point[][] {
  */
 export function MetricChart({ metric, series, loading }: { metric: Metric; series: Series | undefined; loading: boolean }) {
   const box = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(600);
+  // 0 bis zur ersten Messung: erst dann wird gezeichnet (keine feste Startbreite, kein Überlauf auf schmalen Geräten).
+  const [width, setWidth] = useState(0);
   const [hover, setHover] = useState<number | null>(null);
   const descId = useId();
   useEffect(() => {
@@ -85,10 +84,12 @@ export function MetricChart({ metric, series, loading }: { metric: Metric; serie
     setHover(Math.max(0, Math.min(points.length - 1, next)));
   }
 
-  const lines: { v: number; tone: "warn" | "crit"; label: string }[] = [
+  // Alle Schwellen stehen in der Beschriftung; gezeichnet werden nur die im Wertebereich.
+  const thresholds: { v: number; tone: "warn" | "crit"; label: string }[] = [
     ...warn.map((v) => ({ v, tone: "warn" as const, label: `Warnung ${formatValue(v, unit)}` })),
     ...crit.map((v) => ({ v, tone: "crit" as const, label: `Kritisch ${formatValue(v, unit)}` })),
-  ].filter((l) => l.v >= yMin && l.v <= yMax);
+  ];
+  const lines = thresholds.filter((l) => l.v >= yMin && l.v <= yMax);
 
   return (
     <figure className="m-0 min-w-0" aria-describedby={descId}>
@@ -97,9 +98,9 @@ export function MetricChart({ metric, series, loading }: { metric: Metric; serie
         <span className="text-fg2">
           zuletzt <span className="font-semibold text-fg">{formatValue(metric.last_value, unit)}</span>
         </span>
-        {lines.length ? (
+        {thresholds.length ? (
           <span className="flex flex-wrap gap-x-2 text-xs text-fg3">
-            {lines.map((l) => (
+            {thresholds.map((l) => (
               <span key={`${l.tone}${l.v}`} className="inline-flex items-center gap-1">
                 <span aria-hidden className={l.tone === "crit" ? "text-crit" : "text-warn"}>
                   <Icon name={l.tone} size={12} />
@@ -124,7 +125,7 @@ export function MetricChart({ metric, series, loading }: { metric: Metric; serie
         className={`relative rounded-xs bg-surface outline-offset-2 transition-opacity duration-(--dur-1) ${loading && points.length ? "opacity-60" : ""}`}
         style={{ height: PAD_T + PLOT_H + AXIS_H }}
       >
-        {points.length === 0 ? (
+        {width === 0 ? null : points.length === 0 ? (
           <p className="absolute inset-0 m-0 flex items-center justify-center text-sm text-fg3">
             {loading ? "Lade Messwerte …" : "Keine Messwerte in diesem Zeitraum"}
           </p>

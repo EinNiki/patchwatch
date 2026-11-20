@@ -81,7 +81,8 @@ export default function ChecksPage() {
             className="min-h-8 w-64 max-w-full rounded-[3px] border border-control bg-sunk px-2 py-1 text-sm text-fg placeholder:text-fg3 max-md:min-h-11"
           />
           <FilterGroup label="Checkfilter" options={PROBLEM_FILTERS} value={filter} onChange={setFilter} />
-          <Select value={category} onChange={(e) => setCategory(e.target.value as "" | Category)} aria-label="Kategorie">
+          <div className="w-44 max-w-full">
+            <Select value={category} onChange={(e) => setCategory(e.target.value as "" | Category)} aria-label="Kategorie">
             <option value="">Alle Kategorien</option>
             {CATEGORIES.map((c) => (
               <option key={c} value={c}>
@@ -89,6 +90,7 @@ export default function ChecksPage() {
               </option>
             ))}
           </Select>
+          </div>
         </div>
       </SectionHeader>
       {list.error && !data ? <ErrorNote message={list.error} /> : null}
