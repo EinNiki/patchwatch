@@ -79,3 +79,29 @@ test("Container-Oberfläche ist nur Anzeige: gemeinsame Bausteine, Befehl nur zu
   }
   assert.match(readFileSync("src/components/ContainerVerdict.tsx", "utf8"), /<CodeField/, "Befehl wird über CodeField angezeigt (kopieren, nie ausführen)");
 });
+
+test("Monitoring-Oberfläche: gemeinsame Bausteine, kein ungeprüftes HTML, Schreibaktionen nur an die Monitoring-API", () => {
+  const files = [
+    "src/components/MetricChart.tsx",
+    "src/components/ChecksTable.tsx",
+    "src/components/ChecksSummary.tsx",
+    "src/components/CheckDialogs.tsx",
+    "src/components/HostChecks.tsx",
+    "src/components/MonitoringSettingsForm.tsx",
+    "src/app/(app)/checks/page.tsx",
+    "src/app/(app)/checks/[id]/page.tsx",
+    "src/app/(app)/backups/page.tsx",
+  ];
+  for (const f of files) {
+    const s = readFileSync(f, "utf8");
+    assert.doesNotMatch(s, /<button[\s>]/, `${f}: rohes <button> statt Button`);
+    assert.doesNotMatch(s, /dangerouslySetInnerHTML|innerHTML/, `${f}: Ausgaben der Plugins nie als HTML`);
+    assert.doesNotMatch(s, /<select[\s>]/, `${f}: Auswahl nur über Select`);
+    const writes = [...s.matchAll(/api\.(post|put|patch|del|delWithBody)\(\s*([`"'][^`"']*)/g)].map((m) => m[2].slice(1));
+    for (const w of writes) assert.match(w, /^\/monitoring\//, `${f}: unerwartete Schreibaktion ${w}`);
+  }
+  // Der Token eines passiven Checks erscheint nur im Einmal-Dialog (CodeField), nie in einem Beispielbefehl.
+  const dialogs = readFileSync("src/components/CheckDialogs.tsx", "utf8");
+  assert.match(dialogs, /<CodeField className="mb-4" text=\{token\}/);
+  assert.match(dialogs, /PW_CHECK_TOKEN=\$\(cat /);
+});

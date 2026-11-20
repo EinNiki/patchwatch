@@ -1,0 +1,246 @@
+"use client";
+
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Icon } from "@/components/Icons";
+import { absTime } from "@/lib/format";
+import { axisTicks, formatValue, thresholdLines, valueDomain, type Metric, type Point, type Series } from "@/lib/monitoring";
+
+const PLOT_H = 160;
+const AXIS_H = 22;
+const PAD_L = 64;
+const PAD_R = 12;
+const PAD_T = 8;
+
+function timeLabel(ms: number, spanMs: number): string {
+  const d = new Date(ms);
+  return spanMs <= 36 * 3600_000
+    ? d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })
+    : d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" });
+}
+
+/** Linienzüge; eine Lücke von mehr als drei Eimern unterbricht die Linie (fehlende Daten werden nie verbunden). */
+function segments(points: Point[], bucketMs: number): Point[][] {
+  const out: Point[][] = [];
+  for (const p of points) {
+    const last = out[out.length - 1];
+    if (last && p[0] - last[last.length - 1][0] <= bucketMs * 3) last.push(p);
+    else out.push([p]);
+  }
+  return out;
+}
+
+/**
+ * Zeitreihe einer Messgröße: Mittel als 2-px-Linie, Spanne (Minimum bis Maximum je Eimer) als leichte Fläche, Schwellen als
+ * gestrichelte Linien in der Statusfarbe mit Text. Eine Reihe je Graph (der Titel nennt sie, keine Legende). Fadenkreuz und
+ * Tooltip mit Maus und Tastatur (Pfeiltasten); jeder Wert steht zusätzlich in der Tabelle darunter.
+ */
+export function MetricChart({ metric, series, loading }: { metric: Metric; series: Series | undefined; loading: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(600);
+  const [hover, setHover] = useState<number | null>(null);
+  const descId = useId();
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setWidth(Math.max(240, Math.round(e.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const points = useMemo(() => series?.points ?? [], [series]);
+  const unit = metric.unit;
+  const warn = thresholdLines(metric.warn);
+  const crit = thresholdLines(metric.crit);
+  const [lo, hi] = valueDomain(points, unit, [...warn, ...crit]);
+  const ticks = axisTicks(lo, hi, unit, 4);
+  const yMin = Math.min(lo, ticks[0] ?? lo);
+  const yMax = Math.max(hi, ticks[ticks.length - 1] ?? hi);
+  const spanMs = points.length > 1 ? points[points.length - 1][0] - points[0][0] : 3600_000;
+  const t0 = points[0]?.[0] ?? 0;
+  const t1 = points.length > 1 ? points[points.length - 1][0] : t0 + spanMs;
+  const plotW = width - PAD_L - PAD_R;
+  const x = (t: number) => PAD_L + (t1 === t0 ? plotW / 2 : ((t - t0) / (t1 - t0)) * plotW);
+  const y = (v: number) => PAD_T + PLOT_H - ((v - yMin) / (yMax - yMin || 1)) * PLOT_H;
+  const bucketMs = (series?.bucket_secs ?? 60) * 1000;
+  const segs = segments(points, bucketMs);
+  const xTicks = points.length > 1 ? [0, 0.25, 0.5, 0.75, 1].map((f) => t0 + f * (t1 - t0)) : [];
+  const last = points[points.length - 1];
+  const cur = hover !== null ? points[hover] : undefined;
+
+  function nearest(clientX: number) {
+    const el = box.current;
+    if (!el || points.length === 0) return;
+    const rx = clientX - el.getBoundingClientRect().left;
+    let best = 0;
+    for (let i = 1; i < points.length; i++) if (Math.abs(x(points[i][0]) - rx) < Math.abs(x(points[best][0]) - rx)) best = i;
+    setHover(best);
+  }
+
+  function onKey(e: React.KeyboardEvent) {
+    if (points.length === 0) return;
+    const i = hover ?? points.length - 1;
+    const next = e.key === "ArrowLeft" ? i - 1 : e.key === "ArrowRight" ? i + 1 : e.key === "Home" ? 0 : e.key === "End" ? points.length - 1 : null;
+    if (next === null) return;
+    e.preventDefault();
+    setHover(Math.max(0, Math.min(points.length - 1, next)));
+  }
+
+  const lines: { v: number; tone: "warn" | "crit"; label: string }[] = [
+    ...warn.map((v) => ({ v, tone: "warn" as const, label: `Warnung ${formatValue(v, unit)}` })),
+    ...crit.map((v) => ({ v, tone: "crit" as const, label: `Kritisch ${formatValue(v, unit)}` })),
+  ].filter((l) => l.v >= yMin && l.v <= yMax);
+
+  return (
+    <figure className="m-0 min-w-0" aria-describedby={descId}>
+      <figcaption className="mb-1 flex flex-wrap items-baseline gap-x-2 text-sm">
+        <span className="font-mono font-semibold">{metric.label}</span>
+        <span className="text-fg2">
+          zuletzt <span className="font-semibold text-fg">{formatValue(metric.last_value, unit)}</span>
+        </span>
+        {lines.length ? (
+          <span className="flex flex-wrap gap-x-2 text-xs text-fg3">
+            {lines.map((l) => (
+              <span key={`${l.tone}${l.v}`} className="inline-flex items-center gap-1">
+                <span aria-hidden className={l.tone === "crit" ? "text-crit" : "text-warn"}>
+                  <Icon name={l.tone} size={12} />
+                </span>
+                {l.label}
+              </span>
+            ))}
+          </span>
+        ) : null}
+      </figcaption>
+      <div
+        ref={box}
+        tabIndex={points.length ? 0 : -1}
+        role="group"
+        aria-roledescription="Diagramm"
+        aria-label={`${metric.label}: Verlauf, Pfeiltasten wählen einen Zeitpunkt`}
+        onPointerMove={(e) => nearest(e.clientX)}
+        onPointerLeave={() => setHover(null)}
+        onFocus={() => setHover((h) => h ?? (points.length ? points.length - 1 : null))}
+        onBlur={() => setHover(null)}
+        onKeyDown={onKey}
+        className={`relative rounded-xs bg-surface outline-offset-2 transition-opacity duration-(--dur-1) ${loading && points.length ? "opacity-60" : ""}`}
+        style={{ height: PAD_T + PLOT_H + AXIS_H }}
+      >
+        {points.length === 0 ? (
+          <p className="absolute inset-0 m-0 flex items-center justify-center text-sm text-fg3">
+            {loading ? "Lade Messwerte …" : "Keine Messwerte in diesem Zeitraum"}
+          </p>
+        ) : (
+          <svg width={width} height={PAD_T + PLOT_H + AXIS_H} aria-hidden="true" className="block overflow-visible">
+            {ticks.map((t) => (
+              <g key={t}>
+                <line x1={PAD_L} x2={width - PAD_R} y1={y(t)} y2={y(t)} stroke="var(--line)" strokeWidth={1} />
+                <text x={PAD_L - 6} y={y(t)} dy="0.32em" textAnchor="end" className="fill-fg3 text-[11px] tabular-nums">
+                  {formatValue(t, unit)}
+                </text>
+              </g>
+            ))}
+            {xTicks.map((t, i) => (
+              <text
+                key={t}
+                x={x(t)}
+                y={PAD_T + PLOT_H + 15}
+                textAnchor={i === 0 ? "start" : i === xTicks.length - 1 ? "end" : "middle"}
+                className="fill-fg3 text-[11px] tabular-nums"
+              >
+                {timeLabel(t, spanMs)}
+              </text>
+            ))}
+            {segs.map((s, i) =>
+              s.length > 1 ? (
+                <path
+                  key={`a${i}`}
+                  d={`M${s.map((p) => `${x(p[0])},${y(p[3])}`).join("L")}L${[...s].reverse().map((p) => `${x(p[0])},${y(p[2])}`).join("L")}Z`}
+                  fill="var(--accent)"
+                  fillOpacity={0.1}
+                />
+              ) : null,
+            )}
+            {lines.map((l) => (
+              <line
+                key={`t${l.tone}${l.v}`}
+                x1={PAD_L}
+                x2={width - PAD_R}
+                y1={y(l.v)}
+                y2={y(l.v)}
+                stroke={l.tone === "crit" ? "var(--crit)" : "var(--warn)"}
+                strokeWidth={1}
+                strokeDasharray="4 3"
+              />
+            ))}
+            {segs.map((s, i) =>
+              s.length > 1 ? (
+                <path
+                  key={`l${i}`}
+                  d={`M${s.map((p) => `${x(p[0])},${y(p[1])}`).join("L")}`}
+                  fill="none"
+                  stroke="var(--accent)"
+                  strokeWidth={2}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+              ) : (
+                <circle key={`l${i}`} cx={x(s[0][0])} cy={y(s[0][1])} r={3} fill="var(--accent)" />
+              ),
+            )}
+            {last && !cur ? <circle cx={x(last[0])} cy={y(last[1])} r={4} fill="var(--accent)" stroke="var(--surface)" strokeWidth={2} /> : null}
+            {cur ? (
+              <g>
+                <line x1={x(cur[0])} x2={x(cur[0])} y1={PAD_T} y2={PAD_T + PLOT_H} stroke="var(--text-3)" strokeWidth={1} />
+                <circle cx={x(cur[0])} cy={y(cur[1])} r={4} fill="var(--accent)" stroke="var(--surface)" strokeWidth={2} />
+              </g>
+            ) : null}
+          </svg>
+        )}
+        {cur ? (
+          <div
+            className="pointer-events-none absolute top-1 z-10 rounded-[6px] border border-line bg-surface px-2 py-1 text-xs shadow-(--shadow-float)"
+            style={x(cur[0]) > width / 2 ? { right: width - x(cur[0]) + 8 } : { left: x(cur[0]) + 8 }}
+          >
+            <div className="text-sm font-semibold tabular-nums text-fg">{formatValue(cur[1], unit)}</div>
+            {cur[2] !== cur[3] ? (
+              <div className="tabular-nums text-fg2">
+                {formatValue(cur[2], unit)} bis {formatValue(cur[3], unit)}
+              </div>
+            ) : null}
+            <div className="text-fg3">{absTime(new Date(cur[0]).toISOString())}</div>
+          </div>
+        ) : null}
+      </div>
+      <p id={descId} className="sr-only" aria-live="polite">
+        {cur ? `${absTime(new Date(cur[0]).toISOString())}: ${formatValue(cur[1], unit)}` : `${points.length} Werte`}
+      </p>
+      {points.length ? (
+        <details className="mt-1 text-xs">
+          <summary className="inline-flex min-h-8 cursor-pointer items-center text-fg2 max-md:min-h-11">Werte als Tabelle</summary>
+          <div className="max-h-64 overflow-y-auto">
+            <table className="tbl">
+              <caption>Werte von {metric.label}</caption>
+              <thead>
+                <tr>
+                  <th scope="col"><span className="th-pad">Zeit</span></th>
+                  <th scope="col" className="num"><span className="th-pad">Mittel</span></th>
+                  <th scope="col" className="num"><span className="th-pad">Minimum</span></th>
+                  <th scope="col" className="num"><span className="th-pad">Maximum</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...points].reverse().map((p) => (
+                  <tr key={p[0]}>
+                    <td>{absTime(new Date(p[0]).toISOString())}</td>
+                    <td className="num tabular-nums">{formatValue(p[1], unit)}</td>
+                    <td className="num tabular-nums">{formatValue(p[2], unit)}</td>
+                    <td className="num tabular-nums">{formatValue(p[3], unit)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      ) : null}
+    </figure>
+  );
+}
