@@ -19,3 +19,7 @@ checkin_wait_secs = 40
 # docker_enabled = true
 # docker_endpoint = "http://127.0.0.1:2375"           # Socket-Proxy (nur Loopback erlaubt)
 # docker_endpoint = "unix:///var/run/docker.sock"     # direkter Socket (Gruppe docker ist faktisch Root)
+
+# Checks (Nagios-Plugins): ausgeführt wird nur, was in diesem Verzeichnis als *.toml steht (root-eigen, nicht für andere
+# beschreibbar). Der Server kann keine Befehle schicken. Beispiele liegen dort als *.toml.example. Test: patchwatch-agent checks --dry-run
+# checks_dir = "/etc/patchwatch/checks.d"

@@ -12,7 +12,7 @@ Für Ubuntu, Debian und Proxmox VE. Ein kleiner Agent pro Host, ein Server, eine
 
 <sub>Die Bilder passen sich deinem Farbschema an (hell oder dunkel). Anklicken für 4K.</sub>
 
-[Schnellstart](#schnellstart) · [Bilder](#bilder) · [Agent](#agent) · [Server](#server) · [CVE-Abgleich](#cve-abgleich) · [Web-UI](#web-ui) · [Benutzer](#benutzer-und-rechte) · [Sicherheit](#sicherheitshinweise)
+[Schnellstart](#schnellstart) · [Bilder](#bilder) · [Agent](#agent) · [Monitoring](#monitoring-checks-und-backups) · [Server](#server) · [CVE-Abgleich](#cve-abgleich) · [Web-UI](#web-ui) · [Benutzer](#benutzer-und-rechte) · [Sicherheit](#sicherheitshinweise)
 
 </div>
 
@@ -23,6 +23,8 @@ Für Ubuntu, Debian und Proxmox VE. Ein kleiner Agent pro Host, ein Server, eine
 - **Leicht und sicher:** statisches Agent-Binary (ca. 2 MB), kein offener Port am Host, Token statt Passwort, signierte Updates.
 - **Zugang absichern:** Rollen und Einzelrechte, Zwei-Faktor-Code (TOTP), Passkeys, OIDC, LDAP, aktive Geräte einsehen und abmelden.
 - **Pakete und Docker-Container sehen:** installierte Pakete, offene Updates (Sicherheit gekennzeichnet) und die Image-Versionen der Container je Host und über alle Hosts, nur zur Anzeige.
+- **Überwachen wie mit Nagios:** eigene Skripte und vorhandene Nagios-Plugins für Backups, Last, RAM, Platte und Erreichbarkeit,
+  mit Zustand, Graphen, Backup-Übersicht und Alarm. Was ein Host ausführt, steht nur auf dem Host; der Server schickt nie Befehle.
 - **Benachrichtigt werden:** ntfy, Matrix und Browser-Meldungen bei Statuswechseln und als Tageszusammenfassung.
 
 ## Schnellstart
@@ -332,6 +334,38 @@ Drosselung; Aussagen zu deren Grenzen werden nicht gemacht.
 - **Ereignis „Neues Image verfügbar“:** einmal je Image und neuem Stand, **standardmäßig aus**.
 - **Bewertungsregeln:** Container-Aussagen sind Hinweise und ändern **keinen** Host-Status und keine CVE-Bewertung. Docker-Daten
   sind sichtbar, solange der Host sie in den letzten 7 Tagen gemeldet hat; nichts wird gelöscht (Migration 0028 ist additiv).
+
+## Monitoring (Checks und Backups)
+
+Checks im Format der Nagios-Plugins (Exit-Code 0–3, erste Zeile Statustext, Messwerte nach `|`). Ausführliche Beschreibung mit
+Format, Beispielen für restic, borg und rsync und dem Sicherheitsmodell: [docs/monitoring.md](docs/monitoring.md).
+
+- **Agent-Checks:** Definitionen liegen auf dem Host in `/etc/patchwatch/checks.d/*.toml` (root-eigen, nicht für andere
+  beschreibbar). Der Agent führt nur diese Plugins aus: ohne Shell, mit leerer Umgebung, harter Zeitgrenze (die ganze Prozessgruppe
+  wird beendet) und höchstens 16 KiB Ausgabe. Eigener Timer `patchwatch-agent-checks.timer` (minütlich, fällig nach `interval_secs`);
+  der tägliche Report bleibt unverändert. Beispiele für Last, RAM, Platte und eine Backup-Marke installiert `install.sh` als `*.example`.
+  Testen ohne Senden: `patchwatch-agent checks --dry-run`.
+- **Passive Checks** für Skripte ohne Agent (Backups, NAS): eigener Token je Check, `POST /api/v1/passive` mit
+  `{"exit_code": 0, "output": "OK - fertig | size=12GB duration=345s"}`. Bleibt die Meldung über die Frist aus, wird der Check
+  CRITICAL („Noch nie gemeldet“ bzw. „Keine Meldung seit …“) und meldet sich über die Kanäle.
+- **Externe Checks** des Servers: Ping, TCP-Port, HTTP(S). Interne Ziele nur, wenn sie in `PATCHWATCH_MONITOR_ALLOWED_TARGETS`
+  stehen (Namen, IPs oder Netze wie `192.168.1.0/24`); Loopback und Metadaten-Adressen nie, keine Weiterleitungen.
+- **Bewertung** wie bei Nagios: Soft/Hard nach n Fehlversuchen, Flattern, Bestätigen, Wartungsfenster, Wiederholung und Entwarnung.
+  Ereignisart „Checks: Alarm und Entwarnung“ in der Kanalauswahl (bei bestehenden Kanälen einmal einschalten).
+- **Oberfläche:** Reiter *Checks* je Host, Seiten *Checks* (mit Filter „Nur Probleme“) und *Backups* (letzter Erfolg, Dauer, Größe,
+  Verlauf), Graphen je Messwert mit wählbarem Zeitraum. Rohwerte werden zu Stunden- und Tageswerten verdichtet; Aufbewahrung unter
+  *Einstellungen → Checks*.
+- **Rechte:** `monitoring.read`, `monitoring.operate` (bestätigen, Wartung), `monitoring.write` (einrichten); Änderungen stehen im
+  Aktivitätsprotokoll.
+
+```toml
+# /etc/patchwatch/checks.d/disk-root.toml
+name = "disk-root"
+command = ["/usr/lib/nagios/plugins/check_disk", "-w", "20%", "-c", "10%", "-p", "/"]
+interval_secs = 300
+timeout_secs = 20
+category = "system"
+```
 
 ## Server
 

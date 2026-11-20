@@ -189,6 +189,20 @@ mod tests {
     }
 
     #[test]
+    fn example_config_parses_and_checks_dir_is_configurable() {
+        let example = include_str!("../dist/agent.toml.example");
+        let c = Config::parse(example).unwrap();
+        assert_eq!(c.checks_dir, PathBuf::from("/etc/patchwatch/checks.d"));
+        let line = example
+            .lines()
+            .find(|l| l.starts_with("# checks_dir"))
+            .unwrap()
+            .trim_start_matches("# ");
+        let c = Config::parse(&format!("{example}\n{line}")).unwrap();
+        assert_eq!(c.checks_dir, PathBuf::from("/etc/patchwatch/checks.d"));
+    }
+
+    #[test]
     fn rejects_plain_http_unless_allowed() {
         assert!(Config::parse("server_url = \"http://x\"").is_err());
         assert!(Config::parse("server_url = \"http://x\"\ninsecure_http = true").is_ok());
