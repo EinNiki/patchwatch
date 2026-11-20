@@ -1,0 +1,10 @@
+[package]
+name = "nagios-plugin"
+version = "0.1.0"
+description = "Parser for the Nagios plugin output format (exit code, status text, long text, performance data)"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
