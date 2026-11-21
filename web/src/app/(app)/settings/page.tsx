@@ -20,6 +20,7 @@ import { PasskeysForm } from "@/components/PasskeysForm";
 import { TwoFactorForm } from "@/components/TwoFactorForm";
 import { SessionsForm } from "@/components/SessionsForm";
 import { MonitoringSettingsForm } from "@/components/MonitoringSettingsForm";
+import { AreasForm } from "@/components/AreasForm";
 import { GrafanaSettingsForm } from "@/components/GrafanaSettingsForm";
 import { can, type RolesResponse } from "@/lib/roles";
 
@@ -304,6 +305,10 @@ export default function SettingsPage() {
           <MonitoringSettingsForm />
         </SettingsSection>
       ) : null}
+
+      <SettingsSection id="areas-h" title="Bereiche" description="Nicht benötigte Bereiche ausblenden. Daten werden weiter erfasst, es wird nur die Oberfläche aufgeräumt.">
+          <AreasForm />
+      </SettingsSection>
 
       {can(me.permissions, "monitoring.read") ? (
         <SettingsSection id="grafana-h" title="Grafana" description="Graphen in Grafana ansehen: das mitgelieferte oder dein eigener Server. Die Daten kommen immer von patchwatch.">

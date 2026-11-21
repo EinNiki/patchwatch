@@ -468,6 +468,7 @@ fn every_registered_route_is_in_the_matrix_or_explicitly_exempt() {
         "/agent/checks",
         "/passive",
         "/agent/inventories/{key}",
+        "/settings/areas",
         "/auth/login",
         "/auth/2fa",
         "/auth/sessions",
@@ -530,7 +531,8 @@ fn every_registered_route_is_in_the_matrix_or_explicitly_exempt() {
 #[test]
 fn every_handler_requires_a_permission_extractor() {
     let modsrc = include_str!("../src/routes/mod.rs");
-    let files: [(&str, &str); 19] = [
+    let files: [(&str, &str); 20] = [
+        ("areas", include_str!("../src/routes/areas.rs")),
         ("inventories", include_str!("../src/routes/inventories.rs")),
         ("software", include_str!("../src/routes/software.rs")),
         ("auth", include_str!("../src/routes/auth.rs")),

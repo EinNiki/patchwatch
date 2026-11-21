@@ -3,6 +3,7 @@ mod auth;
 mod containers;
 pub mod cves;
 mod feeds;
+mod areas;
 mod grafana;
 mod health;
 pub mod hosts;
@@ -154,6 +155,7 @@ pub fn router(state: AppState) -> Router {
                 )),
         )
         .route("/hosts", get(hosts::list).post(hosts::create))
+        .route("/settings/areas", get(areas::get).put(areas::put))
         .route("/software", get(software::list))
         .route("/software/inventories", get(inventories::list))
         .route("/software/inventories/{id}/scan", post(inventories::scan))

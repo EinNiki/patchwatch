@@ -18,6 +18,7 @@ pub struct SoftwareQuery {
     limit: Option<i64>,
     offset: Option<i64>,
     kind: Option<String>,
+    status: Option<String>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -199,6 +200,30 @@ pub struct SoftwareResponse {
     offset: i64,
     security_visible: bool,
     hosts: Vec<InventoryHost>,
+    /// Totals over the whole filtered scope (before the status filter and paging).
+    counts: Counts,
+    /// True when the scope exceeded `SCOPE_CAP` rows and the counts cover only the first rows.
+    capped: bool,
+}
+
+/// Upper bound of rows that are assessed per request; keeps counts and the status filter exact below it.
+const SCOPE_CAP: i64 = 5000;
+
+#[derive(Serialize, Default)]
+pub struct Counts {
+    all: i64,
+    vulnerable: i64,
+    fixed: i64,
+    unknown: i64,
+    hosts_vulnerable: i64,
+}
+
+fn bucket(status: &str) -> &'static str {
+    match status {
+        "vulnerable" => "vulnerable",
+        "unknown" => "unknown",
+        _ => "fixed",
+    }
 }
 
 /// A bounded, searchable inventory. Findings are computed from current source rows,
@@ -214,6 +239,10 @@ pub async fn list(
     let kind = q.kind.unwrap_or_default();
     if !["", "system", "application", "container", "manual"].contains(&kind.as_str()) {
         return Err(ApiError::BadRequest("Unbekannte Inventarart.".into()));
+    }
+    let status = q.status.unwrap_or_default();
+    if !["", "vulnerable", "fixed", "unknown"].contains(&status.as_str()) {
+        return Err(ApiError::BadRequest("Unbekannter Status.".into()));
     }
     if !(0..=1_000_000).contains(&offset) || needle.len() > 200 {
         return Err(ApiError::BadRequest("ungültiger Software-Filter".into()));
@@ -252,13 +281,12 @@ pub async fn list(
            WHERE p.inventory_id IS NULL AND u->>'name' = p.name ORDER BY u->>'to' LIMIT 1) AS candidate, \
          EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(h.updates_list, '[]'::jsonb)) u \
            WHERE p.inventory_id IS NULL AND u->>'name' = p.name AND u->>'security' = 'true') AS security_update \
-         {filter} ORDER BY p.name, h.name, p.id LIMIT $4 OFFSET $5"
+         {filter} ORDER BY p.name, h.name, p.id LIMIT $4"
     ))
     .bind(q.host_id)
     .bind(&needle)
     .bind(&kind)
-    .bind(limit)
-    .bind(offset)
+    .bind(SCOPE_CAP)
     .fetch_all(&mut *tx)
     .await?;
     let names: Vec<String> = packages
@@ -404,13 +432,44 @@ pub async fn list(
                 _ => 1,
             });
     }
+    // Counts and the status filter cover the whole scope; paging happens after the verdicts are known.
+    let mut counts = Counts { all: items.len() as i64, ..Counts::default() };
+    let mut vulnerable_hosts = std::collections::HashSet::new();
+    for item in &items {
+        match bucket(item.status) {
+            "vulnerable" => {
+                counts.vulnerable += 1;
+                vulnerable_hosts.insert(item.host_id);
+            }
+            "unknown" => counts.unknown += 1,
+            _ => counts.fixed += 1,
+        }
+    }
+    counts.hosts_vulnerable = vulnerable_hosts.len() as i64;
+    if !status.is_empty() {
+        items.retain(|i| bucket(i.status) == status);
+    }
+    // Vulnerable first, then unclear, then settled; the SQL order (name, host) is kept within a group.
+    items.sort_by_key(|i| match bucket(i.status) {
+        "vulnerable" => 0,
+        "unknown" => 1,
+        _ => 2,
+    });
+    let total_filtered = items.len() as i64;
+    let items: Vec<SoftwareItem> = items
+        .into_iter()
+        .skip(offset as usize)
+        .take(limit as usize)
+        .collect();
     tx.commit().await?;
     Ok(Json(SoftwareResponse {
         items,
-        total,
+        total: total_filtered,
         limit,
         offset,
         security_visible,
         hosts,
+        counts,
+        capped: total > SCOPE_CAP,
     }))
 }

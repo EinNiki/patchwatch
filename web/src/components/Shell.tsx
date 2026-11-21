@@ -14,6 +14,7 @@ import { useLiveEvents } from "@/lib/live";
 import { Avatar } from "./Avatar";
 import { useAuth } from "./AuthProvider";
 import { feedSummary } from "./FeedStatus";
+import { useAreas, type Areas } from "@/lib/areas";
 import { Icon, Logo, NavIcon, type NavIconName } from "./Icons";
 
 interface Item {
@@ -28,6 +29,9 @@ interface Item {
   section?: string;
   sub?: boolean;
 }
+
+const AREA_OF: Record<string, keyof Areas> = { "/cves": "cves", "/software": "software", "/checks": "monitoring", "/graphs": "monitoring", "/dashboards": "monitoring" };
+const areaVisible = (href: string, a: Areas) => { const k = AREA_OF[href]; return !k || a[k]; };
 
 const NAV: Item[] = [
   { href: "/", label: "Hosts", icon: "hosts", match: (p) => p === "/" || p.startsWith("/hosts") },
@@ -207,6 +211,7 @@ function NavLinks({ pathname }: { pathname: string }) {
   const monId = useId();
   // Der Menüpunkt „Grafana“ erscheint nur, wenn Grafana eingestellt ist.
   const grafana = grafanaBase(useGrafana().data);
+  const { areas } = useAreas();
   const channels = useApi<NotificationsResponse>("/notifications", 60_000).data?.channels;
   const hosts = useApi<Host[]>("/hosts", 60_000);
   useLiveEvents(["host_status", "report_received"], () => void hosts.reload());
@@ -223,7 +228,7 @@ function NavLinks({ pathname }: { pathname: string }) {
         data-glide
         className="pointer-events-none absolute left-0 top-0 -z-10 rounded-sm border-l-2 border-accent bg-sunk opacity-0 transition-[transform,opacity] duration-(--glide-dur) ease-(--ease-out) motion-reduce:transition-none"
       />
-      {NAV.filter((n) => (!n.needs || (me.permissions ?? []).includes(n.needs)) && (n.href !== "/dashboards" || grafana)).map((n) => {
+      {NAV.filter((n) => (!n.needs || (me.permissions ?? []).includes(n.needs)) && (n.href !== "/dashboards" || grafana) && areaVisible(n.href, areas)).map((n) => {
         const active = n.match(pathname);
         const exactNotifications = n.href === "/notifications" && pathname === "/notifications";
         const isGroup = n.href === "/notifications";

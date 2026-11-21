@@ -21,19 +21,18 @@ import { HostContainers } from "@/components/HostContainers";
 import { HostChecks } from "@/components/HostChecks";
 import { useAuth } from "@/components/AuthProvider";
 import { can } from "@/lib/roles";
+import { useAreas } from "@/lib/areas";
 import { parsePackageFilter } from "@/lib/packages";
 import { feedNotice } from "@/lib/hostCves";
 
 const LIVE = ["report_received", "host_status", "host_cve_status"] as const;
 
-const BASE_TABS = [
-  { id: "cves", label: "CVEs" },
-  { id: "pakete", label: "Pakete" },
-  { id: "software", label: "Software" },
-] as const;
+const CVES_TAB = { id: "cves", label: "CVEs" } as const;
+const PAKETE_TAB = { id: "pakete", label: "Pakete" } as const;
+const SOFTWARE_TAB = { id: "software", label: "Software" } as const;
 const CONTAINER_TAB = { id: "container", label: "Container" } as const;
 const CHECKS_TAB = { id: "checks", label: "Checks" } as const;
-type TabId = (typeof BASE_TABS)[number]["id"] | typeof CONTAINER_TAB.id | typeof CHECKS_TAB.id;
+type TabId = typeof CVES_TAB.id | typeof PAKETE_TAB.id | typeof SOFTWARE_TAB.id | typeof CONTAINER_TAB.id | typeof CHECKS_TAB.id;
 
 export default function HostDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -44,15 +43,18 @@ export default function HostDetailPage() {
   const { me } = useAuth();
   const canContainers = can(me.permissions, "containers.read");
   const canChecks = can(me.permissions, "monitoring.read");
-  const wanted = params.get("tab");
-  const [tab, setTab] = useState<TabId>(
-    wanted === "pakete" ? "pakete" : wanted === "software" ? "software" : wanted === "container" && canContainers ? "container" : wanted === "checks" && canChecks ? "checks" : "cves",
-  );
+  const { areas } = useAreas();
   const tabs: readonly { id: TabId; label: string }[] = [
-    ...BASE_TABS,
+    ...(areas.cves ? [CVES_TAB] : []),
+    PAKETE_TAB,
+    ...(areas.software ? [SOFTWARE_TAB] : []),
     ...(canContainers ? [CONTAINER_TAB] : []),
-    ...(canChecks ? [CHECKS_TAB] : []),
+    ...(canChecks && areas.monitoring ? [CHECKS_TAB] : []),
   ];
+  const wanted = params.get("tab");
+  const [picked, setTab] = useState<TabId | null>(null);
+  // Gewählter Reiter, sonst der per Link gewünschte, sonst der erste sichtbare (ein ausgeblendeter Bereich fällt weg).
+  const tab: TabId = [picked, wanted as TabId | null].find((t): t is TabId => !!t && tabs.some((x) => x.id === t)) ?? tabs[0]!.id;
   const history = useApi<HistoryRow[]>(`/hosts/${id}/history?limit=30`, 60_000, LIVE);
   const feeds = useApi<Feed[]>("/feeds", 60_000);
 

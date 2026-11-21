@@ -40,6 +40,9 @@ export interface SoftwareResponse {
   limit: number;
   offset: number;
   security_visible: boolean;
+  counts: { all: number; vulnerable: number; fixed: number; unknown: number; hosts_vulnerable: number };
+  /** Mehr als 5000 Einträge im Filter: die Zähler decken nur die ersten ab. */
+  capped: boolean;
   hosts: { id: number; name: string; packages_reported_at: string | null; last_report_at: string | null }[];
 }
 
