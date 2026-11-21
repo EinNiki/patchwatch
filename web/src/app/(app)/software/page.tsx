@@ -9,6 +9,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { RelTime } from "@/components/RelTime";
 import { useApi } from "@/lib/useApi";
 import { softwareStatus, type SoftwareResponse } from "@/lib/software";
+import { FindingLink, FindingLinks } from "@/components/FindingLinks";
 import { SoftwareInventories } from "@/components/SoftwareInventories";
 
 const LIVE = ["report_received", "host_cve_status", "feed_run", "software_inventory"] as const;
@@ -107,10 +108,11 @@ export default function SoftwarePage() {
               <td data-label="Update">{item.candidate ? <><span className="mono [overflow-wrap:anywhere]">{item.candidate}</span>{item.security_update ? <span className="block text-xs font-semibold text-crit">Sicherheitsupdate</span> : null}</> : <span className="text-fg3">Kein Kandidat gemeldet</span>}</td>
               <td data-label="Sicherheitslage">
                 <StatusBadge info={softwareStatus(item.status)} />
+                <FindingLinks findings={item.findings} />
                 {item.findings.length ? <details className="mt-1 text-sm">
                   <summary className="min-h-8 cursor-pointer max-md:min-h-11">{item.findings.length} {item.findings.length === 1 ? "Meldung" : "Meldungen"}</summary>
                   <ul className="mt-2 space-y-3">{item.findings.map((finding) => <li key={`${finding.source}:${finding.id}`}>
-                    {finding.url ? <a className="mono" href={finding.url} target="_blank" rel="noopener noreferrer">{finding.id} <span className="sr-only">(OSV, öffnet in neuem Tab)</span></a> : <Link className="mono" href={`/cves/${encodeURIComponent(finding.id)}`}>{finding.id}</Link>}
+                    <FindingLink finding={finding} />
                     <span className="ml-2 text-xs text-fg3">{finding.source}</span>
                     <p className="mt-1"><StatusBadge info={softwareStatus(finding.status)} /></p>
                     <p className="mt-1 max-w-prose text-xs text-fg2">{finding.reason}</p>

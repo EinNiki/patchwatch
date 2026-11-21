@@ -16,6 +16,7 @@ import { RelTime } from "@/components/RelTime";
 import { Empty, ErrorNote, Loading } from "@/components/States";
 import { Tabs } from "@/components/Tabs";
 import { HostPackages } from "@/components/HostPackages";
+import { HostSoftware } from "@/components/HostSoftware";
 import { HostContainers } from "@/components/HostContainers";
 import { HostChecks } from "@/components/HostChecks";
 import { useAuth } from "@/components/AuthProvider";
@@ -28,6 +29,7 @@ const LIVE = ["report_received", "host_status", "host_cve_status"] as const;
 const BASE_TABS = [
   { id: "cves", label: "CVEs" },
   { id: "pakete", label: "Pakete" },
+  { id: "software", label: "Software" },
 ] as const;
 const CONTAINER_TAB = { id: "container", label: "Container" } as const;
 const CHECKS_TAB = { id: "checks", label: "Checks" } as const;
@@ -44,7 +46,7 @@ export default function HostDetailPage() {
   const canChecks = can(me.permissions, "monitoring.read");
   const wanted = params.get("tab");
   const [tab, setTab] = useState<TabId>(
-    wanted === "pakete" ? "pakete" : wanted === "container" && canContainers ? "container" : wanted === "checks" && canChecks ? "checks" : "cves",
+    wanted === "pakete" ? "pakete" : wanted === "software" ? "software" : wanted === "container" && canContainers ? "container" : wanted === "checks" && canChecks ? "checks" : "cves",
   );
   const tabs: readonly { id: TabId; label: string }[] = [
     ...BASE_TABS,
@@ -74,7 +76,6 @@ export default function HostDetailPage() {
     <>
       <p className="mb-2">
         <Link href="/">← Alle Hosts</Link>
-        <Link href={`/software?host_id=${id}`} className="ml-4">Software anzeigen</Link>
       </p>
       <PageHeader
         title={h.name}
@@ -112,6 +113,8 @@ export default function HostDetailPage() {
           <HostContainers hostId={h.id} />
         ) : tab === "checks" ? (
           <HostChecks hostId={h.id} hostName={h.name} />
+        ) : tab === "software" ? (
+          <HostSoftware hostId={h.id} />
         ) : (
           <HostPackages hostId={h.id} initialFilter={parsePackageFilter(params.get("filter"))} />
         )}

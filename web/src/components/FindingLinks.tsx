@@ -1,0 +1,24 @@
+import Link from "next/link";
+import type { SoftwareFinding } from "@/lib/software";
+
+/** Ein Fund als Link: CVE-IDs führen direkt zur CVE-Seite, andere Kennungen (z. B. GHSA) zur OSV-Quelle. */
+export function FindingLink({ finding }: { finding: SoftwareFinding }) {
+  if (/^CVE-\d{4}-\d{4,}$/i.test(finding.id)) {
+    return <Link className="mono" href={`/cves/${encodeURIComponent(finding.id.toUpperCase())}`}>{finding.id}</Link>;
+  }
+  if (finding.url) {
+    return <a className="mono" href={finding.url} target="_blank" rel="noopener noreferrer">{finding.id} <span className="sr-only">(OSV, öffnet in neuem Tab)</span></a>;
+  }
+  return <span className="mono">{finding.id}</span>;
+}
+
+/** Die ersten Funde direkt in der Zeile, damit man ohne Aufklappen zur CVE springen kann. */
+export function FindingLinks({ findings, max = 4 }: { findings: SoftwareFinding[]; max?: number }) {
+  if (findings.length === 0) return null;
+  return (
+    <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm">
+      {findings.slice(0, max).map((f) => <FindingLink key={`${f.source}:${f.id}`} finding={f} />)}
+      {findings.length > max ? <span className="text-xs text-fg3">+{findings.length - max} weitere</span> : null}
+    </p>
+  );
+}
