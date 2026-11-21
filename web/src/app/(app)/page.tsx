@@ -322,7 +322,7 @@ function HostRow({ h, feedOk, flash }: { h: Host; feedOk: boolean; flash: boolea
           <span className="text-fg3">–</span>
         ) : (
           <Link
-            href={`/hosts/${h.id}?tab=pakete&filter=${h.updates_security ? "security" : "updates"}`}
+            href={`/hosts/${h.id}?tab=software&filter=${h.updates_security ? "security" : "updates"}`}
             className="no-underline hover:underline max-md:inline-block max-md:min-h-6"
             aria-label={`${h.updates_pending} offen${h.updates_security ? ` ${h.updates_security} Sicherheit` : ""}: Pakete von ${h.name}`}
           >

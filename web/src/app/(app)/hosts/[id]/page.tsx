@@ -15,24 +15,21 @@ import { Mono } from "@/components/Version";
 import { RelTime } from "@/components/RelTime";
 import { Empty, ErrorNote, Loading } from "@/components/States";
 import { Tabs } from "@/components/Tabs";
-import { HostPackages } from "@/components/HostPackages";
 import { HostSoftware } from "@/components/HostSoftware";
 import { HostContainers } from "@/components/HostContainers";
 import { HostChecks } from "@/components/HostChecks";
 import { useAuth } from "@/components/AuthProvider";
 import { can } from "@/lib/roles";
 import { useAreas } from "@/lib/areas";
-import { parsePackageFilter } from "@/lib/packages";
 import { feedNotice } from "@/lib/hostCves";
 
 const LIVE = ["report_received", "host_status", "host_cve_status"] as const;
 
 const CVES_TAB = { id: "cves", label: "CVEs" } as const;
-const PAKETE_TAB = { id: "pakete", label: "Pakete" } as const;
 const SOFTWARE_TAB = { id: "software", label: "Software" } as const;
 const CONTAINER_TAB = { id: "container", label: "Container" } as const;
 const CHECKS_TAB = { id: "checks", label: "Checks" } as const;
-type TabId = typeof CVES_TAB.id | typeof PAKETE_TAB.id | typeof SOFTWARE_TAB.id | typeof CONTAINER_TAB.id | typeof CHECKS_TAB.id;
+type TabId = typeof CVES_TAB.id | typeof SOFTWARE_TAB.id | typeof CONTAINER_TAB.id | typeof CHECKS_TAB.id;
 
 export default function HostDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -44,14 +41,18 @@ export default function HostDetailPage() {
   const canContainers = can(me.permissions, "containers.read");
   const canChecks = can(me.permissions, "monitoring.read");
   const { areas } = useAreas();
-  const tabs: readonly { id: TabId; label: string }[] = [
+  const visible: { id: TabId; label: string }[] = [
     ...(areas.cves ? [CVES_TAB] : []),
-    PAKETE_TAB,
     ...(areas.software ? [SOFTWARE_TAB] : []),
     ...(canContainers ? [CONTAINER_TAB] : []),
     ...(canChecks && areas.monitoring ? [CHECKS_TAB] : []),
   ];
-  const wanted = params.get("tab");
+  // Sind CVEs, Software und Checks ausgeschaltet, bleibt die Software-Ansicht als einziger Reiter (nie eine leere Seite).
+  const tabs = visible.length > 0 ? visible : [SOFTWARE_TAB];
+  // Alt-Links ?tab=pakete führen zur Software-Ansicht (dort Filter „Mit Update“).
+  const wantedRaw = params.get("tab");
+  const wanted = wantedRaw === "pakete" ? "software" : wantedRaw;
+  const initialUpdates = (["updates", "security"].includes(params.get("filter") ?? "") ? params.get("filter") : "") as "" | "updates" | "security";
   const [picked, setTab] = useState<TabId | null>(null);
   // Gewählter Reiter, sonst der per Link gewünschte, sonst der erste sichtbare (ein ausgeblendeter Bereich fällt weg).
   const tab: TabId = [picked, wanted as TabId | null].find((t): t is TabId => !!t && tabs.some((x) => x.id === t)) ?? tabs[0]!.id;
@@ -115,10 +116,8 @@ export default function HostDetailPage() {
           <HostContainers hostId={h.id} />
         ) : tab === "checks" ? (
           <HostChecks hostId={h.id} hostName={h.name} />
-        ) : tab === "software" ? (
-          <HostSoftware hostId={h.id} />
         ) : (
-          <HostPackages hostId={h.id} initialFilter={parsePackageFilter(params.get("filter"))} />
+          <HostSoftware hostId={h.id} initialUpdates={initialUpdates} />
         )}
       </Tabs>
       <div>

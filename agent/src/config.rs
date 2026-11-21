@@ -11,7 +11,8 @@ pub struct Config {
     /// Direkter Token (nur für Tests/Notfälle; besser `token_file` oder systemd-Credential).
     pub token: Option<String>,
     pub token_file: Option<PathBuf>,
-    #[serde(default)]
+    /// Standard an: ohne Paketliste gibt es keine Software-Ansicht und keine Bewertung der Pakete.
+    #[serde(default = "default_true")]
     pub include_packages: bool,
     #[serde(default = "default_timeout")]
     pub timeout_secs: u64,
@@ -154,7 +155,7 @@ mod tests {
     #[test]
     fn minimal_config_gets_defaults() {
         let c = Config::parse("server_url = \"https://pw.example.org/\"\ntoken = \"abc\"").unwrap();
-        assert!(!c.include_packages);
+        assert!(c.include_packages);
         assert_eq!(c.timeout_secs, 30);
         assert!(c.checkin_enabled);
         assert_eq!(c.checkin_interval_secs, 300);

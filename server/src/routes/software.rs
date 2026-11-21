@@ -19,6 +19,8 @@ pub struct SoftwareQuery {
     offset: Option<i64>,
     kind: Option<String>,
     status: Option<String>,
+    /// "" | "updates" (Kandidat vorhanden) | "security" (Sicherheitsupdate)
+    updates: Option<String>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -244,6 +246,10 @@ pub async fn list(
     if !["", "vulnerable", "fixed", "unknown"].contains(&status.as_str()) {
         return Err(ApiError::BadRequest("Unbekannter Status.".into()));
     }
+    let updates = q.updates.unwrap_or_default();
+    if !["", "updates", "security"].contains(&updates.as_str()) {
+        return Err(ApiError::BadRequest("Unbekannter Update-Filter.".into()));
+    }
     if !(0..=1_000_000).contains(&offset) || needle.len() > 200 {
         return Err(ApiError::BadRequest("ungültiger Software-Filter".into()));
     }
@@ -448,6 +454,11 @@ pub async fn list(
     counts.hosts_vulnerable = vulnerable_hosts.len() as i64;
     if !status.is_empty() {
         items.retain(|i| bucket(i.status) == status);
+    }
+    match updates.as_str() {
+        "updates" => items.retain(|i| i.candidate.is_some()),
+        "security" => items.retain(|i| i.security_update),
+        _ => {}
     }
     // Vulnerable first, then unclear, then settled; the SQL order (name, host) is kept within a group.
     items.sort_by_key(|i| match bucket(i.status) {

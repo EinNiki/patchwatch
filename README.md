@@ -185,7 +185,7 @@ Nach der Installation liegt die Konfiguration in `/etc/patchwatch/agent.toml` (B
 ```toml
 # /etc/patchwatch/agent.toml
 server_url = "https://patchwatch.example.org"
-include_packages = false          # Paketliste mitsenden (für die CVE-Matrix über alle Pakete)
+include_packages = true           # Paketliste mitsenden (Software-Ansicht und CVE-Bewertung der Pakete); Standard: an
 checkin_enabled = true            # "Daten jetzt abrufen" aus der Web-UI erreicht den Agent binnen Sekunden
 checkin_wait_secs = 40
 ```
@@ -256,8 +256,8 @@ enthält „security“, auch `-infra-security` und ESM). Zusätzlich meldet er 
 Änderungszeit unter `/var/lib/apt/lists`). patchwatch führt nie ein Update aus und nie `apt update`: Sind die Listen auf dem
 Host alt (Warnung ab 7 Tagen), erscheinen neue Updates erst nach `apt update` auf dem Host.
 
-- **Pakete senden:** `install.sh` schreibt für neue Konfigurationen `include_packages = true`. Bestehende `agent.toml` bleiben
-  unverändert und behalten ihren Wert; `include_packages = false` schaltet das Senden der Paketliste ab (die Update-Zähler und
+- **Pakete senden:** `install.sh` schreibt für neue Konfigurationen `include_packages = true`. Fehlt der Schlüssel in der `agent.toml`, gilt `true`;
+  `include_packages = false` schaltet das Senden der Paketliste ab (die Update-Zähler und
   die Update-Liste kommen weiterhin).
 - **Volllisten nur bei Änderung:** Der Agent merkt sich den SHA-256 der zuletzt vom Server angenommenen Liste (nur nach HTTP 2xx,
   im `StateDirectory`) und sendet sonst nur `packages_hash`. Fehlt dem Server die Liste (z. B. Datenbank wiederhergestellt),

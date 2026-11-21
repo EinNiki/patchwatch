@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useApi } from "@/lib/useApi";
 import { useDebounced } from "@/lib/useDebounced";
 import { Button, TextInput } from "@/components/Controls";
+import { FilterGroup } from "@/components/FilterGroup";
 import { SectionHeader } from "@/components/PageHeader";
 import { Empty, ErrorNote, Loading } from "@/components/States";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -15,11 +16,13 @@ const PAGE = 50;
 const LIVE = ["report_received", "host_cve_status", "software_inventory"] as const;
 
 /** Reiter „Software“ der Host-Seite: Software dieses Hosts mit Sicherheitslage und direkten Links zu den CVEs. */
-export function HostSoftware({ hostId }: { hostId: number }) {
+export function HostSoftware({ hostId, initialUpdates = "" }: { hostId: number; initialUpdates?: "" | "updates" | "security" }) {
+  const [status, setStatus] = useState("");
+  const [updates, setUpdates] = useState<"" | "updates" | "security">(initialUpdates);
   const [text, setText] = useState("");
   const q = useDebounced(text.trim(), 250);
   const [limit, setLimit] = useState(PAGE);
-  const path = `/software?host_id=${hostId}&limit=${limit}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
+  const path = `/software?host_id=${hostId}&limit=${limit}${q ? `&q=${encodeURIComponent(q)}` : ""}${status ? `&status=${status}` : ""}${updates ? `&updates=${updates}` : ""}`;
   const list = useApi<SoftwareResponse>(path, 60_000, LIVE, undefined, { keepPrevious: true });
   const data = list.data;
 
@@ -34,9 +37,22 @@ export function HostSoftware({ hostId }: { hostId: number }) {
         Software suchen
         <TextInput type="search" maxLength={200} value={text} onChange={(e) => { setText(e.target.value); setLimit(PAGE); }} placeholder="Name oder Quellpaket" />
       </label>
+      <div className="mb-3 flex flex-wrap gap-x-6 gap-y-2">
+        <FilterGroup label="Sicherheitslage" value={status} onChange={(v) => { setStatus(v); setLimit(PAGE); }} options={[
+          { id: "", label: "Alle" },
+          { id: "vulnerable", label: `Verwundbar${data ? ` ${data.counts.vulnerable}` : ""}` },
+          { id: "unknown", label: `Unklar${data ? ` ${data.counts.unknown}` : ""}` },
+          { id: "fixed", label: `Erledigt${data ? ` ${data.counts.fixed}` : ""}` },
+        ]} />
+        <FilterGroup label="Updates" value={updates} onChange={(v) => { setUpdates(v); setLimit(PAGE); }} options={[
+          { id: "", label: "Alle Pakete" },
+          { id: "updates", label: "Mit Update" },
+          { id: "security", label: "Sicherheitsupdate" },
+        ]} />
+      </div>
       {list.error && !data ? <ErrorNote message={list.error} /> : null}
       {!data && !list.error ? <Loading what="Software" /> : null}
-      {data && data.items.length === 0 ? <Empty title="Keine Software gefunden">Für diesen Host liegt keine passende Softwareliste vor.</Empty> : null}
+      {data && data.items.length === 0 ? <Empty title="Keine Software gefunden">Mit diesen Filtern gibt es keinen Treffer. Ohne Treffer überhaupt prüfe, ob der Agent Pakete sendet (include_packages).</Empty> : null}
       {data && data.items.length > 0 ? (
         <div className="@container/tbl overflow-x-auto">
           <table className="tbl stack">

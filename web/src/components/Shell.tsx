@@ -28,6 +28,8 @@ interface Item {
   /** Beschriftung der Gruppe, die mit diesem Eintrag beginnt; Einträge mit `sub` stehen eingerückt darunter. */
   section?: string;
   sub?: boolean;
+  /** Eingerückt unter dem vorhergehenden Eintrag, ohne eigene Gruppe zum Ein- und Ausklappen. */
+  child?: boolean;
 }
 
 const AREA_OF: Record<string, keyof Areas> = { "/cves": "cves", "/software": "software", "/checks": "monitoring", "/graphs": "monitoring", "/dashboards": "monitoring" };
@@ -35,13 +37,13 @@ const areaVisible = (href: string, a: Areas) => { const k = AREA_OF[href]; retur
 
 const NAV: Item[] = [
   { href: "/", label: "Hosts", icon: "hosts", match: (p) => p === "/" || p.startsWith("/hosts") },
+  { href: "/cves", label: "CVEs", icon: "cves", match: (p) => p.startsWith("/cves"), child: true },
+  { href: "/software", label: "Software", icon: "software", match: (p) => p.startsWith("/software"), needs: "hosts.read", child: true },
   { href: "/packages", label: "Pakete", icon: "packages", match: (p) => p.startsWith("/packages"), needs: "hosts.read" },
   { href: "/containers", label: "Container", icon: "containers", match: (p) => p.startsWith("/containers"), needs: "containers.read" },
   { href: "/checks", label: "Checks", icon: "checks", match: (p) => p.startsWith("/checks"), needs: "monitoring.read", section: "Monitoring", sub: true },
   { href: "/graphs", label: "Graphen", icon: "graph", match: (p) => p.startsWith("/graphs"), needs: "monitoring.read", sub: true },
   { href: "/dashboards", label: "Grafana", icon: "graph", match: (p) => p.startsWith("/dashboards"), needs: "monitoring.read", sub: true },
-  { href: "/cves", label: "CVEs", icon: "cves", match: (p) => p.startsWith("/cves") },
-  { href: "/software", label: "Software", icon: "software", match: (p) => p.startsWith("/software"), needs: "hosts.read" },
   { href: "/agents", label: "Agents", icon: "agents", match: (p) => p.startsWith("/agents") },
   { href: "/users", label: "Benutzer", icon: "users", match: (p) => p.startsWith("/users"), needs: "users.manage" },
   { href: "/notifications", label: "Benachrichtigungen", icon: "bell", match: (p) => p.startsWith("/notifications") },
@@ -262,7 +264,7 @@ function NavLinks({ pathname }: { pathname: string }) {
                 aria-current={exactNotifications || (active && !isGroup) ? "page" : undefined}
                 // Klick auf „Benachrichtigungen“ klappt die Kanäle auf; ein zweiter Klick auf der Übersicht klappt sie zu.
                 onClick={isGroup ? () => setStored(pathname === "/notifications" ? !expanded : true) : undefined}
-                className={`${rowBase} font-semibold ${rowState(active && !(isGroup && onSub))} ${isGroup ? "pr-9 rail:pr-3" : ""} ${isGroup && onSub ? "text-fg" : ""} ${n.sub ? "pl-6! rail:pl-3!" : ""}`}
+                className={`${rowBase} font-semibold ${rowState(active && !(isGroup && onSub))} ${isGroup ? "pr-9 rail:pr-3" : ""} ${isGroup && onSub ? "text-fg" : ""} ${n.sub || n.child ? "pl-6! rail:pl-3!" : ""}`}
               >
                 <span className={ICON}>
                   <NavIcon name={n.icon} />
