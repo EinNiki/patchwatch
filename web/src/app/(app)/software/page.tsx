@@ -128,7 +128,7 @@ export default function SoftwarePage() {
               <td data-label="Sicherheitslage">
                 <StatusBadge info={softwareStatus(item.status)} />
                 <FindingLinks findings={item.findings} />
-                {item.findings.length ? <Button className="mt-2" onClick={() => setOpen(item)}>Alle {item.findings.length} {item.findings.length === 1 ? "Meldung" : "Meldungen"} anzeigen</Button> : <p className="mt-1 max-w-prose text-xs text-fg3">{item.reason}</p>}
+                {item.findings.length ? <div className="mt-2 flex"><Button onClick={() => setOpen(item)}>Alle {item.findings.length} {item.findings.length === 1 ? "Meldung" : "Meldungen"} anzeigen</Button></div> : <p className="mt-1 max-w-prose text-xs text-fg3">{item.reason}</p>}
               </td>
             </tr>)}</tbody>
           </table>

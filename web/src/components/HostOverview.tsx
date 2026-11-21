@@ -44,7 +44,7 @@ export function HostOverview({ groups, href, caption }: { groups: HostGroup[]; h
                   <Link href={href(g.key)}>{g.name}</Link>
                 </td>
                 <td className={`whitespace-nowrap ${CELL_TONE[info.tone]}`}>
-                  <span className="inline-flex items-center gap-1 text-xs font-semibold">
+                  <span className="flex items-center gap-1 text-xs font-semibold">
                     <Icon name={info.icon} />
                     {info.label}
                   </span>

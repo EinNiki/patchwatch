@@ -183,6 +183,12 @@ code,
 .tbl th > button:hover {
   color: var(--text);
 }
+/* Ein einzelnes Chip oder Symbol mit Text in einer Zelle: als Blockbox, sonst sitzt es auf der Grundlinie des Zeilenrasters und
+   unten bleibt mehr Platz als oben. !important, weil die Utility-Klasse `inline-flex` sonst gewinnt. */
+.tbl td > .inline-flex:only-child {
+  display: flex !important;
+  width: fit-content;
+}
 .tbl td {
   position: relative;
   padding: 9px var(--col-pad);
