@@ -43,8 +43,8 @@ export default function SoftwarePage() {
   return (
     <>
       <PageHeader title="Software" count={c ? `${c.vulnerable} verwundbar auf ${c.hosts_vulnerable} ${c.hosts_vulnerable === 1 ? "Host" : "Hosts"} · ${c.unknown} unklar · ${c.all} ${c.all === 1 ? "Komponente" : "Komponenten"}${data?.capped ? " (Auswahl begrenzt)" : ""}` : undefined} />
-      <SoftwareInventories hosts={data?.hosts ?? []} hostFilter={params.get("host_id")} onChanged={inventory.reload} />
-      <form className="mb-4 flex flex-wrap items-end gap-2" onSubmit={(event) => {
+      <div className="mb-4 flex flex-wrap items-end gap-2">
+      <form className="contents" onSubmit={(event) => {
         event.preventDefault();
         const values = new FormData(event.currentTarget);
         const next = new URLSearchParams();
@@ -73,6 +73,8 @@ export default function SoftwarePage() {
         <Button type="submit">Anwenden</Button>
         {query.size > 0 ? <Link className="inline-flex min-h-11 items-center px-2 text-sm" href="/software">Zurücksetzen</Link> : null}
       </form>
+      <SoftwareInventories hosts={data?.hosts ?? []} hostFilter={params.get("host_id")} onChanged={inventory.reload} />
+      </div>
       {inventory.error ? <ErrorNote message={inventory.error} /> : null}
       {!data && !inventory.error ? <Loading what="Softwarekomponenten" /> : null}
       {data ? <>
@@ -85,7 +87,6 @@ export default function SoftwarePage() {
             </ul>
           </details>
         ) : null}
-        <p className="mb-3 text-xs text-fg3">Die Bewertung gilt für die gemeldeten Paketlisten und importierten Software-Stücklisten. Laufende Prozesse werden nicht geprüft; Kernel werden auf der Host-Seite bewertet. Fehlende Meldungen bedeuten keine bestätigte Sicherheit.</p>
         {data.items.length === 0 ? <Empty title={data.total > 0 ? "Keine Pakete auf dieser Seite" : "Keine passenden Softwarepakete"}>
           {data.total > 0 ? <Button onClick={() => go(0)}>Erste Seite</Button> : "Prüfe die Filter und die Paketmeldung der Agents."}
         </Empty> : <div className="@container/tbl overflow-x-auto">
@@ -137,6 +138,7 @@ export default function SoftwarePage() {
             </Fragment>)}</tbody>
           </table>
         </div>}
+        <p className="mt-3 text-xs text-fg3">Bewertet werden gemeldete Paketlisten und importierte SBOMs, keine laufenden Prozesse. Fehlende Meldungen sind kein Nachweis für Sicherheit.</p>
         <nav aria-label="Software-Seiten" className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <span className="text-sm text-fg3" aria-live="polite">{data.items.length ? `${data.offset + 1}–${data.offset + data.items.length} von ${data.total}` : `0 von ${data.total}`}</span>
           <div className="flex gap-2"><Button disabled={data.offset === 0} onClick={() => go(Math.max(0, data.offset - data.limit))}>Zurück</Button><Button disabled={data.offset + data.limit >= data.total} onClick={() => go(data.offset + data.limit)}>Weiter</Button></div>

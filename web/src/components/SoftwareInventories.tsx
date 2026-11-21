@@ -28,6 +28,7 @@ export function SoftwareInventories({ hosts, hostFilter, onChanged }: {
   const mayScan = (me.permissions?.includes("sources.run") && me.permissions?.includes("cves.read")) ?? false;
   const inventories = useApi<{ items: Inventory[]; osv_ready: boolean }>(`/software/inventories${hostFilter ? `?host_id=${encodeURIComponent(hostFilter)}` : ""}`, 60_000, ["software_inventory"]);
   const [open, setOpen] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
   const [replacing, setReplacing] = useState<Inventory | null>(null);
   const [removing, setRemoving] = useState<Inventory | null>(null);
   const [host, setHost] = useState("");
@@ -77,31 +78,31 @@ export function SoftwareInventories({ hosts, hostFilter, onChanged }: {
     finally { setBusy(null); }
   }
 
-  return <section className="mb-5 border-y border-line py-3" aria-labelledby="inventories-title">
-    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-      <h2 id="inventories-title" className="text-lg font-semibold">Anwendungen und Container</h2>
-      {mayWrite ? <Button disabled={!hosts.length || busy !== null} onClick={() => start()}>SBOM importieren</Button> : null}
-    </div>
-    <p className="mb-2 max-w-prose text-sm text-fg2">Importiere eine Software-Stückliste aus einem Build, einem Container-Image oder einer manuellen Installation. Jede Quelle besitzt ein eigenes Inventar.</p>
-    {!open && error ? <ErrorNote message={error} /> : null}
-    {inventories.error ? <ErrorNote message={inventories.error} /> : null}
-    {result ? <p role="status" className="mb-2 text-sm text-fg2">{result}</p> : null}
-    {inventories.data?.items.length === 0 ? <p className="text-sm text-fg3">Noch keine zusätzlichen Inventare importiert.</p> : null}
-    {inventories.data?.items.length ? <>
-      <p className="mb-2 max-w-prose text-xs text-fg3">„Bei OSV prüfen“ übermittelt eindeutig zuordenbare Paketkennungen und Versionen an die aktive OSV-Quelle. {inventories.data.osv_ready ? "" : "Aktiviere dafür zuerst eine OSV-Quelle unter CVEs → Quellen."} <Link href="/cves#feeds">Quellen verwalten</Link></p>
-      <ul className="divide-y divide-line">{inventories.data.items.map((item) => <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 py-2">
-        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-          <p className="font-semibold">{item.label} <span className="text-xs font-normal text-fg3">{KINDS[item.kind]} · {item.host_name}</span></p>
-          {item.identity ? <p className="mono text-xs text-fg2">{item.identity}</p> : null}
-          <p className="text-xs text-fg3">{item.component_count} Komponenten · {item.format} {item.spec_version} · Import <RelTime iso={item.imported_at} /> · {item.scanned_at ? <>Prüfung <RelTime iso={item.scanned_at} /></> : "Noch nicht geprüft"}</p>
-          {item.scan_error ? <p className="mt-1 text-xs text-warn">{item.scan_error}</p> : null}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {mayScan ? <Button busy={busy === `scan:${item.id}`} disabled={busy !== null && busy !== `scan:${item.id}` || !inventories.data?.osv_ready} onClick={() => void scan(item)}>Bei OSV prüfen</Button> : null}
-          {mayWrite ? <><Button disabled={busy !== null} onClick={() => start(item)}>Ersetzen</Button><Button disabled={busy !== null} onClick={() => setRemoving(item)}>Entfernen</Button></> : null}
-        </div>
-      </li>)}</ul>
-    </> : null}
+  const count = inventories.data?.items.length ?? 0;
+  // Zwei Knöpfe für die Werkzeugleiste der Seite; die Liste der Inventare liegt in einem Dialog statt dauerhaft über der Tabelle.
+  return <>
+    {count > 0 ? <Button onClick={() => setListOpen(true)}>Inventare ({count})</Button> : null}
+    {mayWrite ? <Button disabled={!hosts.length || busy !== null} onClick={() => start()}>SBOM importieren</Button> : null}
+    <Dialog open={listOpen} title="Importierte Inventare" onClose={() => setListOpen(false)}>
+      {!open && error ? <ErrorNote message={error} /> : null}
+      {inventories.error ? <ErrorNote message={inventories.error} /> : null}
+      {result ? <p role="status" className="mb-2 text-sm text-fg2">{result}</p> : null}
+      {inventories.data?.items.length ? <>
+        <p className="mb-2 max-w-prose text-xs text-fg3">„Bei OSV prüfen“ übermittelt eindeutig zuordenbare Paketkennungen und Versionen an die aktive OSV-Quelle. {inventories.data.osv_ready ? "" : "Aktiviere dafür zuerst eine OSV-Quelle unter CVEs → Quellen."} <Link href="/cves#feeds">Quellen verwalten</Link></p>
+        <ul className="divide-y divide-line">{inventories.data.items.map((item) => <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 py-2">
+          <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+            <p className="font-semibold">{item.label} <span className="text-xs font-normal text-fg3">{KINDS[item.kind]} · {item.host_name}</span></p>
+            {item.identity ? <p className="mono text-xs text-fg2">{item.identity}</p> : null}
+            <p className="text-xs text-fg3">{item.component_count} Komponenten · {item.format} {item.spec_version} · Import <RelTime iso={item.imported_at} /> · {item.scanned_at ? <>Prüfung <RelTime iso={item.scanned_at} /></> : "Noch nicht geprüft"}</p>
+            {item.scan_error ? <p className="mt-1 text-xs text-warn">{item.scan_error}</p> : null}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {mayScan ? <Button busy={busy === `scan:${item.id}`} disabled={busy !== null && busy !== `scan:${item.id}` || !inventories.data?.osv_ready} onClick={() => void scan(item)}>Bei OSV prüfen</Button> : null}
+            {mayWrite ? <><Button disabled={busy !== null} onClick={() => { setListOpen(false); start(item); }}>Ersetzen</Button><Button disabled={busy !== null} onClick={() => { setListOpen(false); setRemoving(item); }}>Entfernen</Button></> : null}
+          </div>
+        </li>)}</ul>
+      </> : null}
+    </Dialog>
     <Dialog open={open} title={replacing ? "Inventar ersetzen" : "SBOM importieren"} onClose={() => { if (!busy) setOpen(false); }} dismissible={!busy}>
       <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-3">
         <label className="flex flex-col gap-1 text-sm font-semibold">Host<select className={INPUT} required disabled={!!replacing || !!busy} value={host} onChange={(e) => setHost(e.target.value)}><option value="" disabled>Host wählen</option>{hosts.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}</select></label>
@@ -124,5 +125,5 @@ export function SoftwareInventories({ hosts, hostFilter, onChanged }: {
     <ConfirmDialog open={!!removing} title="Inventar entfernen" confirmLabel="Entfernen" danger onCancel={() => { if (!busy) setRemoving(null); }} onConfirm={() => { if (!busy) void remove(); }}>
       Das Inventar „{removing?.label}“ und seine Komponenten werden entfernt. Du kannst es aus einer SBOM erneut importieren.
     </ConfirmDialog>
-  </section>;
+  </>;
 }
