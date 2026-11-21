@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button, TextInput } from "@/components/Controls";
 import { PageHeader } from "@/components/PageHeader";
@@ -10,8 +10,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { RelTime } from "@/components/RelTime";
 import { useApi } from "@/lib/useApi";
 import { softwareStatus, type SoftwareItem, type SoftwareResponse } from "@/lib/software";
-import { FindingLink, FindingLinks } from "@/components/FindingLinks";
-import { NavIcon } from "@/components/Icons";
+import { FindingLinks } from "@/components/FindingLinks";
 import { FindingsDialog } from "@/components/FindingsDialog";
 import { SoftwareInventories } from "@/components/SoftwareInventories";
 
@@ -20,11 +19,8 @@ const LIVE = ["report_received", "host_cve_status", "feed_run", "software_invent
 export default function SoftwarePage() {
   const params = useSearchParams();
   const router = useRouter();
-  // Aufgeklappte Zeilen (Software-ID): darunter stehen alle CVEs dieser Software.
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   // Pop-out-Fenster (Knopf „+N“): alle CVEs einer Software.
   const [popout, setPopout] = useState<SoftwareItem | null>(null);
-  const toggle = (id: string) => setOpen((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const query = new URLSearchParams();
   for (const key of ["q", "host_id", "kind", "status", "offset"]) {
     const value = params.get(key);
@@ -103,22 +99,13 @@ export default function SoftwarePage() {
               <th scope="col"><span className="th-pad">Update</span></th>
               <th scope="col"><span className="th-pad">Sicherheitslage</span></th>
             </tr></thead>
-            <tbody>{data.items.map((item) => <Fragment key={item.id}><tr>
+            <tbody>{data.items.map((item) => <tr key={item.id}>
               <td data-label="Software">
-                <div className="flex items-start gap-1">
-                  {item.findings.length ? (
-                    <Button variant="ghost" size="icon" className="-ml-2 shrink-0" aria-expanded={open.has(item.id)} aria-controls={`cve-${item.id}`} aria-label={`CVEs zu ${item.name} ${open.has(item.id) ? "ausblenden" : "einblenden"}`} onClick={() => toggle(item.id)}>
-                      <span className={`transition-transform duration-(--dur-2) ease-(--ease-out) ${open.has(item.id) ? "rotate-180" : ""}`}><NavIcon name="chevron" /></span>
-                    </Button>
-                  ) : <span className="-ml-2 w-8 shrink-0 max-md:w-11" aria-hidden="true" />}
-                  <div className="min-w-0">
                 <span className="mono font-semibold [overflow-wrap:anywhere]">{item.name}</span>
                 <span className="mt-0.5 block whitespace-nowrap text-xs text-fg3">{item.context_label ? `${item.ecosystem === "unknown" ? "Ohne Paketkennung" : item.ecosystem} · ${item.context_label}` : `Systempaket · Quelle: ${item.source_name ?? "nicht ermittelt"}`}</span>
                 {item.identity ? <span className="mono mt-0.5 block text-xs text-fg3 [overflow-wrap:anywhere]">{item.identity}</span> : null}
                 {item.location && item.location !== item.identity ? <span className="mono mt-0.5 block text-xs text-fg3 [overflow-wrap:anywhere]">{item.location}</span> : null}
                 {item.purl ? <span className="mono mt-0.5 block text-xs text-fg3 [overflow-wrap:anywhere]">{item.purl}</span> : null}
-                  </div>
-                </div>
               </td>
               <td data-label="Host" className="whitespace-nowrap"><Link href={`/hosts/${item.host_id}`}>{item.host_name}</Link><span className="block text-xs text-fg3">Erfasst <RelTime iso={item.last_seen} /></span>{item.stale ? <span className="block text-xs font-semibold text-warn">Paketliste veraltet</span> : null}</td>
               <td data-label="Version" className="min-w-24"><span className="mono [overflow-wrap:anywhere]">{item.version ?? "nicht ermittelt"}</span>{item.source_version && item.source_version !== item.version ? <span className="block text-xs text-fg3">Quellversion <span className="mono">{item.source_version}</span></span> : null}</td>
@@ -127,19 +114,11 @@ export default function SoftwarePage() {
                 <div className="flex items-center gap-3 whitespace-nowrap max-md:flex-wrap">
                   <StatusBadge info={softwareStatus(item.status)} />
                   <FindingLinks findings={item.findings} max={2} showMore={false} className="flex gap-3 text-sm" />
-                  {item.findings.length ? <Button size="icon" className="ml-auto w-auto! min-w-10 px-2! max-md:ml-0" aria-haspopup="dialog" aria-label={item.findings.length > 2 ? `+${item.findings.length - 2} weitere Meldungen zu ${item.name} anzeigen` : `… Details zu ${item.name} anzeigen`} onClick={() => setPopout(item)}>{item.findings.length > 2 ? `+${item.findings.length - 2}` : "…"}</Button> : null}
+                  {item.findings.length ? <Button size="icon" className="ml-auto w-auto! min-w-10 px-2! max-md:ml-0" aria-haspopup="dialog" aria-label={item.findings.length > 2 ? `+${item.findings.length - 2} weitere Meldungen zu ${item.name} anzeigen` : `${item.findings.length} ${item.findings.length === 1 ? "Meldung" : "Meldungen"} zu ${item.name} anzeigen`} onClick={() => setPopout(item)}>{item.findings.length > 2 ? `+${item.findings.length - 2}` : item.findings.length}</Button> : null}
                 </div>
                 {item.findings.length ? null : <p className="mt-1 max-w-prose text-xs text-fg3">{item.reason}</p>}
               </td>
-            </tr>
-            {open.has(item.id) ? <tr id={`cve-${item.id}`}><td colSpan={5} className="bg-sunk">
-              <h3 className="mb-2 text-sm font-semibold">CVE ({item.findings.length})</h3>
-              <ul className="grid gap-x-6 gap-y-2 [grid-template-columns:repeat(auto-fill,minmax(20rem,1fr))]">{item.findings.map((f) => <li key={`${f.source}:${f.id}`} className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2"><FindingLink finding={f} /><span className="text-xs text-fg3">{f.source}</span><StatusBadge info={softwareStatus(f.status)} /></div>
-                <p className="mt-0.5 text-xs text-fg2">{f.reason}</p>
-              </li>)}</ul>
-            </td></tr> : null}
-            </Fragment>)}</tbody>
+            </tr>)}</tbody>
           </table>
         </div>}
         <p className="mt-3 text-xs text-fg3">Bewertet werden gemeldete Paketlisten und importierte SBOMs, keine laufenden Prozesse. Fehlende Meldungen sind kein Nachweis für Sicherheit.</p>
