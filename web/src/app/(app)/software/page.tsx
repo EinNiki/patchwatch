@@ -11,7 +11,6 @@ import { RelTime } from "@/components/RelTime";
 import { useApi } from "@/lib/useApi";
 import { softwareStatus, type SoftwareResponse } from "@/lib/software";
 import { FindingLink, FindingLinks } from "@/components/FindingLinks";
-import { FilterGroup } from "@/components/FilterGroup";
 import { NavIcon } from "@/components/Icons";
 import { SoftwareInventories } from "@/components/SoftwareInventories";
 
@@ -34,13 +33,6 @@ export default function SoftwarePage() {
     (!params.get("kind") || params.get("kind") === "system") &&
     (!params.get("host_id") || String(host.id) === params.get("host_id")) &&
     (!host.packages_reported_at || host.packages_reported_at !== host.last_report_at));
-  const status = ["vulnerable", "unknown", "fixed"].includes(params.get("status") ?? "") ? params.get("status")! : "";
-  function setStatus(next: string) {
-    const p = new URLSearchParams(params.toString());
-    p.delete("offset");
-    if (next) p.set("status", next); else p.delete("status");
-    router.replace(`/software?${p}`, { scroll: false });
-  }
   const c = data?.counts;
   function go(offset: number) {
     const next = new URLSearchParams(params.toString());
@@ -51,15 +43,6 @@ export default function SoftwarePage() {
   return (
     <>
       <PageHeader title="Software" count={c ? `${c.vulnerable} verwundbar auf ${c.hosts_vulnerable} ${c.hosts_vulnerable === 1 ? "Host" : "Hosts"} · ${c.unknown} unklar · ${c.all} ${c.all === 1 ? "Komponente" : "Komponenten"}${data?.capped ? " (Auswahl begrenzt)" : ""}` : undefined} />
-      <p className="mb-4 max-w-prose text-sm text-fg2">
-        Gemeldete Software aus Systempaketen, Anwendungen und Container-Images mit Herkunft, Version und bekannten Sicherheitsmeldungen.
-      </p>
-      {c ? <div className="mb-4"><FilterGroup label="Sicherheitslage" value={status} onChange={setStatus} options={[
-        { id: "", label: `Alle ${c.all}` },
-        { id: "vulnerable", label: `Verwundbar ${c.vulnerable}` },
-        { id: "unknown", label: `Unklar ${c.unknown}` },
-        { id: "fixed", label: `Erledigt ${c.fixed}` },
-      ]} /></div> : null}
       <SoftwareInventories hosts={data?.hosts ?? []} hostFilter={params.get("host_id")} onChanged={inventory.reload} />
       <form className="mb-4 flex flex-wrap items-end gap-2" onSubmit={(event) => {
         event.preventDefault();
