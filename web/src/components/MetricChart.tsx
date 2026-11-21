@@ -3,6 +3,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/Icons";
 import { absTime, clockTime, dayMonthLabel } from "@/lib/format";
+import { Button } from "@/components/Controls";
+import { MetricLookDialog } from "@/components/MetricLookDialog";
+import { DEFAULT_LOOK, colorHex, loadMetricLook, saveMetricLook, type GraphLook, type MetricLook } from "@/lib/graphLook";
 import { axisTicks, formatValue, thresholdLines, valueDomain, type Metric, type Point, type Series } from "@/lib/monitoring";
 
 const PLOT_H = 160;
@@ -32,12 +35,22 @@ function segments(points: Point[], bucketMs: number): Point[][] {
  * gestrichelte Linien in der Statusfarbe mit Text. Eine Reihe je Graph (der Titel nennt sie, keine Legende). Fadenkreuz und
  * Tooltip mit Maus und Tastatur (Pfeiltasten); jeder Wert steht zusätzlich in der Tabelle darunter.
  */
-export function MetricChart({ metric, series, loading }: { metric: Metric; series: Series | undefined; loading: boolean }) {
+export function MetricChart({ metric, series, loading, look = DEFAULT_LOOK }: { metric: Metric; series: Series | undefined; loading: boolean; look?: GraphLook }) {
   const box = useRef<HTMLDivElement>(null);
   // 0 bis zur ersten Messung: erst dann wird gezeichnet (keine feste Startbreite, kein Überlauf auf schmalen Geräten).
   const [width, setWidth] = useState(0);
   const [hover, setHover] = useState<number | null>(null);
   const descId = useId();
+  const gradId = useId();
+  // Eigene Einstellung dieses Graphen (überschreibt die allgemeine Wahl); lokal gespeichert.
+  const [own, setOwn] = useState<MetricLook>(() => loadMetricLook(metric.id));
+  const [editing, setEditing] = useState(false);
+  const changeOwn = (v: MetricLook) => {
+    setOwn(v);
+    saveMetricLook(metric.id, v);
+  };
+  const color = colorHex(own.color ?? look.color);
+  look = { ...look, style: own.style ?? look.style };
   useEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -65,6 +78,12 @@ export function MetricChart({ metric, series, loading }: { metric: Metric; serie
   const xTicks = points.length > 1 ? [0, 0.25, 0.5, 0.75, 1].map((f) => t0 + f * (t1 - t0)) : [];
   const last = points[points.length - 1];
   const cur = hover !== null ? points[hover] : undefined;
+  const stats = points.length
+    ? { min: Math.min(...points.map((p) => p[2])), max: Math.max(...points.map((p) => p[3])), mean: points.reduce((a, p) => a + p[1], 0) / points.length }
+    : null;
+  const baseY = y(Math.max(yMin, Math.min(0, yMax)));
+  const barW = Math.max(1, Math.min(24, (plotW / Math.max(1, points.length)) * 0.8));
+  const stepPath = (s: Point[]) => `M${s.map((p, i) => (i === 0 ? `${x(p[0])},${y(p[1])}` : `${x(p[0])},${y(s[i - 1][1])}L${x(p[0])},${y(p[1])}`)).join("L")}`;
 
   function nearest(clientX: number) {
     const el = box.current;
@@ -89,11 +108,25 @@ export function MetricChart({ metric, series, loading }: { metric: Metric; serie
     ...warn.map((v) => ({ v, tone: "warn" as const, label: `Warnung ${formatValue(v, unit)}` })),
     ...crit.map((v) => ({ v, tone: "crit" as const, label: `Kritisch ${formatValue(v, unit)}` })),
   ];
-  const lines = thresholds.filter((l) => l.v >= yMin && l.v <= yMax);
+  const lines = own.thresholds === false ? [] : thresholds.filter((l) => l.v >= yMin && l.v <= yMax);
 
   return (
-    <figure className="m-0 min-w-0" aria-describedby={descId}>
-      <figcaption className="mb-1 flex flex-wrap items-baseline gap-x-2 text-sm">
+    <figure className="m-0 min-w-0 rounded-sm border border-line bg-surface p-3" aria-describedby={descId}>
+      <figcaption className="mb-2 flex flex-wrap items-baseline gap-x-2 text-sm">
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => setEditing(true)}
+          aria-label={`Graph ${metric.label} einstellen`}
+          title="Graph einstellen"
+          className="order-last ml-auto text-fg3"
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
+            <path d="M2 4.5h6M11 4.5h3M2 11.5h3M8 11.5h6" />
+            <circle cx="9.5" cy="4.5" r="1.6" />
+            <circle cx="6.5" cy="11.5" r="1.6" />
+          </svg>
+        </Button>
         <span className="font-mono font-semibold">{metric.label}</span>
         <span className="text-fg2">
           zuletzt <span className="font-semibold text-fg">{formatValue(metric.last_value, unit)}</span>
@@ -150,16 +183,40 @@ export function MetricChart({ metric, series, loading }: { metric: Metric; serie
                 {timeLabel(t, spanMs)}
               </text>
             ))}
-            {segs.map((s, i) =>
-              s.length > 1 ? (
-                <path
-                  key={`a${i}`}
-                  d={`M${s.map((p) => `${x(p[0])},${y(p[3])}`).join("L")}L${[...s].reverse().map((p) => `${x(p[0])},${y(p[2])}`).join("L")}Z`}
-                  fill="var(--accent)"
-                  fillOpacity={0.1}
-                />
-              ) : null,
-            )}
+            <defs>
+              <linearGradient id={gradId} x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0%" stopColor={color} stopOpacity={0.35} />
+                <stop offset="100%" stopColor={color} stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            {look.style === "line"
+              ? segs.map((s, i) =>
+                  s.length > 1 ? (
+                    <path
+                      key={`a${i}`}
+                      d={`M${s.map((p) => `${x(p[0])},${y(p[3])}`).join("L")}L${[...s].reverse().map((p) => `${x(p[0])},${y(p[2])}`).join("L")}Z`}
+                      fill={color}
+                      fillOpacity={0.1}
+                    />
+                  ) : null,
+                )
+              : null}
+            {look.style === "area" || look.style === "step"
+              ? segs.map((s, i) =>
+                  s.length > 1 ? (
+                    <path
+                      key={`f${i}`}
+                      d={`${look.style === "step" ? stepPath(s) : `M${s.map((p) => `${x(p[0])},${y(p[1])}`).join("L")}`}L${x(s[s.length - 1][0])},${baseY}L${x(s[0][0])},${baseY}Z`}
+                      fill={`url(#${gradId})`}
+                    />
+                  ) : null,
+                )
+              : null}
+            {look.style === "bars"
+              ? points.map((p) => (
+                  <rect key={`b${p[0]}`} x={x(p[0]) - barW / 2} y={Math.min(y(p[1]), baseY)} width={barW} height={Math.max(1, Math.abs(baseY - y(p[1])))} fill={color} fillOpacity={0.85} rx={1} />
+                ))
+              : null}
             {lines.map((l) => (
               <line
                 key={`t${l.tone}${l.v}`}
@@ -172,26 +229,28 @@ export function MetricChart({ metric, series, loading }: { metric: Metric; serie
                 strokeDasharray="4 3"
               />
             ))}
-            {segs.map((s, i) =>
-              s.length > 1 ? (
-                <path
-                  key={`l${i}`}
-                  d={`M${s.map((p) => `${x(p[0])},${y(p[1])}`).join("L")}`}
-                  fill="none"
-                  stroke="var(--accent)"
-                  strokeWidth={2}
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                />
-              ) : (
-                <circle key={`l${i}`} cx={x(s[0][0])} cy={y(s[0][1])} r={3} fill="var(--accent)" />
-              ),
-            )}
-            {last && !cur ? <circle cx={x(last[0])} cy={y(last[1])} r={4} fill="var(--accent)" stroke="var(--surface)" strokeWidth={2} /> : null}
+            {look.style !== "bars"
+              ? segs.map((s, i) =>
+                  s.length > 1 ? (
+                    <path
+                      key={`l${i}`}
+                      d={look.style === "step" ? stepPath(s) : `M${s.map((p) => `${x(p[0])},${y(p[1])}`).join("L")}`}
+                      fill="none"
+                      stroke={color}
+                      strokeWidth={look.style === "area" ? 1.5 : 2}
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                    />
+                  ) : (
+                    <circle key={`l${i}`} cx={x(s[0][0])} cy={y(s[0][1])} r={3} fill={color} />
+                  ),
+                )
+              : null}
+            {last && !cur ? <circle cx={x(last[0])} cy={y(last[1])} r={4} fill={color} stroke="var(--surface)" strokeWidth={2} /> : null}
             {cur ? (
               <g>
                 <line x1={x(cur[0])} x2={x(cur[0])} y1={PAD_T} y2={PAD_T + PLOT_H} stroke="var(--text-3)" strokeWidth={1} />
-                <circle cx={x(cur[0])} cy={y(cur[1])} r={4} fill="var(--accent)" stroke="var(--surface)" strokeWidth={2} />
+                <circle cx={x(cur[0])} cy={y(cur[1])} r={4} fill={color} stroke="var(--surface)" strokeWidth={2} />
               </g>
             ) : null}
           </svg>
@@ -211,6 +270,33 @@ export function MetricChart({ metric, series, loading }: { metric: Metric; serie
           </div>
         ) : null}
       </div>
+      {stats ? (
+        <table className="mt-2 w-full border-collapse text-xs" aria-label={`Kennzahlen von ${metric.label}`}>
+          <thead>
+            <tr className="text-fg3">
+              <th scope="col" className="py-0.5 pr-2 text-left font-medium">Reihe</th>
+              <th scope="col" className="px-2 text-right font-medium">Letzter</th>
+              <th scope="col" className="px-2 text-right font-medium">Min</th>
+              <th scope="col" className="px-2 text-right font-medium">Max</th>
+              <th scope="col" className="pl-2 text-right font-medium">Mittel</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr className="tabular-nums">
+              <th scope="row" className="py-0.5 pr-2 text-left font-normal">
+                <span className="inline-flex items-center gap-1.5">
+                  <span aria-hidden className="inline-block h-0.5 w-3 rounded-full" style={{ background: color }} />
+                  <span className="font-mono">{metric.label}</span>
+                </span>
+              </th>
+              <td className="px-2 text-right">{formatValue(last?.[1], unit)}</td>
+              <td className="px-2 text-right">{formatValue(stats.min, unit)}</td>
+              <td className="px-2 text-right">{formatValue(stats.max, unit)}</td>
+              <td className="pl-2 text-right">{formatValue(stats.mean, unit)}</td>
+            </tr>
+          </tbody>
+        </table>
+      ) : null}
       <p id={descId} className="sr-only" aria-live="polite">
         {cur ? `${absTime(new Date(cur[0]).toISOString())}: ${formatValue(cur[1], unit)}` : `${points.length} Werte`}
       </p>
@@ -242,6 +328,14 @@ export function MetricChart({ metric, series, loading }: { metric: Metric; serie
           </div>
         </details>
       ) : null}
+      <MetricLookDialog
+        open={editing}
+        onClose={() => setEditing(false)}
+        label={metric.label}
+        value={own}
+        fallback={{ style: look.style, color: look.color }}
+        onChange={changeOwn}
+      />
     </figure>
   );
 }

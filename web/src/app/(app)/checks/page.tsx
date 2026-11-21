@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { api } from "@/lib/api";
@@ -10,6 +11,8 @@ import { useDebounced } from "@/lib/useDebounced";
 import { useAuth } from "@/components/AuthProvider";
 import { Button, Select } from "@/components/Controls";
 import { ChecksSummary } from "@/components/ChecksSummary";
+import { Panel } from "@/components/Panel";
+import { HostOverview } from "@/components/HostOverview";
 import { ChecksTable } from "@/components/ChecksTable";
 import { MaintenanceDialog, NewCheckDialog } from "@/components/CheckDialogs";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -19,7 +22,7 @@ import { PageHeader, SectionHeader } from "@/components/PageHeader";
 import { RelTime } from "@/components/RelTime";
 import { Empty, ErrorNote, Loading } from "@/components/States";
 import { Mono } from "@/components/Version";
-import { CATEGORIES, CATEGORY_LABEL, PROBLEM_FILTERS, maintenanceScope, type Category, type Maintenance, type ProblemFilter, type ServiceList } from "@/lib/monitoring";
+import { CATEGORIES, CATEGORY_LABEL, PROBLEM_FILTERS, countServices, groupByHost, maintenanceScope, pickHost, type Category, type Maintenance, type ProblemFilter, type ServiceList } from "@/lib/monitoring";
 
 /** Alle Checks über alle Hosts (Probleme zuerst), Filter und Wartungsfenster. */
 export default function ChecksPage() {
@@ -38,6 +41,8 @@ export default function ChecksPage() {
   const list = useApi<ServiceList>(path, 60_000, ["service_state"], undefined, { keepPrevious: true });
   const windows = useApi<{ items: Maintenance[] }>("/monitoring/maintenance", 60_000);
   const data = list.data;
+  const hostKey = params.get("host");
+  const picked = data ? pickHost(data.items, hostKey) : null;
   const upcoming = (windows.data?.items ?? []).filter((m) => !m.past);
 
   async function removeWindow(m: Maintenance) {
@@ -54,8 +59,8 @@ export default function ChecksPage() {
   return (
     <>
       <PageHeader
-        title="Checks"
-        count={data ? data.counts.total.toLocaleString("de-DE") : undefined}
+        title={picked ? `Checks für ${picked.title}` : "Checks"}
+        count={data ? (picked ? picked.items.length : data.counts.total).toLocaleString("de-DE") : undefined}
         description="Zustände im Nagios-Format: Agent-Checks aus /etc/patchwatch/checks.d der Hosts, passive Meldungen von Skripten und Erreichbarkeit, die der Server prüft. Der Server bewertet nur; was ein Host ausführt, steht ausschließlich auf dem Host."
       />
       <SectionHeader
@@ -98,13 +103,27 @@ export default function ChecksPage() {
         list.error ? null : <Loading what="Checks" />
       ) : (
         <>
-          <ChecksSummary counts={data.counts} />
+          <ChecksSummary
+            counts={picked ? countServices(picked.items) : data.counts}
+            hostCounts={picked ? undefined : countServices(groupByHost(data.items).map((g) => ({ ...g.items[0], state: g.worst, ack: null })))}
+            info={[
+              ["Ansicht", picked ? `Host ${picked.title}` : "Alle Hosts"],
+              ["Hosts", groupByHost(data.items).length.toLocaleString("de-DE")],
+              ["Checks", (picked ? picked.items.length : data.counts.total).toLocaleString("de-DE")],
+              ["Benutzer", me.display_name || me.username],
+            ]}
+          />
+          {picked ? (
+            <p className="mb-2 text-sm">
+              <Link href="/checks">← Alle Hosts</Link>
+            </p>
+          ) : null}
           {data.items.length === 0 ? (
             <Empty title={filter === "problems" && !q && !category ? "Keine Probleme" : data.counts.total === 0 && !q && !category ? "Noch keine Checks" : "Keine Treffer"}>
               {data.counts.total === 0 && !q && !category ? (
                 <>
                   Auf einem Host mit Agent: Definition nach <Mono>/etc/patchwatch/checks.d/</Mono> legen (Beispiele dort als <Mono>.example</Mono>).
-                  Ohne Agent: „Check hinzufügen“ für ein Backup-Skript (passiv) oder eine Erreichbarkeitsprüfung (extern).
+                  Ohne Agent: „Check hinzufügen“ für ein Skript (passiv) oder eine Erreichbarkeitsprüfung (extern).
                 </>
               ) : filter === "problems" ? (
                 "Alle Checks sind OK oder warten auf ihr erstes Ergebnis."
@@ -112,8 +131,14 @@ export default function ChecksPage() {
                 "Für diese Suche gibt es keine Checks."
               )}
             </Empty>
+          ) : picked ? (
+            <Panel title={`Check-Details für ${picked.title}`} footer={`${picked.items.length} von ${picked.items.length} Einträgen`}>
+              <ChecksTable items={picked.items} caption={`Checks (${picked.items.length})`} showHost={hostKey === "all"} />
+            </Panel>
           ) : (
-            <ChecksTable items={data.items} caption={`Checks (${data.items.length})`} />
+            <Panel title="Host-Details" footer={`${groupByHost(data.items).length} von ${groupByHost(data.items).length} Einträgen`}>
+              <HostOverview groups={groupByHost(data.items)} href={(k) => `/checks?host=${k}`} caption="Hosts" />
+            </Panel>
           )}
         </>
       )}

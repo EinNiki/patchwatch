@@ -3,6 +3,7 @@ mod auth;
 mod containers;
 pub mod cves;
 mod feeds;
+mod grafana;
 mod health;
 pub mod hosts;
 mod ldap;
@@ -88,6 +89,15 @@ pub fn router(state: AppState) -> Router {
             post(monitoring::ack).delete(monitoring::unack),
         )
         .route("/monitoring/metrics/{id}/series", get(monitoring::series))
+        .route("/auth/grafana", get(grafana::auth))
+        .route("/monitoring/grafana", get(grafana::grafana_get).put(grafana::grafana_put))
+        .route("/grafana/prom/api/v1/status/buildinfo", get(grafana::buildinfo))
+        .route("/grafana/prom/api/v1/labels", get(grafana::labels))
+        .route("/grafana/prom/api/v1/label/{name}/values", get(grafana::label_values))
+        .route("/grafana/prom/api/v1/series", get(grafana::series_list))
+        .route("/grafana/prom/api/v1/metadata", get(grafana::metadata))
+        .route("/grafana/prom/api/v1/query", get(grafana::query))
+        .route("/grafana/prom/api/v1/query_range", get(grafana::query_range))
         .route(
             "/monitoring/maintenance",
             get(monitoring::maintenance_list).post(monitoring::maintenance_create),
@@ -96,7 +106,6 @@ pub fn router(state: AppState) -> Router {
             "/monitoring/maintenance/{id}",
             axum::routing::delete(monitoring::maintenance_delete),
         )
-        .route("/monitoring/backups", get(monitoring::backups))
         .route(
             "/monitoring/settings",
             get(monitoring::settings_get).put(monitoring::settings_put),

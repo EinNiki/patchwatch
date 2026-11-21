@@ -5,7 +5,7 @@ import type { StatusInfo } from "./status";
 /** Zustand im Nagios-Format: 0 OK, 1 WARNING, 2 CRITICAL, 3 UNKNOWN; `null` = noch kein Ergebnis. */
 export type ServiceState = 0 | 1 | 2 | 3 | null;
 export type ServiceKind = "agent" | "passive" | "external";
-export type Category = "system" | "backup" | "reachability" | "other";
+export type Category = "system" | "reachability" | "other";
 
 export interface Service {
   id: number;
@@ -118,16 +118,6 @@ export interface Series {
   points: Point[];
 }
 
-export interface BackupItem extends Service {
-  backup: {
-    duration_secs: number | null;
-    duration_label: string | null;
-    size_bytes: number | null;
-    expected_by: string | null;
-    history: { at: string; state: 0 | 1 | 2 | 3 }[];
-  };
-}
-
 export interface MonitoringSettings {
   max_attempts: number;
   renotify_minutes: number;
@@ -165,7 +155,6 @@ export const KIND_LABEL: Record<ServiceKind, string> = {
 
 export const CATEGORY_LABEL: Record<Category, string> = {
   system: "System",
-  backup: "Backup",
   reachability: "Erreichbarkeit",
   other: "Sonstiges",
 };
@@ -299,7 +288,7 @@ export function maintenanceScope(m: Maintenance): string {
 }
 
 /** Beispielaufruf für einen passiven Check (Token als Umgebungsvariable, nie im Befehl selbst). */
-export function passiveCurl(origin: string, exitCode = 0, output = "OK - Backup fertig"): string {
+export function passiveCurl(origin: string, exitCode = 0, output = "OK - Skript fertig"): string {
   const body = JSON.stringify({ exit_code: exitCode, output }).replace(/'/g, "'\\''");
   return `curl -fsS -X POST -H "Authorization: Bearer $PW_CHECK_TOKEN" -H 'content-type: application/json' \\\n  -d '${body}' ${origin}/api/v1/passive`;
 }
@@ -308,4 +297,57 @@ export function passiveCurl(origin: string, exitCode = 0, output = "OK - Backup 
 export function freshnessText(s: Pick<Service, "kind" | "freshness_secs" | "stale_state">): string {
   if (s.kind === "external") return "vom Server geprüft";
   return `nach ${formatDuration(s.freshness_secs)} ohne Meldung ${s.stale_state === 2 ? "kritisch" : "unbekannt"}`;
+}
+
+/** Zählung über eine Liste von Checks (für Teilmengen, etwa die Checks eines Hosts). */
+export function countServices(items: Service[]): ServiceCounts {
+  const c: ServiceCounts = { total: items.length, ok: 0, warning: 0, critical: 0, unknown: 0, pending: 0, acknowledged: 0 };
+  for (const s of items) {
+    if (s.state === 0) c.ok++;
+    else if (s.state === 1) c.warning++;
+    else if (s.state === 2) c.critical++;
+    else if (s.state === 3) c.unknown++;
+    else c.pending++;
+    if (s.ack) c.acknowledged++;
+  }
+  return c;
+}
+
+/** Ein Host der Übersicht; Checks ohne Host (passiv, extern) bilden die Gruppe „none“. Der Hoststatus ist der schlechteste Check. */
+export interface HostGroup {
+  key: string;
+  name: string;
+  items: Service[];
+  worst: ServiceState;
+  counts: ServiceCounts;
+  lastCheck: string | null;
+  lastChange: string | null;
+}
+
+export function groupByHost(items: Service[]): HostGroup[] {
+  const map = new Map<string, Service[]>();
+  for (const s of items) {
+    const k = s.host_id === null ? "none" : String(s.host_id);
+    map.set(k, [...(map.get(k) ?? []), s]);
+  }
+  const latest = (xs: (string | null)[]) => xs.reduce<string | null>((a, b) => (b && (!a || b > a) ? b : a), null);
+  return [...map.entries()]
+    .map(([key, list]) => ({
+      key,
+      name: key === "none" ? "Ohne Host (passiv/extern)" : (list[0].host ?? key),
+      items: list,
+      worst: list.reduce<ServiceState>((w, s) => (stateInfo(s.state).rank < stateInfo(w).rank ? s.state : w), list[0].state),
+      counts: countServices(list),
+      lastCheck: latest(list.map((s) => s.last_check_at)),
+      lastChange: latest(list.map((s) => s.last_change_at)),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, "de"));
+}
+
+/** Gruppe zu einem `host`-Parameter: Zahl = Host-ID, „none“ = ohne Host, „all“ = alle Checks (mit `null` bei fehlendem Parameter). */
+export function pickHost(items: Service[], key: string | null): { title: string; items: Service[] } | null {
+  if (key === null) return null;
+  if (key === "all") return { title: "alle Hosts", items };
+  const g = groupByHost(items).find((x) => x.key === key);
+  return { title: g ? g.name : "unbekannt", items: g ? g.items : [] };
 }

@@ -53,3 +53,46 @@ services:
     tmpfs: [/tmp, /app/.next/cache]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+
+  # Optional: Grafana, eingebunden unter /grafana (Profil "grafana": `docker compose --profile grafana up -d`).
+  # Kein eigener Port: Grafana ist nur über den Reverse-Proxy erreichbar, der vorher bei patchwatch die Anmeldung prüft
+  # (Auth-Proxy, siehe docs/grafana.md). Dashboards und Datenquelle kommen aus ./grafana und sind schreibgeschützt.
+  grafana:
+    image: grafana/grafana-oss:11.6.0
+    profiles: ["grafana"]
+    restart: unless-stopped
+    depends_on:
+      - server
+    environment:
+      PW_GRAFANA_TOKEN: ${PATCHWATCH_GRAFANA_TOKEN:?PATCHWATCH_GRAFANA_TOKEN in .env setzen}
+      GF_SERVER_ROOT_URL: ${PATCHWATCH_PUBLIC_URL:-http://localhost:3000}/grafana/
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_SECURITY_ALLOW_EMBEDDING: "true"
+      GF_SECURITY_COOKIE_SAMESITE: lax
+      # Anmeldung ausschließlich über den Proxy (Kopfzeilen X-WEBAUTH-*). Eigenes Login, Basic-Auth und anonymer Zugriff sind aus.
+      GF_AUTH_PROXY_ENABLED: "true"
+      GF_AUTH_PROXY_HEADER_NAME: X-WEBAUTH-USER
+      GF_AUTH_PROXY_HEADER_PROPERTY: username
+      GF_AUTH_PROXY_HEADERS: Role:X-WEBAUTH-ROLE
+      GF_AUTH_PROXY_AUTO_SIGN_UP: "true"
+      GF_AUTH_PROXY_ENABLE_LOGIN_TOKEN: "false"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      # Das eingebaute Konto bekommt einen Namen, den kein patchwatch-Benutzer zufällig trägt (Konten mit gleichem Namen würden verschmelzen).
+      GF_SECURITY_ADMIN_USER: pw-grafana-internal
+      GF_USERS_DEFAULT_THEME: system
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_PLUGINS_PLUGIN_ADMIN_ENABLED: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  grafana-data:

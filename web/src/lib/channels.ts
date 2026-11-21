@@ -26,5 +26,5 @@ export const EVENTS: { id: string; label: string; hint: string }[] = [
   { id: "daily_summary", label: "Tageszusammenfassung", hint: "Einmal täglich zur eingestellten Uhrzeit." },
   { id: "image_update", label: "Neues Image verfügbar", hint: "Einmal je Image und neuem Stand; zunächst aus. Es wird nie etwas aktualisiert." },
   { id: "security_update_new", label: "Neue Sicherheitsupdates auf einem Host", hint: "Je Bericht gebündelt; kann häufig auftreten, deshalb zunächst aus." },
-  { id: "service_state", label: "Checks: Alarm und Entwarnung", hint: "Harter Zustandswechsel eines Checks (auch Backup ohne Meldung), Wiederholung, Entwarnung und Flattern; nicht während einer Wartung oder nach Bestätigung." },
+  { id: "service_state", label: "Checks: Alarm und Entwarnung", hint: "Harter Zustandswechsel eines Checks (auch ein Check ohne Meldung), Wiederholung, Entwarnung und Flattern; nicht während einer Wartung oder nach Bestätigung." },
 ];

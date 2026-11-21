@@ -56,7 +56,7 @@ export function HostChecks({ hostId, hostName }: { hostId: number; hostName: str
         </Empty>
       ) : (
         <>
-          <ChecksSummary counts={data.counts} />
+          <ChecksSummary counts={data.counts} info={[["Checks", data.counts.total.toLocaleString("de-DE")]]} />
           <div className="mb-2">
             <FilterGroup label="Checkfilter" options={PROBLEM_FILTERS} value={filter} onChange={setFilter} />
           </div>

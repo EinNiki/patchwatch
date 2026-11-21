@@ -133,8 +133,8 @@ pub async fn daily_summary_message(pool: &sqlx::PgPool) -> sqlx::Result<Message>
         lines.join("\n")
     };
     // Checks (harte Zustände), nur wenn es welche gibt.
-    let (crit, warn, unknown, backups, checks): (i64, i64, i64, i64, i64) = sqlx::query_as(
-        "SELECT count(*) FILTER (WHERE hard_state = 2), count(*) FILTER (WHERE hard_state = 1),                 count(*) FILTER (WHERE hard_state = 3),                 count(*) FILTER (WHERE category = 'backup' AND hard_state > 0), count(*)          FROM monitor_services WHERE retired_at IS NULL",
+    let (crit, warn, unknown, checks): (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE hard_state = 2), count(*) FILTER (WHERE hard_state = 1),                 count(*) FILTER (WHERE hard_state = 3),                 count(*)          FROM monitor_services WHERE retired_at IS NULL",
     )
     .fetch_one(pool)
     .await?;
@@ -143,9 +143,6 @@ pub async fn daily_summary_message(pool: &sqlx::PgPool) -> sqlx::Result<Message>
         body.push_str(&format!(
             "\nChecks: {crit} kritisch, {warn} Warnung, {unknown} unbekannt (von {checks})"
         ));
-        if backups > 0 {
-            body.push_str(&format!("\nBackups mit Problem: {backups}"));
-        }
         if problems > 0 {
             title.push_str(&format!(", {problems} Checks mit Problem"));
             priority = priority.max(3);

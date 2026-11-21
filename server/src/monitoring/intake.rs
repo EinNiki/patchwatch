@@ -151,7 +151,8 @@ pub async fn accept_agent(
         )
         .bind(host_id)
         .bind(&d.name)
-        .bind(&d.category)
+        // „backup“ gibt es in der Oberfläche nicht mehr; ältere Agent-Definitionen landen unter „other“.
+        .bind(if d.category == "backup" { "other" } else { d.category.as_str() })
         .bind(d.interval_secs as i32)
         .bind(d.max_check_attempts.map(|n| n as i16))
         .execute(&mut *tx)

@@ -7,6 +7,7 @@ import { useApi } from "@/lib/useApi";
 import { CHANNELS } from "@/lib/channels";
 import { useLiveState } from "@/lib/live";
 import { useStoredFlag } from "@/lib/useStoredFlag";
+import { grafanaBase, useGrafana } from "@/lib/grafana";
 import type { Feed, ChannelView, Host, NotificationsResponse } from "@/lib/types";
 import { HOST_STATUS } from "@/lib/status";
 import { useLiveEvents } from "@/lib/live";
@@ -23,14 +24,18 @@ interface Item {
   match: (p: string) => boolean;
   /** Recht, das der Eintrag voraussetzt (fehlt es, erscheint er nicht; der Server prüft trotzdem). */
   needs?: string;
+  /** Beschriftung der Gruppe, die mit diesem Eintrag beginnt; Einträge mit `sub` stehen eingerückt darunter. */
+  section?: string;
+  sub?: boolean;
 }
 
 const NAV: Item[] = [
   { href: "/", label: "Hosts", icon: "hosts", match: (p) => p === "/" || p.startsWith("/hosts") },
   { href: "/packages", label: "Pakete", icon: "packages", match: (p) => p.startsWith("/packages"), needs: "hosts.read" },
   { href: "/containers", label: "Container", icon: "containers", match: (p) => p.startsWith("/containers"), needs: "containers.read" },
-  { href: "/checks", label: "Checks", icon: "checks", match: (p) => p.startsWith("/checks"), needs: "monitoring.read" },
-  { href: "/backups", label: "Backups", icon: "backups", match: (p) => p.startsWith("/backups"), needs: "monitoring.read" },
+  { href: "/checks", label: "Checks", icon: "checks", match: (p) => p.startsWith("/checks"), needs: "monitoring.read", section: "Monitoring", sub: true },
+  { href: "/graphs", label: "Graphen", icon: "graph", match: (p) => p.startsWith("/graphs"), needs: "monitoring.read", sub: true },
+  { href: "/dashboards", label: "Grafana", icon: "graph", match: (p) => p.startsWith("/dashboards"), needs: "monitoring.read", sub: true },
   { href: "/cves", label: "CVEs", icon: "cves", match: (p) => p.startsWith("/cves") },
   { href: "/agents", label: "Agents", icon: "agents", match: (p) => p.startsWith("/agents") },
   { href: "/users", label: "Benutzer", icon: "users", match: (p) => p.startsWith("/users"), needs: "users.manage" },
@@ -143,7 +148,8 @@ function placeSurface(n: HTMLElement, el: HTMLElement, animate: boolean) {
   const nr = n.getBoundingClientRect();
   const ar = a?.getBoundingClientRect();
   if (!animate) el.style.transition = "none";
-  if (!a || !ar || ar.width === 0 || nr.width === 0) {
+  // Liegt die aktive Zeile in einer zugeklappten Gruppe (inert), gibt es keine Markierung.
+  if (!a || !ar || ar.width === 0 || nr.width === 0 || a.closest("[inert]")) {
     el.style.opacity = "0";
   } else {
     el.style.opacity = "1";
@@ -193,13 +199,20 @@ function NavLinks({ pathname }: { pathname: string }) {
   useEffect(() => {
     if (onSub && stored === false) setStored(true);
   }, [onSub, stored, setStored]);
+  // Gruppe „Monitoring“ (Checks, Graphen): gleiches Verhalten, offen auf ihren Seiten, sonst gemerkte Wahl.
+  const [monStored, setMonStored] = useStoredFlag("pw-nav:monitoring");
+  const onMon = pathname.startsWith("/checks") || pathname.startsWith("/graphs") || pathname.startsWith("/dashboards");
+  const monOpen = typeof monStored === "boolean" ? monStored : onMon;
+  const monId = useId();
+  // Der Menüpunkt „Grafana“ erscheint nur, wenn Grafana eingestellt ist.
+  const grafana = grafanaBase(useGrafana().data);
   const channels = useApi<NotificationsResponse>("/notifications", 60_000).data?.channels;
   const hosts = useApi<Host[]>("/hosts", 60_000);
   useLiveEvents(["host_status", "report_received"], () => void hosts.reload());
   // Zähler: Hosts mit kritischem Stand (verwundbar / Sicherheitsupdates offen) und Kanäle mit Fehler.
   const critical = hosts.data?.filter((h) => HOST_STATUS[h.status]?.tone === "crit").length ?? 0;
   const failing = channels?.filter((c) => c.last_error).length ?? 0;
-  useGlide(nav, surface, `${pathname}|${expanded}`);
+  useGlide(nav, surface, `${pathname}|${expanded}|${monOpen}`);
 
   return (
     <nav ref={nav} aria-label="Hauptnavigation" className="relative isolate flex flex-col gap-0.5 px-2">
@@ -209,19 +222,41 @@ function NavLinks({ pathname }: { pathname: string }) {
         data-glide
         className="pointer-events-none absolute left-0 top-0 -z-10 rounded-sm border-l-2 border-accent bg-sunk opacity-0 transition-[transform,opacity] duration-(--glide-dur) ease-(--ease-out) motion-reduce:transition-none"
       />
-      {NAV.filter((n) => !n.needs || (me.permissions ?? []).includes(n.needs)).map((n) => {
+      {NAV.filter((n) => (!n.needs || (me.permissions ?? []).includes(n.needs)) && (n.href !== "/dashboards" || grafana)).map((n) => {
         const active = n.match(pathname);
         const exactNotifications = n.href === "/notifications" && pathname === "/notifications";
         const isGroup = n.href === "/notifications";
         return (
           <div key={n.href}>
+            {n.section ? (
+              <button
+                type="button"
+                aria-expanded={monOpen}
+                aria-controls={monId}
+                onClick={() => setMonStored(!monOpen)}
+                className={`${rowBase} w-full cursor-pointer bg-transparent text-left font-semibold text-fg2 hover:bg-sunk hover:text-fg rail:hidden`}
+              >
+                <span className={ICON}>
+                  <NavIcon name="checks" />
+                </span>
+                <span className={LABEL}>{n.section}</span>
+                <span className={`mr-1 text-fg3 transition-transform duration-(--dur-2) ease-(--ease-out) ${monOpen ? "rotate-180" : ""}`}>
+                  <NavIcon name="chevron" />
+                </span>
+              </button>
+            ) : null}
+            <div
+              id={n.section ? monId : undefined}
+              className={n.sub ? `grid transition-[grid-template-rows,opacity] duration-(--dur-2) ease-(--ease-out) rail:grid-rows-[1fr] rail:opacity-100 ${monOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}` : undefined}
+            >
+            <div className={n.sub ? "min-h-0 overflow-hidden" : undefined} inert={n.sub ? !monOpen : undefined}>
             <div className="group/item relative">
               <Link
                 href={n.href}
                 aria-current={exactNotifications || (active && !isGroup) ? "page" : undefined}
                 // Klick auf „Benachrichtigungen“ klappt die Kanäle auf; ein zweiter Klick auf der Übersicht klappt sie zu.
                 onClick={isGroup ? () => setStored(pathname === "/notifications" ? !expanded : true) : undefined}
-                className={`${rowBase} font-semibold ${rowState(active && !(isGroup && onSub))} ${isGroup ? "pr-9 rail:pr-3" : ""} ${isGroup && onSub ? "text-fg" : ""}`}
+                className={`${rowBase} font-semibold ${rowState(active && !(isGroup && onSub))} ${isGroup ? "pr-9 rail:pr-3" : ""} ${isGroup && onSub ? "text-fg" : ""} ${n.sub ? "pl-6! rail:pl-3!" : ""}`}
               >
                 <span className={ICON}>
                   <NavIcon name={n.icon} />
@@ -288,6 +323,8 @@ function NavLinks({ pathname }: { pathname: string }) {
                 </div>
               </>
             ) : null}
+            </div>
+            </div>
           </div>
         );
       })}

@@ -1,4 +1,4 @@
-//! Monitoring-API: Agent-Ergebnisse, passive Meldungen, Services, Verlauf, Graphen, Bestätigung, Wartung, Backups.
+//! Monitoring-API: Agent-Ergebnisse, passive Meldungen, Services, Verlauf, Graphen, Bestätigung, Wartung.
 //!
 //! Rechte: Lesen `monitoring.read`; Bestätigen und Wartung `monitoring.operate`; Einrichten (passive und externe Checks,
 //! Tokens, Bewertung) `monitoring.write`; Aufbewahrung `settings.read`/`settings.write`. Änderungen stehen im
@@ -199,9 +199,9 @@ pub async fn list(
     }
     if q.category
         .as_deref()
-        .is_some_and(|c| !matches!(c, "system" | "backup" | "reachability" | "other"))
+        .is_some_and(|c| !matches!(c, "system" | "reachability" | "other"))
     {
-        return Err(bad("Kategorie: system, backup, reachability oder other"));
+        return Err(bad("Kategorie: system, reachability oder other"));
     }
     let set = Settings::load(&st.pool).await;
     let like = q.q.as_ref().filter(|s| !s.is_empty()).map(|s| {
@@ -373,9 +373,8 @@ pub struct NewService {
     timeout_secs: Option<i64>,
 }
 
-fn parse_stale(s: Option<&str>, category: &str) -> ApiResult<i16> {
+fn parse_stale(s: Option<&str>) -> ApiResult<i16> {
     match s {
-        None if category == "backup" => Ok(2),
         None => Ok(3),
         Some("critical") => Ok(2),
         Some("unknown") => Ok(3),
@@ -463,16 +462,16 @@ pub async fn create(
         if b.kind == "external" {
             "reachability".into()
         } else {
-            "backup".into()
+            "other".into()
         }
     });
     if !matches!(
         category.as_str(),
-        "system" | "backup" | "reachability" | "other"
+        "system" | "reachability" | "other"
     ) {
-        return Err(bad("Kategorie: system, backup, reachability oder other"));
+        return Err(bad("Kategorie: system, reachability oder other"));
     }
-    let stale = parse_stale(b.stale_state.as_deref(), &category)?;
+    let stale = parse_stale(b.stale_state.as_deref())?;
     let mut token: Option<String> = None;
     let res = match b.kind.as_str() {
         "passive" => {
@@ -608,12 +607,12 @@ pub async fn update(
                 )
             }
             ("stale_state", v) => {
-                stale = parse_stale(Some(v.as_str().unwrap_or("")), &category)?;
+                stale = parse_stale(Some(v.as_str().unwrap_or("")))?;
             }
             ("notify", Value::Bool(b)) => notify = *b,
             ("category", Value::String(c)) if !agent => {
-                if !matches!(c.as_str(), "system" | "backup" | "reachability" | "other") {
-                    return Err(bad("Kategorie: system, backup, reachability oder other"));
+                if !matches!(c.as_str(), "system" | "reachability" | "other") {
+                    return Err(bad("Kategorie: system, reachability oder other"));
                 }
                 category = c.clone();
             }
@@ -975,67 +974,6 @@ pub async fn maintenance_delete(
     )
     .await;
     Ok(StatusCode::NO_CONTENT)
-}
-
-// ---------- Backups ----------
-
-/// GET /monitoring/backups: Checks der Kategorie „backup“ mit letztem Erfolg, Dauer, Größe und Verlauf.
-/// Dauer und Größe kommen aus den Performance-Daten (Einheit s bzw. B; bevorzugt Labels wie `duration`, `size`),
-/// die Dauer ersatzweise aus der Laufzeit des Plugins.
-pub async fn backups(
-    _: Authed<authz::p::MonitoringRead>,
-    State(st): State<AppState>,
-) -> ApiResult<Json<Value>> {
-    let set = Settings::load(&st.pool).await;
-    let rows: Vec<ServiceRow> = sqlx::query_as(&format!(
-        "{SELECT_SERVICE} WHERE s.category = 'backup' AND s.retired_at IS NULL \
-         ORDER BY CASE s.state WHEN 2 THEN 0 WHEN 3 THEN 1 WHEN 1 THEN 2 ELSE 3 END, h.name NULLS LAST, s.name"
-    ))
-    .fetch_all(&st.pool)
-    .await?;
-    let ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
-    let metrics: Vec<(i64, String, String, Option<f64>)> = sqlx::query_as(
-        "SELECT service_id, label, unit, last_value FROM monitor_metrics WHERE service_id = ANY($1) ORDER BY id",
-    )
-    .bind(&ids)
-    .fetch_all(&st.pool)
-    .await?;
-    let history: Vec<(i64, DateTime<Utc>, i16)> = sqlx::query_as(
-        "SELECT service_id, at, state FROM (SELECT service_id, at, state, \
-            row_number() OVER (PARTITION BY service_id ORDER BY at DESC) AS n FROM monitor_results \
-            WHERE service_id = ANY($1)) x WHERE n <= 30 ORDER BY service_id, at",
-    )
-    .bind(&ids)
-    .fetch_all(&st.pool)
-    .await?;
-    let pick = |sid: i64, unit: &str, words: &[&str]| -> Option<(String, f64)> {
-        let cand: Vec<&(i64, String, String, Option<f64>)> = metrics
-            .iter()
-            .filter(|m| m.0 == sid && m.2 == unit && m.3.is_some())
-            .collect();
-        cand.iter()
-            .find(|m| words.iter().any(|w| m.1.to_ascii_lowercase().contains(w)))
-            .or_else(|| cand.first())
-            .map(|m| (m.1.clone(), m.3.unwrap_or_default()))
-    };
-    let items: Vec<Value> = rows
-        .iter()
-        .map(|r| {
-            let mut v = service_json(r, &set, false);
-            let duration = pick(r.id, "s", &["duration", "dauer", "time", "elapsed"]);
-            v["backup"] = json!({
-                "duration_secs": duration.as_ref().map(|d| d.1).or(r.duration_ms.map(|d| f64::from(d) / 1000.0)),
-                "duration_label": duration.map(|d| d.0),
-                "size_bytes": pick(r.id, "B", &["size", "bytes", "total", "added"]).map(|s| s.1),
-                "expected_by": r.last_result_at.map(|t| t + Duration::seconds(
-                    crate::monitoring::freshness_secs(r.freshness_secs, r.interval_secs))),
-                "history": history.iter().filter(|h| h.0 == r.id)
-                    .map(|h| json!({"at": h.1, "state": h.2})).collect::<Vec<_>>(),
-            });
-            v
-        })
-        .collect();
-    Ok(Json(json!({ "items": items })))
 }
 
 // ---------- Einstellungen ----------

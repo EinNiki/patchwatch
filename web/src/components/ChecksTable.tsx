@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { Marker } from "@/components/DistroChip";
+import { Icon, NavIcon } from "@/components/Icons";
+import { grafanaBase, grafanaCheckUrl, useGrafana } from "@/lib/grafana";
 import { RelTime } from "@/components/RelTime";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Mono } from "@/components/Version";
-import { CATEGORY_LABEL, KIND_LABEL, stateInfo, type Service } from "@/lib/monitoring";
+import { stateInfo, type Service } from "@/lib/monitoring";
 
 /** Zustand eines Checks als Chip (Icon + Text + Farbe) plus Marker für Soft-Zustand, Bestätigung, Wartung und Flattern. */
 export function ServiceState({ s }: { s: Service }) {
@@ -25,46 +27,74 @@ export function ServiceState({ s }: { s: Service }) {
   );
 }
 
+const CELL_TONE = { ok: "bg-ok-soft text-ok", warn: "bg-warn-soft text-warn", crit: "bg-crit-soft text-crit", unknown: "bg-unknown-soft text-unknown" } as const;
+
 /**
- * Tabelle der Checks (Übersicht und Host-Reiter). Der Name führt zur Detailseite mit Graphen und Verlauf; die Ausgabe ist
- * die erste Zeile des Plugins (vom Server bereinigt).
+ * Tabelle der Checks im Stil von Thruk (Übersicht und Host-Reiter): nach Host gruppiert, dicht, der Zustand als
+ * eingefärbte Zelle (immer mit Icon und Text). Der Name führt zur Detailseite mit Graphen und Verlauf; die Ausgabe ist die
+ * erste Zeile des Plugins (vom Server bereinigt).
  */
 export function ChecksTable({ items, caption, showHost = true }: { items: Service[]; caption: string; showHost?: boolean }) {
+  const gBase = grafanaBase(useGrafana().data);
+  const rows = [...items].sort((a, b) => (a.host ?? "").localeCompare(b.host ?? "", "de") || a.name.localeCompare(b.name, "de"));
   return (
-    <div className="@container/tbl max-lg:overflow-x-auto">
-      <table className="tbl stack">
+    <div className="max-lg:overflow-x-auto">
+      <table className="tbl min-w-[56rem]">
         <caption>{caption}</caption>
         <thead>
           <tr>
+            {showHost ? <th scope="col"><span className="th-pad">Host</span></th> : null}
             <th scope="col"><span className="th-pad">Check</span></th>
             <th scope="col"><span className="th-pad">Status</span></th>
             <th scope="col"><span className="th-pad">Letzter Lauf</span></th>
-            <th scope="col"><span className="th-pad">Ausgabe</span></th>
+            <th scope="col"><span className="th-pad">Seit</span></th>
+            <th scope="col"><span className="th-pad">Versuch</span></th>
+            <th scope="col"><span className="th-pad">Statusinformation</span></th>
           </tr>
         </thead>
         <tbody>
-          {items.map((s) => (
-            <tr key={s.id}>
-              <td className="cell-primary">
-                <Link href={`/checks/${s.id}`} className="font-mono">
-                  {s.name}
-                </Link>
-                <span className="block text-xs text-fg3">
-                  {showHost && s.host ? `${s.host}, ` : ""}
-                  {KIND_LABEL[s.kind]}, {CATEGORY_LABEL[s.category]}
-                </span>
-              </td>
-              <td data-label="Status" className="cell-status">
-                <ServiceState s={s} />
-              </td>
-              <td data-label="Letzter Lauf" className="whitespace-nowrap">
-                <RelTime iso={s.last_check_at} />
-              </td>
-              <td data-label="Ausgabe" className="stacked:flex-[1_0_100%] [overflow-wrap:anywhere]">
-                {s.output ? <Mono>{s.output}</Mono> : <span className="text-fg3">–</span>}
-              </td>
-            </tr>
-          ))}
+          {rows.map((s, i) => {
+            const info = stateInfo(s.state);
+            const first = i === 0 || rows[i - 1].host !== s.host;
+            return (
+              <tr key={s.id}>
+                {showHost ? <td className="whitespace-nowrap align-top font-medium">{first ? (s.host ?? <span className="text-fg3">ohne Host</span>) : null}</td> : null}
+                <td className="whitespace-nowrap">
+                  <Link href={`/checks/${s.id}`} className="font-mono">
+                    {s.name}
+                  </Link>
+                  <Link href={`/graphs?check=${s.id}`} aria-label={`Graphen von ${s.name}`} title="Graphen" className="ml-2 inline-grid size-5 place-items-center align-middle text-fg3 hover:text-fg">
+                    <NavIcon name="graph" />
+                  </Link>
+                  {gBase ? (
+                    <a href={grafanaCheckUrl(gBase, s.host, s.name)} target="_blank" rel="noreferrer" aria-label={`${s.name} in Grafana öffnen`} title="In Grafana öffnen" className="ml-1 inline-grid size-5 place-items-center align-middle text-fg3 hover:text-fg">
+                      <NavIcon name="external" />
+                    </a>
+                  ) : null}
+                </td>
+                <td className={`whitespace-nowrap ${CELL_TONE[info.tone]}`}>
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold">
+                    <Icon name={info.icon} />
+                    {info.label}
+                  </span>
+                  {s.ack ? <span className="ml-1 text-xs">(bestätigt)</span> : null}
+                  {s.in_maintenance ? <span className="ml-1 text-xs">(Wartung)</span> : null}
+                  {s.flapping ? <span className="ml-1 text-xs">(flattert)</span> : null}
+                </td>
+                <td className="whitespace-nowrap">
+                  <RelTime iso={s.last_check_at} />
+                </td>
+                <td className="whitespace-nowrap">
+                  <RelTime iso={s.last_change_at} />
+                </td>
+                <td className="whitespace-nowrap tabular-nums">
+                  {s.attempt}/{s.max_attempts}
+                  {s.state !== null && s.state > 0 ? <span className="ml-1 text-xs text-fg3">{s.state_type === "hard" ? "hart" : "weich"}</span> : null}
+                </td>
+                <td className="[overflow-wrap:anywhere]">{s.output ? <Mono>{s.output}</Mono> : <span className="text-fg3">–</span>}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

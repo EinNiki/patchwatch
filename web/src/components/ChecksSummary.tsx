@@ -1,33 +1,78 @@
 import { Icon } from "@/components/Icons";
+import { Panel, Rows } from "@/components/Panel";
 import type { ServiceCounts } from "@/lib/monitoring";
 
-/** Kurze Zählung (Kritisch, Warnung, Unbekannt, OK, Ausstehend); Nullwerte gedämpft, Probleme mit Icon. */
-export function ChecksSummary({ counts }: { counts: ServiceCounts }) {
-  const items = [
-    { label: "Kritisch", n: counts.critical, tone: "crit" as const },
-    { label: "Warnung", n: counts.warning, tone: "warn" as const },
-    { label: "Unbekannt", n: counts.unknown, tone: "unknown" as const },
-    { label: "OK", n: counts.ok, tone: "ok" as const },
-    { label: "Ausstehend", n: counts.pending, tone: null },
+const TONE = { ok: "bg-ok-soft text-ok", warn: "bg-warn-soft text-warn", crit: "bg-crit-soft text-crit", unknown: "bg-unknown-soft text-unknown" } as const;
+
+/** Summenkasten wie in Thruk: Titel, obere Zeile je Zustand eingefärbt (Icon + Zahl), untere Zeile Probleme, unbehandelt, alle. */
+function Totals({ title, what, counts }: { title: string; what: string; counts: ServiceCounts }) {
+  const problems = counts.warning + counts.critical + counts.unknown;
+  const top = [
+    { label: "OK", n: counts.ok, tone: "ok" as const, icon: "ok" as const },
+    { label: "Warnung", n: counts.warning, tone: "warn" as const, icon: "warn" as const },
+    { label: "Unbekannt", n: counts.unknown, tone: "unknown" as const, icon: "unknown" as const },
+    { label: "Kritisch", n: counts.critical, tone: "crit" as const, icon: "crit" as const },
+    { label: "Ausstehend", n: counts.pending, tone: null, icon: "pending" as const },
   ];
-  const cls = { crit: "text-crit", warn: "text-warn", unknown: "text-unknown", ok: "text-ok" };
+  const bottom = [
+    { label: "Alle Probleme", n: problems, span: 2 },
+    { label: "Unbehandelt", n: Math.max(0, problems - counts.acknowledged), span: 2 },
+    { label: `Alle ${what}`, n: counts.total, span: 1 },
+  ];
   return (
-    <dl className="mb-3 flex flex-wrap gap-x-6 gap-y-1 text-sm" aria-label="Zusammenfassung der Checks">
-      {items.map((i) => (
-        <div key={i.label} className="flex items-baseline gap-1.5">
-          <dt className="text-fg3">{i.label}</dt>
-          <dd className="tabular-nums">
-            {i.n > 0 && i.tone && i.tone !== "ok" ? (
-              <span className={`inline-flex items-center gap-1 font-semibold ${cls[i.tone]}`}>
-                <Icon name={i.tone} size={14} />
-                {i.n}
-              </span>
-            ) : (
-              <span className={i.n === 0 ? "text-fg3" : ""}>{i.n}</span>
-            )}
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <Panel title={title}>
+      <table className="w-full table-fixed border-collapse text-center text-sm">
+        <thead>
+          <tr>
+            {top.map((i) => (
+              <th key={i.label} scope="col" className="px-1 pt-1 text-xs font-semibold text-fg2">{i.label}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            {top.map((i) => (
+              <td key={i.label} className={`px-1 py-1 font-semibold tabular-nums ${i.n > 0 && i.tone ? TONE[i.tone] : "text-fg3"}`}>
+                {i.n > 0 && i.tone && i.tone !== "ok" ? (
+                  <span className="inline-flex items-center gap-1">
+                    <Icon name={i.icon} size={14} />
+                    {i.n}
+                  </span>
+                ) : (
+                  i.n
+                )}
+              </td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
+      <table className="w-full table-fixed border-collapse text-center text-sm">
+        <tbody>
+          <tr>
+            {bottom.map((i) => (
+              <th key={i.label} scope="col" colSpan={i.span} className="px-1 pt-1 text-xs font-semibold text-fg2">{i.label}</th>
+            ))}
+          </tr>
+          <tr>
+            {bottom.map((i) => (
+              <td key={i.label} colSpan={i.span} className={`px-1 py-1 tabular-nums ${i.n === 0 ? "text-fg3" : "font-semibold"}`}>{i.n}</td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
+    </Panel>
+  );
+}
+
+/** Kopfbereich der Check-Ansichten wie in Thruk: Übersicht, Host-Summen und Check-Summen nebeneinander, gleich hoch. */
+export function ChecksSummary({ counts, hostCounts, info }: { counts: ServiceCounts; hostCounts?: ServiceCounts; info: [string, React.ReactNode][] }) {
+  return (
+    <div className="mb-3 grid gap-3 lg:grid-cols-3 [&>section]:h-full">
+      <Panel title="Aktuelle Übersicht">
+        <Rows rows={info} />
+      </Panel>
+      {hostCounts ? <Totals title="Host-Summen" what="Hosts" counts={hostCounts} /> : <Totals title="Host-Summen" what="Hosts" counts={{ total: 1, ok: counts.critical + counts.unknown + counts.warning === 0 ? 1 : 0, warning: counts.critical + counts.unknown === 0 && counts.warning > 0 ? 1 : 0, unknown: counts.critical === 0 && counts.unknown > 0 ? 1 : 0, critical: counts.critical > 0 ? 1 : 0, pending: 0, acknowledged: 0 }} />}
+      <Totals title="Check-Summen" what="Checks" counts={counts} />
+    </div>
   );
 }

@@ -218,6 +218,8 @@ pub struct Config {
     /// Interne Ziele, die externe Checks (Ping/TCP/HTTP) prüfen dürfen: exakter Name oder IP, oder Netz in
     /// CIDR-Schreibweise. Loopback und Link-Local (inkl. 169.254.169.254) bleiben immer gesperrt.
     pub monitor_allowed_targets: Vec<String>,
+    /// Bearer-Token, mit dem Grafana die lesende Messwert-Schnittstelle (`/api/v1/grafana/prom`) abfragt. Ohne Wert gibt es sie nicht.
+    pub grafana_token: Option<String>,
     /// Zusätzliche Origins (exakt, z. B. `https://ui.example.org`), die den Live-WebSocket öffnen dürfen.
     /// Standard: nur die Origin, die zum `Host`-Header passt.
     pub allowed_origins: Vec<String>,
@@ -243,6 +245,7 @@ impl Default for Config {
             secret_key: None,
             notify_allowed_hosts: Vec::new(),
             monitor_allowed_targets: Vec::new(),
+            grafana_token: None,
             allowed_origins: Vec::new(),
             oidc: Oidc::default(),
             public_url: None,
@@ -331,6 +334,12 @@ impl Config {
                 .map(|x| x.trim().to_ascii_lowercase())
                 .filter(|x| !x.is_empty())
                 .collect();
+        }
+        if let Some(v) = s("GRAFANA_TOKEN") {
+            if v.len() < 32 {
+                anyhow::bail!("PATCHWATCH_GRAFANA_TOKEN: mindestens 32 Zeichen");
+            }
+            c.grafana_token = Some(v);
         }
         if let Some(v) = s("MONITOR_ALLOWED_TARGETS") {
             c.monitor_allowed_targets = v

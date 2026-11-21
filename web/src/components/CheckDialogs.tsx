@@ -33,7 +33,7 @@ export function PassiveToken({ name, token, onDone }: { name: string; token: str
       <p className="mb-1 text-xs font-semibold text-fg2">1. Token kopieren und auf dem meldenden System ablegen (z. B. Datei mit Rechten 0600)</p>
       <CodeField className="mb-4" text={token} label="Token kopieren" />
       <p className="mb-1 text-xs font-semibold text-fg2">2. Am Ende des Skripts melden (Exit-Code 0 OK, 1 Warnung, 2 Kritisch, 3 Unbekannt)</p>
-      <CodeField className="mb-1" text={`PW_CHECK_TOKEN=$(cat /etc/backup/pw-check.token)\n${passiveCurl(origin)}`} label="Befehl kopieren" />
+      <CodeField className="mb-1" text={`PW_CHECK_TOKEN=$(cat /etc/pw-check.token)\n${passiveCurl(origin)}`} label="Befehl kopieren" />
       <p className="mb-4 text-xs text-fg2">
         Die Ausgabe folgt dem Nagios-Format: erste Zeile Statustext, nach <Mono>|</Mono> Messwerte wie <Mono>size=12GB duration=345s</Mono>.
         Beispiele für restic, borg und rsync stehen in der README (Abschnitt „Monitoring“).
@@ -73,7 +73,7 @@ export function NewCheckDialog({
   const hosts = useApi<{ id: number; name: string }[]>(open ? "/hosts" : null);
   const [kind, setKind] = useState<Kind>(initialKind);
   const [name, setName] = useState("");
-  const [category, setCategory] = useState<Category>(initialKind === "external" ? "reachability" : "backup");
+  const [category, setCategory] = useState<Category>(initialKind === "external" ? "reachability" : "other");
   const [host, setHost] = useState(hostId ? String(hostId) : "");
   const [hours, setHours] = useState("26");
   const [stale, setStale] = useState("critical");
@@ -135,22 +135,21 @@ export function NewCheckDialog({
             value={kind}
             onChange={(k) => {
               setKind(k);
-              setCategory(k === "external" ? "reachability" : "backup");
+              setCategory(k === "external" ? "reachability" : "other");
             }}
           />
           <p className="m-0 text-xs text-fg2">
             {kind === "passive"
-              ? "Für Backup-Skripte, NAS und Systeme ohne Agent: das Skript meldet sein Ergebnis per HTTPS mit einem eigenen Token. Bleibt die Meldung länger als die Frist aus, schlägt der Check Alarm."
+              ? "Für Skripte, NAS und Systeme ohne Agent: das Skript meldet sein Ergebnis per HTTPS mit einem eigenen Token. Bleibt die Meldung länger als die Frist aus, schlägt der Check Alarm."
               : "Der Server prüft Erreichbarkeit von außen. Interne Ziele nur, wenn sie in PATCHWATCH_MONITOR_ALLOWED_TARGETS freigegeben sind; Loopback und Metadaten-Adressen nie."}{" "}
             Checks auf einem Host mit Agent stehen dort in <Mono>/etc/patchwatch/checks.d</Mono>.
           </p>
           <Field label="Name">
-            <TextInput value={name} onChange={(e) => setName(e.target.value)} required maxLength={64} pattern="[A-Za-z0-9._\-]+" className="w-[24ch] max-w-full font-mono" placeholder={kind === "passive" ? "nas-backup" : "web-https"} />
+            <TextInput value={name} onChange={(e) => setName(e.target.value)} required maxLength={64} pattern="[A-Za-z0-9._\-]+" className="w-[24ch] max-w-full font-mono" placeholder={kind === "passive" ? "mein-skript" : "web-https"} />
           </Field>
           <div className="flex flex-wrap gap-3">
             <Field label="Kategorie">
               <Select value={category} onChange={(e) => setCategory(e.target.value as Category)} aria-label="Kategorie">
-                <option value="backup">Backup</option>
                 <option value="system">System</option>
                 <option value="reachability">Erreichbarkeit</option>
                 <option value="other">Sonstiges</option>

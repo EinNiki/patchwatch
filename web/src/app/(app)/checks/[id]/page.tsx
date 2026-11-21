@@ -16,6 +16,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Dialog } from "@/components/Dialog";
 import { FilterGroup } from "@/components/FilterGroup";
 import { MetricChart } from "@/components/MetricChart";
+import { Panel, Rows } from "@/components/Panel";
 import { PageHeader, SectionHeader } from "@/components/PageHeader";
 import { RelTime } from "@/components/RelTime";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -26,6 +27,7 @@ import {
   KIND_LABEL,
   RANGES,
   formatDuration,
+  formatValue,
   freshnessText,
   maintenanceScope,
   parseRange,
@@ -47,15 +49,6 @@ const SOURCE_LABEL: Record<ResultRow["source"], string> = {
 function MetricPanel({ metric, range }: { metric: Metric; range: RangeId }) {
   const s = useApi<Series>(`/monitoring/metrics/${metric.id}/series?range=${range}`, 60_000, ["service_state"], undefined, { keepPrevious: true });
   return <MetricChart metric={metric} series={s.data} loading={s.loading || s.stale} />;
-}
-
-function Fact({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-col">
-      <dt className="text-xs text-fg3">{label}</dt>
-      <dd className="m-0 text-sm [overflow-wrap:anywhere]">{children}</dd>
-    </div>
-  );
 }
 
 /** Ein Check: Zustand, Ausgabe, Graphen der Messwerte (Zeitraum wählbar), Verlauf und Aktionen. */
@@ -124,19 +117,50 @@ export default function CheckDetailPage() {
       <p className="mb-2">
         <Link href={s.host_id ? `/hosts/${s.host_id}?tab=checks` : "/checks"}>← {s.host ? `Checks von ${s.host}` : "Alle Checks"}</Link>
       </p>
-      <PageHeader
-        title={s.name}
-        badge={<ServiceState s={s} />}
-        count={
-          <span className="text-xs">
-            {s.host ? `${s.host}, ` : ""}
-            {KIND_LABEL[s.kind]}, {CATEGORY_LABEL[s.category]}
-          </span>
-        }
-      />
-      <SectionHeader
-        actions={
-          <>
+      <PageHeader title={`Check ${s.name}${s.host ? ` auf ${s.host}` : ""}`} badge={<ServiceState s={s} />} />
+      <div className="mb-4 grid gap-3 lg:grid-cols-[minmax(16rem,1fr)_minmax(0,2.4fr)_minmax(14rem,1fr)]">
+        <Panel title="Check-Information">
+          <Rows
+            rows={[
+              ["Art", KIND_LABEL[s.kind]],
+              ["Kategorie", CATEGORY_LABEL[s.category]],
+              ["Host", s.host ?? "–"],
+              ["Intervall", formatDuration(s.interval_secs)],
+              ["Ausbleiben", freshnessText(s)],
+              ["Benachrichtigung", s.notify ? "an" : "aus"],
+              ...(s.external
+                ? ([["Ziel", <Mono key="t">{s.external.type.toUpperCase()} {s.external.target}{s.external.port ? `:${s.external.port}` : ""}</Mono>]] as [string, React.ReactNode][])
+                : []),
+            ]}
+          />
+        </Panel>
+        <Panel title={`Check ${s.name}${s.host ? ` auf ${s.host}` : ""}`}>
+          <Rows
+            rows={[
+              ["Aktueller Status", <ServiceState key="s" s={s} />],
+              ["Statusinformation", <Mono key="o">{s.output ?? "Noch kein Ergebnis"}</Mono>],
+              ...(s.metrics.length
+                ? ([["Messwerte", <span key="m" className="flex flex-wrap gap-x-4 gap-y-0.5 tabular-nums">{s.metrics.map((m) => <span key={m.id}><span className="text-fg3">{m.label}</span> {formatValue(m.last_value, m.unit)}</span>)}</span>]] as [string, React.ReactNode][])
+                : []),
+              ["Versuch", `${s.attempt}/${s.max_attempts} (${s.state_type === "hard" ? "hart" : "weich"})`],
+              ["Letzter Lauf", <RelTime key="l" iso={s.last_check_at} />],
+              ["Zustand seit", <RelTime key="c" iso={s.last_change_at} />],
+              ["Zuletzt OK", <RelTime key="k" iso={s.last_ok_at} />],
+              ["Laufzeit", s.duration_ms !== null ? formatDuration(s.duration_ms / 1000) : "–"],
+              ["Flattert", s.flapping ? `ja (${Math.round(s.flap_percent)} %)` : "nein"],
+              ...(s.ack
+                ? ([["Bestätigt", <span key="a">von {s.ack.by} <RelTime iso={s.ack.at} />{s.ack.comment ? `: ${s.ack.comment}` : ""}</span>]] as [string, React.ReactNode][])
+                : []),
+              ...s.maintenance.filter((m) => !m.past).map((m): [string, React.ReactNode] => [
+                m.active ? "Wartung läuft" : "Wartung geplant",
+                <span key={m.id}>{maintenanceScope(m)} bis <time dateTime={m.ends_at}>{absTime(m.ends_at)}</time>{m.comment ? `: ${m.comment}` : ""}</span>,
+              ]),
+            ]}
+          />
+          {s.long_output ? <pre className="m-0 max-h-48 overflow-auto border-t border-line bg-sunk px-3 py-2 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{s.long_output}</pre> : null}
+        </Panel>
+        <Panel title="Aktionen">
+          <div className="flex flex-col items-stretch gap-2 p-3 [&>button]:w-full">
             {canOperate && problem && !s.ack ? <Button onClick={() => setDialog("ack")}>Problem bestätigen</Button> : null}
             {canOperate && s.ack ? <Button onClick={() => void unack()}>Bestätigung aufheben</Button> : null}
             {canOperate ? <Button onClick={() => setDialog("maint")}>Wartung planen</Button> : null}
@@ -147,55 +171,10 @@ export default function CheckDetailPage() {
                 Löschen
               </Button>
             ) : null}
-          </>
-        }
-      >
-        <p className="m-0 min-w-0 max-w-full text-sm [overflow-wrap:anywhere]">
-          <Mono>{s.output ?? "Noch kein Ergebnis"}</Mono>
-        </p>
-      </SectionHeader>
-      {s.long_output ? (
-        <pre className="mb-3 max-h-64 overflow-auto rounded-[3px] bg-sunk px-3 py-2 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{s.long_output}</pre>
-      ) : null}
-      <dl className="mb-4 grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-x-6 gap-y-2">
-        <Fact label="Zustand seit">
-          <RelTime iso={s.last_change_at} />
-        </Fact>
-        <Fact label="Letzter Lauf">
-          <RelTime iso={s.last_check_at} />
-        </Fact>
-        <Fact label="Zuletzt OK">
-          <RelTime iso={s.last_ok_at} />
-        </Fact>
-        <Fact label="Laufzeit">{s.duration_ms !== null ? formatDuration(s.duration_ms / 1000) : "–"}</Fact>
-        <Fact label="Fehlversuche bis Alarm">
-          {s.max_attempts}
-          {s.state_type === "soft" && s.state !== null && s.state > 0 ? ` (jetzt Versuch ${s.attempt})` : ""}
-        </Fact>
-        <Fact label="Intervall">{formatDuration(s.interval_secs)}</Fact>
-        <Fact label="Ausbleiben">{freshnessText(s)}</Fact>
-        <Fact label="Benachrichtigung">{s.notify ? "an" : "aus"}</Fact>
-        {s.external ? (
-          <Fact label="Ziel">
-            <Mono>
-              {s.external.type.toUpperCase()} {s.external.target}
-              {s.external.port ? `:${s.external.port}` : ""}
-            </Mono>
-          </Fact>
-        ) : null}
-        {s.ack ? (
-          <Fact label="Bestätigt">
-            von {s.ack.by} <RelTime iso={s.ack.at} />
-            {s.ack.comment ? `: ${s.ack.comment}` : ""}
-          </Fact>
-        ) : null}
-        {s.maintenance.filter((m) => !m.past).map((m) => (
-          <Fact key={m.id} label={m.active ? "Wartung läuft" : "Wartung geplant"}>
-            {maintenanceScope(m)} bis <time dateTime={m.ends_at}>{absTime(m.ends_at)}</time>
-            {m.comment ? `: ${m.comment}` : ""}
-          </Fact>
-        ))}
-      </dl>
+            {!canOperate && !canWrite ? <p className="m-0 text-sm text-fg3">Dein Konto darf hier nichts ändern.</p> : null}
+          </div>
+        </Panel>
+      </div>
 
       <section aria-labelledby="mx-h" className="mt-2">
         <SectionHeader id="mx-h" title="Messwerte">

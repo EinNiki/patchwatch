@@ -93,7 +93,7 @@ pub async fn roles(_: Authed<authz::p::UsersManage>) -> Json<Value> {
         (
             "Monitoring",
             &[
-                (MonitoringRead, "Checks ansehen", "Zustand, Verlauf, Graphen und Backups der Checks lesen."),
+                (MonitoringRead, "Checks ansehen", "Zustand, Verlauf, und Graphen der Checks lesen."),
                 (MonitoringOperate, "Checks bestätigen und Wartung planen", "Probleme bestätigen und Wartungsfenster anlegen oder entfernen."),
                 (MonitoringWrite, "Checks einrichten", "Passive und externe Checks anlegen, ändern, löschen, ihre Tokens erneuern und die Bewertung einstellen."),
             ],

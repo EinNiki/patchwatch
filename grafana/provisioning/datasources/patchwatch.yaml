@@ -1,0 +1,18 @@
+# Datenquelle: die lesende Schnittstelle von patchwatch (Prometheus-Dialekt). Der Token kommt aus der Umgebung des Containers.
+apiVersion: 1
+datasources:
+  - name: patchwatch
+    uid: patchwatch
+    type: prometheus
+    access: proxy
+    url: http://server:8080/api/v1/grafana/prom
+    isDefault: true
+    editable: false
+    jsonData:
+      httpMethod: GET
+      httpHeaderName1: Authorization
+      timeInterval: 60s
+      prometheusType: Prometheus
+      prometheusVersion: 2.45.0
+    secureJsonData:
+      httpHeaderValue1: "Bearer ${PW_GRAFANA_TOKEN}"

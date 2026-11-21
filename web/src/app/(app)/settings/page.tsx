@@ -20,6 +20,7 @@ import { PasskeysForm } from "@/components/PasskeysForm";
 import { TwoFactorForm } from "@/components/TwoFactorForm";
 import { SessionsForm } from "@/components/SessionsForm";
 import { MonitoringSettingsForm } from "@/components/MonitoringSettingsForm";
+import { GrafanaSettingsForm } from "@/components/GrafanaSettingsForm";
 import { can, type RolesResponse } from "@/lib/roles";
 
 const MIN_LEN = 12;
@@ -301,6 +302,12 @@ export default function SettingsPage() {
       {can(me.permissions, "monitoring.read") ? (
         <SettingsSection id="mon-h" title="Checks" description="Wann ein Problem als Alarm gilt, wie oft er wiederholt wird und wie lange Verlauf und Messwerte bleiben.">
           <MonitoringSettingsForm />
+        </SettingsSection>
+      ) : null}
+
+      {can(me.permissions, "monitoring.read") ? (
+        <SettingsSection id="grafana-h" title="Grafana" description="Graphen in Grafana ansehen: das mitgelieferte oder dein eigener Server. Die Daten kommen immer von patchwatch.">
+          <GrafanaSettingsForm />
         </SettingsSection>
       ) : null}
 
