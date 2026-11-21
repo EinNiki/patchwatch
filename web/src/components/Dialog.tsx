@@ -15,7 +15,8 @@ export function Dialog({
   onClose,
   dismissible = true,
   wide = false,
-  movable = false,
+  tall = false,
+  sizeKey,
   footer,
   footerRef,
   children,
@@ -26,8 +27,10 @@ export function Dialog({
   dismissible?: boolean;
   /** Breites Fenster (64 rem) für Tabellen. */
   wide?: boolean;
-  /** Verschiebbar (am Titel ziehen) und in der Größe änderbar (Ecke unten rechts); die Position gilt nur bis zum Schließen. */
-  movable?: boolean;
+  /** Hohes Fenster (44 rem) mit scrollendem Inhalt, z. B. für lange Tabellen. */
+  tall?: boolean;
+  /** Schlüssel, unter dem die gewählte Größe gemerkt wird (Standard: der Titel). Fenster mit wechselndem Titel setzen ihn fest. */
+  sizeKey?: string;
   /** Feste Fußleiste (z. B. Abbrechen/Speichern): Kopf und Fuß bleiben stehen, nur der Inhalt dazwischen scrollt (genau ein Scrollbereich). */
   footer?: React.ReactNode;
   /** Wie `footer`, aber als leerer Platz, in den der Inhalt per Portal rendert (wenn der Formularzustand unterhalb des Dialogs liegt). */
@@ -38,17 +41,51 @@ export function Dialog({
   const titleId = useId();
   useModal(ref, open, onClose, dismissible);
   const pos = useRef({ x: 0, y: 0 });
-  // Beim Öffnen immer zentriert und in Standardgröße starten.
+  const storeKey = `pw-dialog-size:${sizeKey ?? title}`;
+  // Verschieben und Größe ändern gibt es nur auf großen Bildschirmen; unter 768 px ist der Dialog ein Bottom-Sheet.
+  const desktop = () => typeof matchMedia === "function" && matchMedia("(min-width: 768px)").matches;
+
+  // Beim Öffnen: Position immer zentriert (nicht gemerkt), Größe wie zuletzt gewählt (gemerkt, nur auf diesem Gerät).
   useEffect(() => {
-    if (!movable || !open || !ref.current) return;
+    const d = ref.current;
+    if (!open || !d) return;
     pos.current = { x: 0, y: 0 };
-    ref.current.style.translate = "";
-    ref.current.style.width = "";
-    ref.current.style.height = "";
-  }, [movable, open]);
+    d.style.translate = "";
+    d.style.width = "";
+    d.style.height = "";
+    if (!desktop()) return;
+    try {
+      const v = JSON.parse(localStorage.getItem(storeKey) ?? "null") as { w?: number; h?: number } | null;
+      if (v && Number.isFinite(v.w) && Number.isFinite(v.h)) {
+        d.style.width = `${Math.min(Math.max(v.w!, 288), innerWidth * 0.95)}px`;
+        d.style.height = `${Math.min(Math.max(v.h!, 192), innerHeight * 0.95)}px`;
+      }
+    } catch {
+      /* Speicher nicht verfügbar: Standardgröße */
+    }
+  }, [open, storeKey]);
+
+  // Größenänderung über die Ecke unten rechts (nativ per CSS `resize`): beim Loslassen die Größe merken.
+  function onDialogPointerDown(e: React.PointerEvent<HTMLDialogElement>) {
+    const d = ref.current;
+    if (!d || e.target !== d || !desktop()) return;
+    const r = d.getBoundingClientRect();
+    if (e.clientX < r.right - 24 || e.clientY < r.bottom - 24) return;
+    const up = () => {
+      removeEventListener("pointerup", up);
+      try {
+        const n = d.getBoundingClientRect();
+        localStorage.setItem(storeKey, JSON.stringify({ w: Math.round(n.width), h: Math.round(n.height) }));
+      } catch {
+        /* nicht gespeichert */
+      }
+    };
+    addEventListener("pointerup", up);
+  }
+
   function startDrag(e: React.PointerEvent<HTMLDivElement>) {
     const d = ref.current;
-    if (!movable || !d || (e.target as Element).closest("button")) return;
+    if (!d || !desktop() || (e.target as Element).closest("button")) return;
     const start = { px: e.clientX, py: e.clientY, x: pos.current.x, y: pos.current.y };
     const box = d.getBoundingClientRect();
     const move = (ev: PointerEvent) => {
@@ -63,9 +100,17 @@ export function Dialog({
     addEventListener("pointerup", up);
     e.preventDefault();
   }
+  const cls = [
+    "w-full",
+    wide ? "max-w-[64rem] md:w-[min(64rem,95vw)]" : "max-w-[40rem] md:w-[min(40rem,95vw)]",
+    // Ab 768 px: Größe änderbar (Ecke unten rechts) und bis 95 % des Fensters erweiterbar.
+    "md:max-h-[95dvh] md:min-h-48 md:min-w-72 md:max-w-[95vw] md:resize md:overflow-auto",
+    tall ? "md:h-[min(44rem,90dvh)] open:flex flex-col md:overflow-hidden" : "",
+    footer || footerRef ? "max-h-[calc(100dvh-2rem)] flex-col overflow-hidden open:flex" : "",
+  ].join(" ");
   return (
-    <dialog ref={ref} aria-labelledby={titleId} aria-modal="true" className={`${movable ? "" : "w-full"} ${movable ? "h-[min(44rem,90dvh)] max-h-[95dvh] min-h-48 min-w-72 max-w-[95vw] resize overflow-hidden open:flex flex-col" : wide ? "max-w-[64rem]" : "max-w-[40rem]"} ${movable ? (wide ? "w-[min(64rem,95vw)]" : "w-[min(40rem,95vw)]") : ""} ${footer || footerRef ? "max-h-[calc(100dvh-2rem)] flex-col overflow-hidden open:flex" : ""}`}>
-      <div onPointerDown={startDrag} className={`mb-3 flex shrink-0 items-start justify-between gap-3 ${movable ? "cursor-move touch-none select-none" : ""}`}>
+    <dialog ref={ref} aria-labelledby={titleId} aria-modal="true" onPointerDown={onDialogPointerDown} className={cls}>
+      <div onPointerDown={startDrag} className="mb-3 flex shrink-0 items-start justify-between gap-3 md:cursor-move md:touch-none md:select-none">
         <h2 id={titleId} className="text-lg font-semibold">
           {title}
         </h2>
@@ -85,7 +130,7 @@ export function Dialog({
             {footer}
           </div>
         </>
-      ) : movable ? (
+      ) : tall ? (
         <div className="min-h-0 flex-1 overflow-auto">{children}</div>
       ) : (
         children

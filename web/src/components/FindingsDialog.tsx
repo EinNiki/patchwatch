@@ -8,7 +8,7 @@ import { softwareStatus, type SoftwareItem } from "@/lib/software";
 /** Pop-out-Fenster mit allen CVEs einer Software (breit wie ein Fenster, die Tabelle scrollt darin). */
 export function FindingsDialog({ item, onClose }: { item: SoftwareItem | null; onClose: () => void }) {
   return (
-    <Dialog open={!!item} wide movable title={item ? `CVEs zu ${item.name}` : "CVEs"} onClose={onClose}>
+    <Dialog open={!!item} wide tall sizeKey="software-cves" title={item ? `CVEs zu ${item.name}` : "CVEs"} onClose={onClose}>
       {item ? (
         <>
           <p className="mb-3 text-sm text-fg2">
