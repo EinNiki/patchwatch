@@ -125,11 +125,11 @@ export default function SoftwarePage() {
               <td data-label="Host" className="whitespace-nowrap"><Link href={`/hosts/${item.host_id}`}>{item.host_name}</Link><span className="block text-xs text-fg3">Erfasst <RelTime iso={item.last_seen} /></span>{item.stale ? <span className="block text-xs font-semibold text-warn">Paketliste veraltet</span> : null}</td>
               <td data-label="Version" className="min-w-24"><span className="mono [overflow-wrap:anywhere]">{item.version ?? "nicht ermittelt"}</span>{item.source_version && item.source_version !== item.version ? <span className="block text-xs text-fg3">Quellversion <span className="mono">{item.source_version}</span></span> : null}</td>
               <td data-label="Update">{item.candidate ? <><span className="mono [overflow-wrap:anywhere]">{item.candidate}</span>{item.security_update ? <span className="block text-xs font-semibold text-crit">Sicherheitsupdate</span> : null}</> : <span className="text-fg3" title="Kein Update-Kandidat gemeldet">–</span>}</td>
-              <td data-label="Sicherheitslage" className="min-w-[31rem] max-md:min-w-0">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <td data-label="Sicherheitslage">
+                <div className="flex items-center gap-3 whitespace-nowrap max-md:flex-wrap">
                   <StatusBadge info={softwareStatus(item.status)} />
-                  <FindingLinks findings={item.findings} max={2} showMore={false} className="contents text-sm" />
-                  {item.findings.length ? <Button aria-label={`${item.findings.length} ${item.findings.length === 1 ? "Meldung" : "Meldungen"} zu ${item.name} anzeigen`} onClick={() => setOpen(item)}>{item.findings.length} {item.findings.length === 1 ? "Meldung" : "Meldungen"}</Button> : null}
+                  <FindingLinks findings={item.findings} max={2} showMore={false} className="flex gap-3 text-sm" />
+                  {item.findings.length ? <Button size="icon" className="ml-auto w-auto! min-w-10 px-2! max-md:ml-0" aria-label={item.findings.length > 2 ? `+${item.findings.length - 2} weitere Meldungen zu ${item.name} anzeigen` : `… Details zu ${item.name} anzeigen`} onClick={() => setOpen(item)}>{item.findings.length > 2 ? `+${item.findings.length - 2}` : "…"}</Button> : null}
                 </div>
                 {item.findings.length ? null : <p className="mt-1 max-w-prose text-xs text-fg3">{item.reason}</p>}
               </td>
