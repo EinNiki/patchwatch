@@ -117,18 +117,21 @@ export default function SoftwarePage() {
             <tbody>{data.items.map((item) => <tr key={item.id}>
               <td data-label="Software">
                 <span className="mono font-semibold [overflow-wrap:anywhere]">{item.name}</span>
-                <span className="mt-0.5 block text-xs text-fg3">{item.context_label ? `${item.ecosystem === "unknown" ? "Ohne Paketkennung" : item.ecosystem} · ${item.context_label}` : `Systempaket · Quelle: ${item.source_name ?? "nicht ermittelt"}`}</span>
+                <span className="mt-0.5 block whitespace-nowrap text-xs text-fg3">{item.context_label ? `${item.ecosystem === "unknown" ? "Ohne Paketkennung" : item.ecosystem} · ${item.context_label}` : `Systempaket · Quelle: ${item.source_name ?? "nicht ermittelt"}`}</span>
                 {item.identity ? <span className="mono mt-0.5 block text-xs text-fg3 [overflow-wrap:anywhere]">{item.identity}</span> : null}
                 {item.location && item.location !== item.identity ? <span className="mono mt-0.5 block text-xs text-fg3 [overflow-wrap:anywhere]">{item.location}</span> : null}
                 {item.purl ? <span className="mono mt-0.5 block text-xs text-fg3 [overflow-wrap:anywhere]">{item.purl}</span> : null}
               </td>
-              <td data-label="Host"><Link href={`/hosts/${item.host_id}`}>{item.host_name}</Link><span className="block text-xs text-fg3">Erfasst <RelTime iso={item.last_seen} /></span>{item.stale ? <span className="block text-xs font-semibold text-warn">Paketliste veraltet</span> : null}</td>
+              <td data-label="Host" className="whitespace-nowrap"><Link href={`/hosts/${item.host_id}`}>{item.host_name}</Link><span className="block text-xs text-fg3">Erfasst <RelTime iso={item.last_seen} /></span>{item.stale ? <span className="block text-xs font-semibold text-warn">Paketliste veraltet</span> : null}</td>
               <td data-label="Version" className="min-w-24"><span className="mono [overflow-wrap:anywhere]">{item.version ?? "nicht ermittelt"}</span>{item.source_version && item.source_version !== item.version ? <span className="block text-xs text-fg3">Quellversion <span className="mono">{item.source_version}</span></span> : null}</td>
-              <td data-label="Update">{item.candidate ? <><span className="mono [overflow-wrap:anywhere]">{item.candidate}</span>{item.security_update ? <span className="block text-xs font-semibold text-crit">Sicherheitsupdate</span> : null}</> : <span className="text-fg3">Kein Kandidat gemeldet</span>}</td>
-              <td data-label="Sicherheitslage">
-                <StatusBadge info={softwareStatus(item.status)} />
-                <FindingLinks findings={item.findings} />
-                {item.findings.length ? <div className="mt-2 flex"><Button onClick={() => setOpen(item)}>Alle {item.findings.length} {item.findings.length === 1 ? "Meldung" : "Meldungen"} anzeigen</Button></div> : <p className="mt-1 max-w-prose text-xs text-fg3">{item.reason}</p>}
+              <td data-label="Update">{item.candidate ? <><span className="mono [overflow-wrap:anywhere]">{item.candidate}</span>{item.security_update ? <span className="block text-xs font-semibold text-crit">Sicherheitsupdate</span> : null}</> : <span className="text-fg3" title="Kein Update-Kandidat gemeldet">–</span>}</td>
+              <td data-label="Sicherheitslage" className="min-w-[31rem] max-md:min-w-0">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                  <StatusBadge info={softwareStatus(item.status)} />
+                  <FindingLinks findings={item.findings} max={2} showMore={false} className="contents text-sm" />
+                  {item.findings.length ? <Button aria-label={`${item.findings.length} ${item.findings.length === 1 ? "Meldung" : "Meldungen"} zu ${item.name} anzeigen`} onClick={() => setOpen(item)}>{item.findings.length} {item.findings.length === 1 ? "Meldung" : "Meldungen"}</Button> : null}
+                </div>
+                {item.findings.length ? null : <p className="mt-1 max-w-prose text-xs text-fg3">{item.reason}</p>}
               </td>
             </tr>)}</tbody>
           </table>
