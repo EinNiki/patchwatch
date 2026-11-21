@@ -30,6 +30,8 @@ interface Item {
   sub?: boolean;
   /** Eingerückt unter dem vorhergehenden Eintrag, ohne eigene Gruppe zum Ein- und Ausklappen. */
   child?: boolean;
+  /** Überschrift einer festen Gruppe (ohne Einklappen) vor diesem Eintrag; in der schmalen Leiste nur eine Trennlinie. */
+  heading?: string;
 }
 
 const AREA_OF: Record<string, keyof Areas> = { "/software": "software", "/checks": "monitoring", "/graphs": "monitoring", "/dashboards": "monitoring" };
@@ -37,14 +39,13 @@ const areaVisible = (href: string, a: Areas) => { const k = AREA_OF[href]; retur
 
 const NAV: Item[] = [
   { href: "/", label: "Hosts", icon: "hosts", match: (p) => p === "/" || p.startsWith("/hosts") },
-  { href: "/cves", label: "CVEs", icon: "cves", match: (p) => p.startsWith("/cves") },
+  { href: "/cves", label: "CVEs", icon: "cves", match: (p) => p.startsWith("/cves"), heading: "Sicherheit" },
   { href: "/software", label: "Software", icon: "software", match: (p) => p.startsWith("/software"), needs: "hosts.read" },
-  { href: "/packages", label: "Pakete", icon: "packages", match: (p) => p.startsWith("/packages"), needs: "hosts.read" },
   { href: "/containers", label: "Container", icon: "containers", match: (p) => p.startsWith("/containers"), needs: "containers.read" },
   { href: "/checks", label: "Checks", icon: "checks", match: (p) => p.startsWith("/checks"), needs: "monitoring.read", section: "Monitoring", sub: true },
   { href: "/graphs", label: "Graphen", icon: "graph", match: (p) => p.startsWith("/graphs"), needs: "monitoring.read", sub: true },
   { href: "/dashboards", label: "Grafana", icon: "graph", match: (p) => p.startsWith("/dashboards"), needs: "monitoring.read", sub: true },
-  { href: "/agents", label: "Agents", icon: "agents", match: (p) => p.startsWith("/agents") },
+  { href: "/agents", label: "Agents", icon: "agents", match: (p) => p.startsWith("/agents"), heading: "Verwaltung" },
   { href: "/users", label: "Benutzer", icon: "users", match: (p) => p.startsWith("/users"), needs: "users.manage" },
   { href: "/notifications", label: "Benachrichtigungen", icon: "bell", match: (p) => p.startsWith("/notifications") },
   { href: "/settings", label: "Einstellungen", icon: "settings", match: (p) => p.startsWith("/settings") },
@@ -236,6 +237,12 @@ function NavLinks({ pathname }: { pathname: string }) {
         const isGroup = n.href === "/notifications";
         return (
           <div key={n.href}>
+            {n.heading ? (
+              <>
+                <p className="mt-3 px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-fg3 rail:hidden">{n.heading}</p>
+                <hr aria-hidden="true" className="my-2 hidden border-line rail:block" />
+              </>
+            ) : null}
             {n.section ? (
               <button
                 type="button"

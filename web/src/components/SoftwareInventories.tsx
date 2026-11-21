@@ -17,7 +17,7 @@ interface Inventory {
   kind: string; identity: string | null; format: string; spec_version: string;
   imported_at: string; scanned_at: string | null; scan_error: string | null; component_count: number;
 }
-const KINDS: Record<string,string> = { application: "Anwendung / Projekt", container: "Container-Image", manual: "Manuelle Installation" };
+const KINDS: Record<string,string> = { application: "Anwendung / Projekt", container: "Docker-Image (SBOM)", manual: "Manuelle Installation" };
 const INPUT = "min-h-8 max-w-full rounded-[3px] border border-control bg-sunk px-2 py-1 text-sm text-fg max-md:min-h-11";
 
 export function SoftwareInventories({ hosts, hostFilter, onChanged }: {

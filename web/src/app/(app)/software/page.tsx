@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button, TextInput } from "@/components/Controls";
 import { PageHeader } from "@/components/PageHeader";
@@ -8,9 +9,10 @@ import { Empty, ErrorNote, Loading } from "@/components/States";
 import { StatusBadge } from "@/components/StatusBadge";
 import { RelTime } from "@/components/RelTime";
 import { useApi } from "@/lib/useApi";
-import { softwareStatus, type SoftwareResponse } from "@/lib/software";
-import { FindingLink, FindingLinks } from "@/components/FindingLinks";
+import { softwareStatus, type SoftwareItem, type SoftwareResponse } from "@/lib/software";
+import { FindingLinks } from "@/components/FindingLinks";
 import { FilterGroup } from "@/components/FilterGroup";
+import { FindingsDialog } from "@/components/FindingsDialog";
 import { SoftwareInventories } from "@/components/SoftwareInventories";
 
 const LIVE = ["report_received", "host_cve_status", "feed_run", "software_inventory"] as const;
@@ -18,6 +20,7 @@ const LIVE = ["report_received", "host_cve_status", "feed_run", "software_invent
 export default function SoftwarePage() {
   const params = useSearchParams();
   const router = useRouter();
+  const [open, setOpen] = useState<SoftwareItem | null>(null);
   const query = new URLSearchParams();
   for (const key of ["q", "host_id", "kind", "status", "offset"]) {
     const value = params.get(key);
@@ -55,6 +58,7 @@ export default function SoftwarePage() {
         { id: "unknown", label: `Unklar ${c.unknown}` },
         { id: "fixed", label: `Erledigt ${c.fixed}` },
       ]} /></div> : null}
+      <FindingsDialog item={open} onClose={() => setOpen(null)} />
       <SoftwareInventories hosts={data?.hosts ?? []} hostFilter={params.get("host_id")} onChanged={inventory.reload} />
       <form className="mb-4 flex flex-wrap items-end gap-2" onSubmit={(event) => {
         event.preventDefault();
@@ -79,7 +83,7 @@ export default function SoftwarePage() {
         </label>
         <label className="flex max-w-full flex-col gap-1 text-sm font-semibold">Art
           <select key={params.get("kind")} name="kind" defaultValue={params.get("kind") ?? ""} className="min-h-8 rounded-[3px] border border-control bg-sunk px-2 py-1 text-sm max-md:min-h-11">
-            <option value="">Alle Arten</option><option value="system">Systempakete</option><option value="application">Anwendungen / Projekte</option><option value="container">Container-Images</option><option value="manual">Manuelle Installationen</option>
+            <option value="">Alle Arten</option><option value="system">Systempakete</option><option value="application">Anwendungen / Projekte</option><option value="container">Docker-Images (SBOM)</option><option value="manual">Manuelle Installationen</option>
           </select>
         </label>
         <Button type="submit">Anwenden</Button>
@@ -124,15 +128,7 @@ export default function SoftwarePage() {
               <td data-label="Sicherheitslage">
                 <StatusBadge info={softwareStatus(item.status)} />
                 <FindingLinks findings={item.findings} />
-                {item.findings.length ? <details className="mt-1 text-sm">
-                  <summary className="min-h-8 cursor-pointer max-md:min-h-11">{item.findings.length} {item.findings.length === 1 ? "Meldung" : "Meldungen"}</summary>
-                  <ul className="mt-2 space-y-3">{item.findings.map((finding) => <li key={`${finding.source}:${finding.id}`}>
-                    <FindingLink finding={finding} />
-                    <span className="ml-2 text-xs text-fg3">{finding.source}</span>
-                    <p className="mt-1"><StatusBadge info={softwareStatus(finding.status)} /></p>
-                    <p className="mt-1 max-w-prose text-xs text-fg2">{finding.reason}</p>
-                  </li>)}</ul>
-                </details> : <p className="mt-1 max-w-prose text-xs text-fg3">{item.reason}</p>}
+                {item.findings.length ? <Button variant="ghost" className="mt-1" onClick={() => setOpen(item)}>Alle {item.findings.length} {item.findings.length === 1 ? "Meldung" : "Meldungen"} anzeigen</Button> : <p className="mt-1 max-w-prose text-xs text-fg3">{item.reason}</p>}
               </td>
             </tr>)}</tbody>
           </table>

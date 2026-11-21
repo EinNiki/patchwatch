@@ -4,10 +4,10 @@ import type { SoftwareFinding } from "@/lib/software";
 /** Ein Fund als Link: CVE-IDs führen direkt zur CVE-Seite, andere Kennungen (z. B. GHSA) zur OSV-Quelle. */
 export function FindingLink({ finding }: { finding: SoftwareFinding }) {
   if (/^CVE-\d{4}-\d{4,}$/i.test(finding.id)) {
-    return <Link className="mono" href={`/cves/${encodeURIComponent(finding.id.toUpperCase())}`}>{finding.id}</Link>;
+    return <Link className="mono whitespace-nowrap" href={`/cves/${encodeURIComponent(finding.id.toUpperCase())}`}>{finding.id}</Link>;
   }
   if (finding.url) {
-    return <a className="mono" href={finding.url} target="_blank" rel="noopener noreferrer">{finding.id} <span className="sr-only">(OSV, öffnet in neuem Tab)</span></a>;
+    return <a className="mono whitespace-nowrap" href={finding.url} target="_blank" rel="noopener noreferrer">{finding.id} <span className="sr-only">(OSV, öffnet in neuem Tab)</span></a>;
   }
   return <span className="mono">{finding.id}</span>;
 }
