@@ -14,6 +14,7 @@ export function Dialog({
   title,
   onClose,
   dismissible = true,
+  wide = false,
   footer,
   footerRef,
   children,
@@ -22,6 +23,8 @@ export function Dialog({
   title: string;
   onClose: () => void;
   dismissible?: boolean;
+  /** Breites Fenster (64 rem) für Tabellen. */
+  wide?: boolean;
   /** Feste Fußleiste (z. B. Abbrechen/Speichern): Kopf und Fuß bleiben stehen, nur der Inhalt dazwischen scrollt (genau ein Scrollbereich). */
   footer?: React.ReactNode;
   /** Wie `footer`, aber als leerer Platz, in den der Inhalt per Portal rendert (wenn der Formularzustand unterhalb des Dialogs liegt). */
@@ -32,7 +35,7 @@ export function Dialog({
   const titleId = useId();
   useModal(ref, open, onClose, dismissible);
   return (
-    <dialog ref={ref} aria-labelledby={titleId} aria-modal="true" className={`w-full max-w-[40rem] ${footer || footerRef ? "max-h-[calc(100dvh-2rem)] flex-col overflow-hidden open:flex" : ""}`}>
+    <dialog ref={ref} aria-labelledby={titleId} aria-modal="true" className={`w-full ${wide ? "max-w-[64rem]" : "max-w-[40rem]"} ${footer || footerRef ? "max-h-[calc(100dvh-2rem)] flex-col overflow-hidden open:flex" : ""}`}>
       <div className="mb-3 flex shrink-0 items-start justify-between gap-3">
         <h2 id={titleId} className="text-lg font-semibold">
           {title}

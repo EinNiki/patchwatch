@@ -9,9 +9,10 @@ import { Empty, ErrorNote, Loading } from "@/components/States";
 import { StatusBadge } from "@/components/StatusBadge";
 import { RelTime } from "@/components/RelTime";
 import { useApi } from "@/lib/useApi";
-import { softwareStatus, type SoftwareResponse } from "@/lib/software";
+import { softwareStatus, type SoftwareItem, type SoftwareResponse } from "@/lib/software";
 import { FindingLink, FindingLinks } from "@/components/FindingLinks";
 import { NavIcon } from "@/components/Icons";
+import { FindingsDialog } from "@/components/FindingsDialog";
 import { SoftwareInventories } from "@/components/SoftwareInventories";
 
 const LIVE = ["report_received", "host_cve_status", "feed_run", "software_inventory"] as const;
@@ -21,6 +22,8 @@ export default function SoftwarePage() {
   const router = useRouter();
   // Aufgeklappte Zeilen (Software-ID): darunter stehen alle CVEs dieser Software.
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  // Pop-out-Fenster (Knopf „+N“): alle CVEs einer Software.
+  const [popout, setPopout] = useState<SoftwareItem | null>(null);
   const toggle = (id: string) => setOpen((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const query = new URLSearchParams();
   for (const key of ["q", "host_id", "kind", "status", "offset"]) {
@@ -43,6 +46,7 @@ export default function SoftwarePage() {
   return (
     <>
       <PageHeader title="Software" count={c ? `${c.vulnerable} verwundbar auf ${c.hosts_vulnerable} ${c.hosts_vulnerable === 1 ? "Host" : "Hosts"} · ${c.unknown} unklar · ${c.all} ${c.all === 1 ? "Komponente" : "Komponenten"}${data?.capped ? " (Auswahl begrenzt)" : ""}` : undefined} />
+      <FindingsDialog item={popout} onClose={() => setPopout(null)} />
       <div className="mb-4 flex flex-wrap items-end gap-2">
       <form className="contents" onSubmit={(event) => {
         event.preventDefault();
@@ -123,7 +127,7 @@ export default function SoftwarePage() {
                 <div className="flex items-center gap-3 whitespace-nowrap max-md:flex-wrap">
                   <StatusBadge info={softwareStatus(item.status)} />
                   <FindingLinks findings={item.findings} max={2} showMore={false} className="flex gap-3 text-sm" />
-                  {item.findings.length ? <Button size="icon" className="ml-auto w-auto! min-w-10 px-2! max-md:ml-0" aria-expanded={open.has(item.id)} aria-controls={`cve-${item.id}`} aria-label={item.findings.length > 2 ? `+${item.findings.length - 2} weitere Meldungen zu ${item.name} anzeigen` : `… Details zu ${item.name} anzeigen`} onClick={() => toggle(item.id)}>{item.findings.length > 2 ? `+${item.findings.length - 2}` : "…"}</Button> : null}
+                  {item.findings.length ? <Button size="icon" className="ml-auto w-auto! min-w-10 px-2! max-md:ml-0" aria-haspopup="dialog" aria-label={item.findings.length > 2 ? `+${item.findings.length - 2} weitere Meldungen zu ${item.name} anzeigen` : `… Details zu ${item.name} anzeigen`} onClick={() => setPopout(item)}>{item.findings.length > 2 ? `+${item.findings.length - 2}` : "…"}</Button> : null}
                 </div>
                 {item.findings.length ? null : <p className="mt-1 max-w-prose text-xs text-fg3">{item.reason}</p>}
               </td>
