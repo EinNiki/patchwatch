@@ -42,7 +42,7 @@ export default function HostDetailPage() {
   const canChecks = can(me.permissions, "monitoring.read");
   const { areas } = useAreas();
   const visible: { id: TabId; label: string }[] = [
-    ...(areas.cves ? [CVES_TAB] : []),
+    CVES_TAB,
     ...(areas.software ? [SOFTWARE_TAB] : []),
     ...(canContainers ? [CONTAINER_TAB] : []),
     ...(canChecks && areas.monitoring ? [CHECKS_TAB] : []),

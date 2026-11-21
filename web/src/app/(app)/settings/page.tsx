@@ -306,7 +306,7 @@ export default function SettingsPage() {
         </SettingsSection>
       ) : null}
 
-      <SettingsSection id="areas-h" title="Bereiche" description="Nicht benötigte Bereiche ausblenden. Daten werden weiter erfasst, es wird nur die Oberfläche aufgeräumt.">
+      <SettingsSection id="areas-h" title="Bereiche" description="Nicht benötigte Bereiche ausblenden (CVEs bleiben immer sichtbar). Daten werden weiter erfasst, es wird nur die Oberfläche aufgeräumt.">
           <AreasForm />
       </SettingsSection>
 

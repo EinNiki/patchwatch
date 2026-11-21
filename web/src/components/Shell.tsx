@@ -32,13 +32,13 @@ interface Item {
   child?: boolean;
 }
 
-const AREA_OF: Record<string, keyof Areas> = { "/cves": "cves", "/software": "software", "/checks": "monitoring", "/graphs": "monitoring", "/dashboards": "monitoring" };
+const AREA_OF: Record<string, keyof Areas> = { "/software": "software", "/checks": "monitoring", "/graphs": "monitoring", "/dashboards": "monitoring" };
 const areaVisible = (href: string, a: Areas) => { const k = AREA_OF[href]; return !k || a[k]; };
 
 const NAV: Item[] = [
   { href: "/", label: "Hosts", icon: "hosts", match: (p) => p === "/" || p.startsWith("/hosts") },
-  { href: "/cves", label: "CVEs", icon: "cves", match: (p) => p.startsWith("/cves"), child: true },
-  { href: "/software", label: "Software", icon: "software", match: (p) => p.startsWith("/software"), needs: "hosts.read", child: true },
+  { href: "/cves", label: "CVEs", icon: "cves", match: (p) => p.startsWith("/cves") },
+  { href: "/software", label: "Software", icon: "software", match: (p) => p.startsWith("/software"), needs: "hosts.read" },
   { href: "/packages", label: "Pakete", icon: "packages", match: (p) => p.startsWith("/packages"), needs: "hosts.read" },
   { href: "/containers", label: "Container", icon: "containers", match: (p) => p.startsWith("/containers"), needs: "containers.read" },
   { href: "/checks", label: "Checks", icon: "checks", match: (p) => p.startsWith("/checks"), needs: "monitoring.read", section: "Monitoring", sub: true },

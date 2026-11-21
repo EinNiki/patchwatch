@@ -1,4 +1,4 @@
-//! Bereiche der Oberfläche ein- und ausschalten (Software, CVEs, Monitoring).
+//! Bereiche der Oberfläche ein- und ausschalten (Software, Monitoring).
 //! Es werden nur Menüpunkte und Reiter ausgeblendet; Daten werden weiter erfasst und bewertet, damit ein
 //! Wiedereinschalten sofort den aktuellen Stand zeigt.
 use crate::audit::{self, Outcome};
@@ -15,13 +15,12 @@ const KEY: &str = "areas";
 #[derive(Serialize, Deserialize, Clone, Copy)]
 pub struct Areas {
     software: bool,
-    cves: bool,
     monitoring: bool,
 }
 
 impl Default for Areas {
     fn default() -> Self {
-        Self { software: true, cves: true, monitoring: true }
+        Self { software: true, monitoring: true }
     }
 }
 

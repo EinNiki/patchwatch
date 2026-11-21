@@ -9,7 +9,6 @@ import { Switch } from "@/components/Controls";
 import { ErrorNote } from "@/components/States";
 
 const ROWS: { key: keyof Areas; label: string; hint: string }[] = [
-  { key: "cves", label: "CVEs", hint: "Menüpunkt CVEs und Reiter „CVEs“ am Host. Die Bewertung läuft weiter." },
   { key: "software", label: "Software", hint: "Menüpunkt Software und Reiter „Software“ am Host. Importierte Inventare bleiben erhalten." },
   { key: "monitoring", label: "Monitoring", hint: "Gruppe Monitoring (Checks, Graphen, Grafana) und Reiter „Checks“ am Host. Die Checks laufen weiter." },
 ];
