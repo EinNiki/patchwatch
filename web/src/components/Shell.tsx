@@ -38,7 +38,6 @@ const NAV: Item[] = [
   { href: "/software", label: "Software", icon: "software", match: (p) => p.startsWith("/software"), needs: "hosts.read" },
   { href: "/containers", label: "Container", icon: "containers", match: (p) => p.startsWith("/containers"), needs: "containers.read" },
   { href: "/checks", label: "Checks", icon: "checks", match: (p) => p.startsWith("/checks"), needs: "monitoring.read", heading: "Monitoring" },
-  { href: "/graphs", label: "Graphen", icon: "graph", match: (p) => p.startsWith("/graphs"), needs: "monitoring.read" },
   { href: "/dashboards", label: "Grafana", icon: "graph", match: (p) => p.startsWith("/dashboards"), needs: "monitoring.read" },
   { href: "/agents", label: "Agents", icon: "agents", match: (p) => p.startsWith("/agents"), heading: "Verwaltung" },
   { href: "/users", label: "Benutzer", icon: "users", match: (p) => p.startsWith("/users"), needs: "users.manage" },

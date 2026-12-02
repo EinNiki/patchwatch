@@ -435,14 +435,14 @@ function CveView() {
         <WatchDialog key={watchKey} open={watching} onClose={() => setWatching(false)} onWatch={watchId} />
 
         {cves.error && !cves.data ? <ErrorNote message={cves.error} /> : null}
-        {!cves.data ? (
+        {!cves.data || (cves.stale && cves.data.length === 0) ? (
           <TableSkeleton what="CVEs" />
         ) : cves.data.length === 0 ? (
           <Empty title={onlyMineEmpty ? "Keine CVE betrifft deine Hosts" : noDataAtAll ? "Noch keine CVE-Daten" : filtered ? "Keine passenden CVEs" : "Noch keine CVE-Daten"}>
             {onlyMineEmpty ? (
               <>
                 <span className="block">Gut so: Zu deinen Hosts gibt es zurzeit keine CVE mit verwundbarem Zustand, angekündigtem Fix oder nötigem Neustart.</span>
-                <span className="mt-2 flex flex-wrap gap-3">
+                <span className="mt-2 flex flex-wrap justify-center gap-3">
                   <button type="button" onClick={() => setParam("affects", "all")} className="text-accent underline max-md:min-h-11">
                     Alle CVEs anzeigen
                   </button>
@@ -453,7 +453,7 @@ function CveView() {
                 <span className="block">
                   Aktive Filter: {chips.length > 0 ? chips.map((c) => c.label).join(", ") : "keine"}.
                 </span>
-                <span className="mt-2 flex flex-wrap gap-3">
+                <span className="mt-2 flex flex-wrap justify-center gap-3">
                   <button type="button" onClick={resetAll} className="text-accent underline max-md:min-h-11">
                     Filter zurücksetzen
                   </button>
