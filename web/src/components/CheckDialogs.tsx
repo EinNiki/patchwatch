@@ -10,6 +10,7 @@ import { Dialog } from "@/components/Dialog";
 import { FilterGroup } from "@/components/FilterGroup";
 import { Mono } from "@/components/Version";
 import { passiveCurl, type Category, type Service } from "@/lib/monitoring";
+import { MAX_IMPORT_BYTES, MAX_IMPORT_SERVICES, parseNagiosServices, type NagiosService } from "@/lib/nagiosCfg";
 
 function FormError({ message }: { message: string | null }) {
   return message ? (
@@ -85,9 +86,51 @@ export function NewCheckDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<{ name: string; token: string } | null>(null);
+  // Import einer Nagios-Datei: erkannte Services, danach das Ergebnis (Tokens nur jetzt sichtbar).
+  const [found, setFound] = useState<NagiosService[] | null>(null);
+  const [imported, setImported] = useState<{ made: { name: string; token: string }[]; failed: { name: string; why: string }[] } | null>(null);
+
+  async function pickFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setError(null);
+    if (file.size > MAX_IMPORT_BYTES) return setError("Datei zu groß (höchstens 512 KB).");
+    const list = parseNagiosServices(await file.text());
+    if (list.length === 0) return setError("Keine „define service“-Einträge gefunden.");
+    if (list.length > MAX_IMPORT_SERVICES) return setError(`Zu viele Services (${list.length}, höchstens ${MAX_IMPORT_SERVICES}).`);
+    setFound(list);
+  }
+
+  async function runImport() {
+    if (!found) return;
+    setBusy(true);
+    const made: { name: string; token: string }[] = [];
+    const failed: { name: string; why: string }[] = [];
+    const ids = new Map((hosts.data ?? []).map((h) => [h.name.toLowerCase(), h.id] as const));
+    // Nacheinander, damit die Ratenbegrenzung des Servers nicht greift und die Reihenfolge erhalten bleibt.
+    for (const svc of found) {
+      try {
+        const r = await api.post<Service & { token?: string }>(
+          "/monitoring/services",
+          { kind: "passive", name: svc.name, category: "other", host_id: ids.get(svc.host.toLowerCase()) ?? (hostId ?? null), freshness_secs: 26 * 3600, stale_state: "critical" },
+          { silent: true },
+        );
+        if (r.token) made.push({ name: r.name, token: r.token });
+      } catch (err) {
+        failed.push({ name: svc.name, why: errText(err) });
+      }
+    }
+    setBusy(false);
+    setFound(null);
+    setImported({ made, failed });
+    onCreated();
+  }
 
   function close() {
     setCreated(null);
+    setFound(null);
+    setImported(null);
     onClose();
   }
 
@@ -123,12 +166,66 @@ export function NewCheckDialog({
   }
 
   return (
-    <Dialog open={open} title={created ? `Check ${created.name} angelegt` : "Check hinzufügen"} onClose={close} dismissible={!created}>
-      {created ? (
+    <Dialog open={open} title={created ? `Check ${created.name} angelegt` : imported ? "Import abgeschlossen" : "Check hinzufügen"} onClose={close} dismissible={!created && !imported && !busy}>
+      {imported ? (
+        <>
+          <p className="mb-3 border-l-4 border-warn bg-warn-soft px-3 py-2 text-warn">
+            Die Tokens werden nur jetzt angezeigt. Der Server speichert nur einen Hash. Jeder Token darf nur Ergebnisse für genau seinen Check melden.
+          </p>
+          <p className="mb-2 text-sm">{imported.made.length} Checks angelegt{imported.failed.length ? `, ${imported.failed.length} nicht` : ""}.</p>
+          <ul className="m-0 mb-3 flex list-none flex-col gap-2 p-0">
+            {imported.made.map((c) => (
+              <li key={c.name}>
+                <p className="mb-1 text-xs font-semibold text-fg2">{c.name}</p>
+                <CodeField text={c.token} label={`Token von ${c.name} kopieren`} />
+              </li>
+            ))}
+          </ul>
+          {imported.failed.length ? (
+            <ul className="mb-3 list-disc pl-5 text-sm text-crit">
+              {imported.failed.map((f) => (
+                <li key={f.name}>
+                  <Mono>{f.name}</Mono>: {f.why}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <p className="mb-3 text-xs text-fg2">Das Skript meldet danach wie bei Nagios mit Exit-Code 0/1/2/3 und der Statuszeile (Befehl siehe README, Abschnitt „Monitoring“).</p>
+          <div className="flex justify-end">
+            <Button variant="primary" onClick={close}>
+              Fertig, Tokens gesichert
+            </Button>
+          </div>
+        </>
+      ) : found ? (
+        <>
+          <p className="mb-2 text-sm">
+            {found.length} Services erkannt. Sie werden als passive Checks angelegt (Frist 26 h); Hosts mit gleichem Namen werden zugeordnet. Der Server führt
+            keine Nagios-Befehle aus.
+          </p>
+          <ul className="mb-3 max-h-64 list-none overflow-auto border-y border-line p-0 text-sm">
+            {found.map((f, i) => (
+              <li key={`${f.name}-${i}`} className="flex flex-wrap gap-x-3 border-b border-line px-2 py-1 last:border-b-0">
+                <Mono>{f.name}</Mono>
+                <span className="text-fg2">{f.host || "kein Host"}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => setFound(null)}>Zurück</Button>
+            <Button variant="primary" busy={busy} onClick={() => void runImport()}>
+              {found.length} Checks anlegen
+            </Button>
+          </div>
+        </>
+      ) : created ? (
         <PassiveToken name={created.name} token={created.token} onDone={close} />
       ) : (
         <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-3">
           <FormError message={error} />
+          <Field label="Aus Nagios-Datei importieren (.cfg)">
+            <input type="file" accept=".cfg,.conf,.txt" onChange={(e) => void pickFile(e)} className="max-w-full text-sm text-fg2 file:mr-3 file:min-h-8 file:rounded-[3px] file:border file:border-control file:bg-sunk file:px-3 file:text-fg max-md:file:min-h-11" />
+          </Field>
           <FilterGroup
             label="Art des Checks"
             options={KINDS}
