@@ -31,7 +31,7 @@ export function DistroChip({ d }: { d: Distro }) {
     >
       {parts || d.status === "unknown" ? null : (
         <span className={s.muted ? "text-fg3" : TONE_TEXT[s.tone]}>
-          <Icon name={s.icon} />
+          <Icon name={s.icon} size={12} />
         </span>
       )}
       <span className="text-fg2">
@@ -46,7 +46,7 @@ export function DistroChip({ d }: { d: Distro }) {
               {/* Unklar braucht kein Symbol: das Wort „unbekannt“ trägt die Aussage, das Fragezeichen war nur Rauschen. */}
               {p.status === "unknown" ? null : (
                 <span className={t.muted ? "text-fg3" : TONE_TEXT[t.tone]}>
-                  <Icon name={t.icon} />
+                  <Icon name={t.icon} size={12} />
                 </span>
               )}
               {p.label ? <span className="text-fg2">{p.label}</span> : null}
