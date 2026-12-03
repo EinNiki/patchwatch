@@ -29,7 +29,7 @@ export function DistroChip({ d }: { d: Distro }) {
       }`}
       data-outside={outside ? "yes" : "no"}
     >
-      {parts ? null : (
+      {parts || d.status === "unknown" ? null : (
         <span className={s.muted ? "text-fg3" : TONE_TEXT[s.tone]}>
           <Icon name={s.icon} />
         </span>
@@ -43,9 +43,12 @@ export function DistroChip({ d }: { d: Distro }) {
           return (
             <span key={p.label || "x"} className="inline-flex items-center gap-1">
               {i > 0 ? <span aria-hidden="true" className="text-fg3">·</span> : null}
-              <span className={t.muted ? "text-fg3" : TONE_TEXT[t.tone]}>
-                <Icon name={t.icon} />
-              </span>
+              {/* Unklar braucht kein Symbol: das Wort „unbekannt“ trägt die Aussage, das Fragezeichen war nur Rauschen. */}
+              {p.status === "unknown" ? null : (
+                <span className={t.muted ? "text-fg3" : TONE_TEXT[t.tone]}>
+                  <Icon name={t.icon} />
+                </span>
+              )}
               {p.label ? <span className="text-fg2">{p.label}</span> : null}
               <span className={`font-medium ${t.muted ? "text-fg3" : TONE_TEXT[t.tone]}`}>{SUITE_WORD[p.status] ?? p.status}</span>
               {p.version ? <span className="mono text-fg2">{p.version}</span> : null}
