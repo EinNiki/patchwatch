@@ -104,21 +104,17 @@ export function RunStepper({ run, label, phaseMedians, onRetry, onClose }: { run
       {isSlow(run, now, phaseMedians) ? (
         <p className="mt-1 flex items-center gap-1.5 text-sm text-warn" role="status">
           <Icon name="clock" />
-          Langsamer als sonst, {label} antwortet träge.
+          {tt("run.slow", { label })}
         </p>
       ) : null}
       {failed && run.error ? <p className="mt-1 text-sm text-crit">{run.error}</p> : null}
       {!isActive(run) && (onRetry || onClose) ? (
         <div className="mt-2 flex flex-wrap gap-2">
           {failed && onRetry ? (
-            <Button onClick={onRetry}>
-              Erneut versuchen
-            </Button>
+            <Button onClick={onRetry}>{tt("common.retry")}</Button>
           ) : null}
           {onClose ? (
-            <Button onClick={onClose}>
-              Schließen
-            </Button>
+            <Button onClick={onClose}>{tt("common.close")}</Button>
           ) : null}
         </div>
       ) : null}

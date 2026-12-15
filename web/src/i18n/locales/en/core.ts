@@ -138,4 +138,6 @@ export const core = {
   "variant.standard": "Standard kernel",
   "variant.series": "Kernel series {series}",
   "variant.nameSeries": "{name}, series {series}",
+  "toast.region": "Notifications",
+  "run.slow": "Slower than usual, {label} is responding slowly.",
 } as const;

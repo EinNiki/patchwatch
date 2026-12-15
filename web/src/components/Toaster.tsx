@@ -123,13 +123,14 @@ function ToastView({ item }: { item: ToastItem }) {
 }
 
 function ToastRegion() {
+  const t = useT();
   const items = useSyncExternalStore(store.subscribe, () => store.getState().items, () => store.getState().items);
   const shown = visible(items);
   const waiting = items.length - shown.length;
   return (
     <div
       role="region"
-      aria-label="Benachrichtigungen"
+      aria-label={t("toast.region")}
       // top-16: unterhalb der Kopfzeile, damit eine stehende Fehlermeldung die Aktionsschaltflächen der Seite nicht verdeckt.
       // Escape schließt die Meldung, in der der Fokus steht (sonst die älteste sichtbare), ohne Dialoge darunter zu berühren.
       onKeyDown={(e) => {

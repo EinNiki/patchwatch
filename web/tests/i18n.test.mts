@@ -40,3 +40,34 @@ test("Servermeldungen: englisch nur bei englischer Oberfläche, Unbekanntes blei
   assert.equal(translateServer("Etwas ganz Neues"), "Etwas ganz Neues");
   setActiveLang("de");
 });
+
+import { readdirSync, readFileSync, statSync } from "node:fs";
+
+/** Alle .ts/.tsx unter src/ außer den Wörterbüchern. */
+function sources(dir: URL, out: URL[] = []): URL[] {
+  for (const name of readdirSync(dir)) {
+    const u = new URL(name + (statSync(new URL(name, dir)).isDirectory() ? "/" : ""), dir);
+    if (u.pathname.endsWith("/i18n/")) continue;
+    if (name.endsWith("/")) continue;
+    if (statSync(u).isDirectory()) sources(u, out);
+    else if (/\.tsx?$/.test(name)) out.push(u);
+  }
+  return out;
+}
+
+test("keine deutschen Anzeigetexte mehr außerhalb der Wörterbücher (Umlaute in Zeichenketten und JSX-Text)", () => {
+  // Erlaubt: Vergleiche mit Servertexten und Zeichenumwandlung für Nagios-Namen.
+  const allowed = [/useAuth außerhalb/, /nächster Versuch/, /HUNG_ERRORS/, /\.replace\(\/ä\/g/, /startsWith\("SBOM wird importiert"/];
+  const bad: string[] = [];
+  for (const u of sources(new URL("../src/", import.meta.url))) {
+    // Blockkommentare entfernen (Zeilen bleiben erhalten, damit die Nummern stimmen).
+    const text = readFileSync(u, "utf8").replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ""));
+    text.split("\n").forEach((line, i) => {
+      const code = line.replace(/(^|\s)\/\/.*$/, "");
+      if (!/[äöüÄÖÜß]/.test(code)) return;
+      if (allowed.some((a) => a.test(code))) return;
+      bad.push(`${u.pathname.split("/src/")[1]}:${i + 1}: ${line.trim().slice(0, 90)}`);
+    });
+  }
+  assert.deepEqual(bad, []);
+});
