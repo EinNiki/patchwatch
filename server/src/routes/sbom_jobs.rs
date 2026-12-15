@@ -167,7 +167,7 @@ pub async fn get(
 /// Aufträge, deren Worker verschwunden ist, nicht ewig „läuft“ lassen.
 async fn expire_stale(st: &AppState) -> sqlx::Result<()> {
     sqlx::query(
-        "UPDATE sbom_jobs SET status = 'failed', step = 'Abgebrochen', error = 'Der SBOM-Worker hat nicht geantwortet (Zeitüberschreitung).', \
+        "UPDATE sbom_jobs SET status = 'failed', error = 'Der SBOM-Worker hat nicht geantwortet (Zeitüberschreitung).', \
          finished_at = now() WHERE status = 'running' AND started_at < now() - make_interval(secs => $1)",
     )
     .bind(RUNNING_TIMEOUT.num_seconds() as f64)
@@ -270,7 +270,7 @@ async fn set_step(st: &AppState, id: i64, host_id: i64, step: &str) {
 async fn fail(st: &AppState, id: i64, host_id: i64, error: &str) {
     if let Ok(mut tx) = st.pool.begin().await {
         let _ = sqlx::query(
-            "UPDATE sbom_jobs SET status = 'failed', step = 'Fehlgeschlagen', error = $2, finished_at = now() WHERE id = $1",
+            "UPDATE sbom_jobs SET status = 'failed', error = $2, finished_at = now() WHERE id = $1",
         )
         .bind(id)
         .bind(clean_error(error))

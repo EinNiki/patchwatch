@@ -502,6 +502,31 @@ export interface ContainerSbom {
   findings: ContainerFinding[];
 }
 
+/** Auftrag zur SBOM-Erzeugung (`status`: wartend, laufend, fertig, fehlgeschlagen). */
+export interface SbomJob {
+  id: number;
+  host_id: number;
+  container_name: string;
+  image_ref: string;
+  status: "queued" | "running" | "done" | "failed";
+  /** Klartext des aktuellen Schritts. */
+  step: string;
+  error: string | null;
+  requested_by: string;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  components: number | null;
+  /** `null` ohne Berechtigung `cves.read`. */
+  vulnerable: number | null;
+}
+
+/** Zustand des SBOM-Workers: eingerichtet (Token gesetzt) und in der letzten Minute gesehen. */
+export interface SbomWorker {
+  configured: boolean;
+  online: boolean;
+}
+
 export interface ContainerItem {
   host_id: number;
   host_name: string;
@@ -519,6 +544,10 @@ export interface ContainerItem {
   command: string | null;
   /** `null`: kein SBOM zu diesem Image importiert (oder keine Berechtigung `cves.read`). */
   sbom: ContainerSbom | null;
+  /** Jüngster Auftrag zur SBOM-Erzeugung für diesen Container. */
+  sbom_job: SbomJob | null;
+  /** Klartext, warum sich kein SBOM erzeugen lässt (z. B. lokal gebaut); `null`, wenn es geht. */
+  sbom_blocked: string | null;
 }
 
 /** `GET /hosts/{id}/containers`; `docker` ist `null`, wenn die Erfassung auf dem Host nicht aktiviert ist. */
@@ -526,6 +555,7 @@ export interface HostContainersResponse {
   docker: { state: "ok" | "unavailable"; reason: string | null; checked_at: string | null } | null;
   items: ContainerItem[];
   outdated: number;
+  sbom_worker: SbomWorker;
 }
 
 /** `GET /containers`: alle Container (Probleme zuerst); die Zähler gelten für die Suche, nicht für die Filter. */
@@ -533,4 +563,5 @@ export interface ContainersOverview {
   items: ContainerItem[];
   total: number;
   counts: { all: number; running: number; updates: number; vulnerable: number; without_sbom: number; hosts: number };
+  sbom_worker: SbomWorker;
 }

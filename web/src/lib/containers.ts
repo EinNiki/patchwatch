@@ -1,6 +1,6 @@
 // Reine Logik der Container-Ansicht (ohne React, damit sie mit `npm test` geprüft werden kann).
 import type { StatusInfo } from "./status.ts";
-import type { ContainerItem, ContainerSbom, ContainerVerdict, HostContainersResponse } from "./types.ts";
+import type { ContainerItem, ContainerSbom, ContainerVerdict, HostContainersResponse, SbomJob } from "./types.ts";
 
 /** Gruppen für den Filter: was der Nutzer unterscheiden will (aktuell, neues Image, neue Version, gepinnt, nicht prüfbar, Fehler). */
 export type VerdictGroup = "current" | "image" | "version" | "pinned" | "unchecked" | "error";
@@ -161,4 +161,26 @@ export function securityView(sbom: ContainerSbom | null): SecurityView {
     info: chip("In OSV keine Treffer", "unknown", "pending", 2),
     detail: `${sbom.assessed} von ${sbom.components} Komponenten bewertet${rest > 0 ? `, ${rest} nicht prüfbar` : ""}. Das ist kein Nachweis für Sicherheit.`,
   };
+}
+
+export interface SbomStep {
+  label: string;
+  state: "todo" | "active" | "done" | "failed";
+}
+
+/**
+ * Schritte der SBOM-Erzeugung für die Anzeige. Der Server meldet Status und Klartext des Schritts; hier wird daraus
+ * eine feste Liste, damit der Fortschritt lesbar bleibt (und bei einem Fehler zeigt, wo es hakte).
+ */
+export function sbomSteps(job: Pick<SbomJob, "status" | "step">): SbomStep[] {
+  const labels = ["Auftrag angenommen", "Image bei der Registry lesen", "SBOM importieren", "Pakete bei OSV prüfen"];
+  // Der Schritt bleibt auch bei einem Fehler stehen: so zeigt die Liste, wo es hakte.
+  let at = job.step.startsWith("SBOM wird importiert") ? 2 : job.step.startsWith("Pakete werden") ? 3 : job.step.startsWith("Image wird") ? 1 : 0;
+  if (job.status === "queued") at = 0;
+  if (job.status === "done") at = labels.length;
+  return labels.map((label, i) => {
+    if (job.status === "failed") return { label, state: i < at ? "done" : i === at ? "failed" : "todo" };
+    if (i < at) return { label, state: "done" };
+    return { label, state: i === at ? "active" : "todo" };
+  });
 }

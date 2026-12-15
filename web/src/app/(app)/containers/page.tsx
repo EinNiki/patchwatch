@@ -1,25 +1,19 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { useDebounced } from "@/lib/useDebounced";
 import { toast } from "@/lib/toastStore";
 import { can } from "@/lib/roles";
-import { stateInfo, verdictView } from "@/lib/containers";
 import { useAuth } from "@/components/AuthProvider";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/Controls";
-import { ContainerDialog } from "@/components/ContainerDialog";
-import { ContainerSecurity } from "@/components/ContainerSecurity";
+import { ContainerTable } from "@/components/ContainerTable";
 import { FilterGroup } from "@/components/FilterGroup";
 import { NavIcon } from "@/components/Icons";
-import { RelTime } from "@/components/RelTime";
-import { StatusBadge } from "@/components/StatusBadge";
 import { Empty, ErrorNote, Loading } from "@/components/States";
-import { Mono } from "@/components/Version";
-import type { ContainerItem, ContainersOverview } from "@/lib/types";
+import type { ContainersOverview } from "@/lib/types";
 
 const PAGE = 50;
 type Filter = "all" | "running" | "updates" | "cve";
@@ -32,11 +26,10 @@ export default function ContainersPage() {
   const [text, setText] = useState("");
   const q = useDebounced(text.trim(), 250);
   const [limit, setLimit] = useState(PAGE);
-  const [popout, setPopout] = useState<ContainerItem | null>(null);
   const [busy, setBusy] = useState(false);
   const flags = filter === "running" ? "&running=1" : filter === "updates" ? "&update=1" : filter === "cve" ? "&cve=1" : "";
   const path = `/containers?limit=${limit}${flags}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
-  const list = useApi<ContainersOverview>(path, 60_000, ["report_received", "software_inventory"], undefined, { keepPrevious: true });
+  const list = useApi<ContainersOverview>(path, 60_000, ["report_received", "software_inventory", "sbom_job"], undefined, { keepPrevious: true });
   const rows = list.data?.items ?? [];
   const rest = (list.data?.total ?? 0) - rows.length;
   const c = list.data?.counts;
@@ -69,7 +62,6 @@ export default function ContainersPage() {
         title="Container"
         count={c ? `${c.all} auf ${c.hosts} ${c.hosts === 1 ? "Host" : "Hosts"} · ${c.running} laufen · ${c.updates} mit neuerem Stand · ${c.vulnerable} mit CVEs` : undefined}
       />
-      <ContainerDialog item={popout} onClose={() => setPopout(null)} />
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <input
           type="search"
@@ -108,70 +100,17 @@ export default function ContainersPage() {
             : "Für diese Suche und diesen Filter gibt es keine Container."}
         </Empty>
       ) : (
-        <div className="@container/tbl max-lg:overflow-x-auto">
-          <table className="tbl stack">
-            <caption>Docker-Container</caption>
-            <thead>
-              <tr>
-                <th scope="col"><span className="th-pad">Container</span></th>
-                <th scope="col"><span className="th-pad">Image</span></th>
-                <th scope="col"><span className="th-pad">Zustand</span></th>
-                <th scope="col"><span className="th-pad">Version</span></th>
-                <th scope="col"><span className="th-pad">Sicherheit</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((it) => {
-                const v = verdictView(it.verdict);
-                return (
-                  <tr key={`${it.host_id}/${it.name}`}>
-                    <td className="cell-primary">
-                      <Mono className="whitespace-nowrap font-medium">{it.name}</Mono>
-                      <span className="block whitespace-nowrap text-xs text-fg3">
-                        <Link href={`/hosts/${it.host_id}?tab=container`}>{it.host_name}</Link>
-                        {it.compose_service ? <> · {it.compose_service}</> : null}
-                      </span>
-                    </td>
-                    <td data-label="Image" className="stacked:flex-[1_0_100%]">
-                      <Mono className="break-all">{it.image}</Mono>
-                    </td>
-                    <td data-label="Zustand">
-                      <StatusBadge info={stateInfo(it.state)} />
-                    </td>
-                    <td data-label="Version" className="stacked:flex-[1_0_100%]">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <StatusBadge info={v.info} />
-                        {it.command ? (
-                          <Button size="icon" className="w-auto! min-w-10 px-2!" aria-haspopup="dialog" aria-label={`Befehl zum Aktualisieren von ${it.name} anzeigen`} title="Befehl zum Aktualisieren anzeigen" onClick={() => setPopout(it)}>
-                            Befehl
-                          </Button>
-                        ) : null}
-                      </div>
-                      {it.checked_at ? (
-                        <span className="block text-xs text-fg3">
-                          geprüft <RelTime iso={it.checked_at} />
-                        </span>
-                      ) : v.detail ? (
-                        <span className="block max-w-[28ch] text-xs text-fg3">{v.detail}</span>
-                      ) : null}
-                    </td>
-                    <td data-label="Sicherheit" className="stacked:flex-[1_0_100%]">
-                      <ContainerSecurity item={it} onOpen={setPopout} />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <>
+          <ContainerTable items={rows} caption="Docker-Container" showHost worker={list.data.sbom_worker} onChanged={() => void list.reload()} />
           {rest > 0 ? (
             <Button variant="ghost" onClick={() => setLimit((l) => l + PAGE)} className="mt-1">
               {rest.toLocaleString("de-DE")} weitere anzeigen
             </Button>
           ) : null}
-        </div>
+        </>
       )}
       <p className="mt-3 text-xs text-fg3">
-        Die Image-Versionen prüft der Server bei den Registries (Docker Hub, ghcr.io, quay.io); patchwatch zieht nie ein Image und startet nie einen Container.
+        Die Image-Versionen prüft der Server bei den Registries (Docker Hub, ghcr.io, quay.io); patchwatch startet nie einen Container und zieht Images nur, wenn du ausdrücklich ein SBOM erzeugen lässt.
         CVEs gibt es für Container mit importiertem SBOM, und nur für Komponenten, die bei OSV prüfbar sind. Fehlende Meldungen sind kein Nachweis für Sicherheit.
       </p>
     </>

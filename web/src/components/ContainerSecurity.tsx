@@ -9,7 +9,9 @@ import type { ContainerItem } from "@/lib/types";
  * Zelle „Sicherheit“: Chip, die ersten CVEs als Links und `+N` für das Fenster mit allen (wie auf der Software-Seite).
  * Ohne SBOM steht ehrlich „Kein SBOM“ mit Weg zum Import.
  */
-export function ContainerSecurity({ item, onOpen }: { item: ContainerItem; onOpen: (c: ContainerItem) => void }) {
+export function ContainerSecurity({ item, onOpen, onSbom, canSbom }: { item: ContainerItem; onOpen: (c: ContainerItem) => void; onSbom: (c: ContainerItem) => void; canSbom: boolean }) {
+  const job = item.sbom_job;
+  const running = job?.status === "queued" || job?.status === "running";
   const v = securityView(item.sbom);
   const found = item.sbom?.findings ?? [];
   // Gleiche Kennung mehrfach (mehrere Komponenten): einmal zeigen.
@@ -32,8 +34,19 @@ export function ContainerSecurity({ item, onOpen }: { item: ContainerItem; onOpe
       {item.sbom ? (
         v.detail ? <p className="mt-1 max-w-prose text-xs text-fg3">{v.detail}</p> : null
       ) : (
-        // Ohne SBOM nur der Weg zum Import; die Erklärung steht im Fenster (sonst wiederholt sie sich in jeder Zeile).
-        <p className="mt-1 whitespace-nowrap text-xs"><Link href="/software">SBOM importieren</Link></p>
+        // Ohne SBOM nur der Weg dorthin; die Erklärung steht im Fenster (sonst wiederholt sie sich in jeder Zeile).
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          {running ? (
+            <Button size="icon" className="w-auto! min-w-10 px-2!" aria-haspopup="dialog" aria-label={`Wird erzeugt: SBOM für ${item.name}, Stand anzeigen`} onClick={() => onSbom(item)}>
+              Wird erzeugt
+            </Button>
+          ) : canSbom && !item.sbom_blocked ? (
+            <Button size="icon" className="w-auto! min-w-10 px-2!" aria-haspopup="dialog" aria-label={`SBOM erzeugen für ${item.name}`} onClick={() => onSbom(item)}>
+              SBOM erzeugen
+            </Button>
+          ) : null}
+          <Link href="/software" className="whitespace-nowrap">SBOM importieren</Link>
+        </div>
       )}
     </div>
   );

@@ -8,10 +8,11 @@ import { RelTime } from "@/components/RelTime";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Mono } from "@/components/Version";
 import { securityView, stateInfo } from "@/lib/containers";
-import type { ContainerItem } from "@/lib/types";
+import { Button } from "@/components/Controls";
+import type { ContainerItem, SbomWorker } from "@/lib/types";
 
 /** Pop-out-Fenster zu einem Container: Image, Version gegen die Registry (mit Befehl zum Kopieren) und alle CVEs. */
-export function ContainerDialog({ item, onClose }: { item: ContainerItem | null; onClose: () => void }) {
+export function ContainerDialog({ item, onClose, onSbom, worker }: { item: ContainerItem | null; onClose: () => void; onSbom?: (c: ContainerItem) => void; worker?: SbomWorker }) {
   const sec = item ? securityView(item.sbom) : null;
   return (
     <Dialog open={!!item} wide tall sizeKey="container-details" title={item ? `Container ${item.name}` : "Container"} onClose={onClose}>
@@ -51,6 +52,19 @@ export function ContainerDialog({ item, onClose }: { item: ContainerItem | null;
                   SBOM „{item.sbom.label}“{item.sbom.scanned_at ? <>, geprüft <RelTime iso={item.sbom.scanned_at} /></> : null}
                 </p>
               ) : null}
+            </div>
+            <div className="mb-2 flex flex-col items-start gap-1">
+              {item.sbom_blocked ? (
+                <p className="max-w-prose text-xs text-fg2">SBOM erzeugen ist hier nicht möglich: {item.sbom_blocked}</p>
+              ) : onSbom ? (
+                <Button onClick={() => onSbom(item)} aria-haspopup="dialog">
+                  {item.sbom ? "SBOM neu erzeugen" : "SBOM erzeugen"}
+                </Button>
+              ) : worker && !worker.configured ? (
+                <p className="max-w-prose text-xs text-fg2">SBOM erzeugen ist nicht eingerichtet (SBOM-Worker, siehe README). Ein SBOM lässt sich weiter unter Software importieren.</p>
+              ) : (
+                <p className="max-w-prose text-xs text-fg2">Zum Erzeugen werden die Rechte „Container prüfen“ und „Hosts ändern“ benötigt.</p>
+              )}
             </div>
             {item.sbom && item.sbom.findings.length > 0 ? (
               <div className="@container/tbl">

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { countOutdated, dockerNotice, matchesFilter, securityView, verdictGroup, verdictView } from "../src/lib/containers.ts";
+import { countOutdated, dockerNotice, matchesFilter, securityView, sbomSteps, verdictGroup, verdictView } from "../src/lib/containers.ts";
 import type { ContainerItem, ContainerVerdict } from "../src/lib/types.ts";
 
 const kinds: ContainerVerdict[] = [
@@ -77,4 +77,15 @@ test("Sicherheitslage: ohne SBOM oder ohne bewertbare Komponenten nie „sauber�
   assert.equal(some.info.label, "In OSV keine Treffer");
   assert.notEqual(some.info.tone, "ok", "keine Treffer ist kein Nachweis");
   assert.equal(securityView({ ...base, assessed: 4, vulnerable: 2 }).info.tone, "crit");
+});
+
+test("sbomSteps: wartend, laufend, fertig und der Fehlerschritt", () => {
+  const states = (status: "queued" | "running" | "done" | "failed", step: string) => sbomSteps({ status, step }).map((s) => s.state);
+  assert.deepEqual(states("queued", "Wartet auf den SBOM-Worker"), ["active", "todo", "todo", "todo"]);
+  assert.deepEqual(states("running", "Image wird bei der Registry gelesen"), ["done", "active", "todo", "todo"]);
+  assert.deepEqual(states("running", "SBOM wird importiert"), ["done", "done", "active", "todo"]);
+  assert.deepEqual(states("running", "Pakete werden bei OSV geprüft"), ["done", "done", "done", "active"]);
+  assert.deepEqual(states("done", "Fertig"), ["done", "done", "done", "done"]);
+  // Ein Fehler markiert genau den Schritt, an dem es hakte.
+  assert.deepEqual(states("failed", "Image wird bei der Registry gelesen"), ["done", "failed", "todo", "todo"]);
 });
