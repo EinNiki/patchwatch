@@ -23,7 +23,7 @@ Docker (Socket oder Socket-Proxy) --GET--> Agent --HTTPS POST /api/v1/report (Bl
   nicht der Agent. syft hat einen eigenen HTTP-Client und umgeht deshalb die Adressprüfung von `notify::ssrf`; **die einzige
   Sperre ist die Eingabe**: Ziel nur `docker.io`, `ghcr.io`, `quay.io` mit `@sha256:`-Digest und `linux/…`-Plattform. Der Server
   baut das Ziel aus der Meldung des Agents und prüft es; der Worker prüft es **noch einmal** und vertraut dem Server nicht blind.
-  syft läuft mit festen Argumenten, ohne Shell, mit leerer Umgebung, ohne Netzwerkzugriff außer dem Abruf, 10 Minuten Frist, Ausgabe
+  syft läuft mit festen Argumenten, ohne Shell, mit leerer Umgebung, 10 Minuten Frist, Ausgabe
   ≤ 8 MiB. Das ist eine bewusste Änderung der früheren Aussage „patchwatch zieht nie ein Image“: Es gilt jetzt „nie von selbst“.
 - **Server ↔ Worker:** Bearer-Token (`PATCHWATCH_SBOM_WORKER_TOKEN`, ≥ 32 Zeichen, konstante Zeit verglichen). Ohne Token gibt es
   die Routen nicht (404). Der Worker hat keine Datenbank- und Schlüsselwerte; das Ergebnis geht über die Server-API durch dieselbe
