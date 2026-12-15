@@ -7,14 +7,14 @@ import type { ContainerItem } from "@/lib/types";
  * Zelle „Sicherheit“: immer genau eine Zeile (Chip plus ein Knopf), damit alle Zeilen der Tabelle gleich hoch sind.
  * Mit Funden öffnet der Knopf die Liste der CVEs, ohne SBOM erzeugt er eines. Erklärungen stehen im Fenster.
  */
-export function ContainerSecurity({ item, onOpen, onSbom, canSbom }: { item: ContainerItem; onOpen: (c: ContainerItem) => void; onSbom: (c: ContainerItem) => void; canSbom: boolean }) {
+export function ContainerSecurity({ item, onOpen, onSbom, canSbom, aligned = false }: { item: ContainerItem; onOpen: (c: ContainerItem) => void; onSbom: (c: ContainerItem) => void; canSbom: boolean; aligned?: boolean }) {
   const running = item.sbom_job?.status === "queued" || item.sbom_job?.status === "running";
   const v = securityView(item.sbom);
   // Gleiche Kennung mehrfach (mehrere Komponenten): einmal zählen.
   const cves = new Set((item.sbom?.findings ?? []).map((f) => f.id)).size;
   const btn = "w-auto! min-w-10 px-2!";
   return (
-    <div className="flex flex-nowrap items-center gap-2 whitespace-nowrap">
+    <div className={`flex flex-nowrap items-center gap-2 whitespace-nowrap ${aligned ? "[&>:first-child]:min-w-[14.5rem]" : ""}`}>
       <StatusBadge info={v.info} />
       {cves > 0 ? (
         <Button size="icon" className={btn} aria-haspopup="dialog" aria-label={`${cves} ${cves === 1 ? "CVE" : "CVEs"} zu ${item.name} anzeigen`} onClick={() => onOpen(item)}>

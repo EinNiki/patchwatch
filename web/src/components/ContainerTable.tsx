@@ -67,7 +67,7 @@ export function ContainerTable({
             <tr>
               <th scope="col"><span className="th-pad">Container</span></th>
               {showHost ? <th scope="col"><span className="th-pad">Image</span></th> : null}
-              <th scope="col"><span className="th-pad">Zustand</span></th>
+              {showHost ? <th scope="col"><span className="th-pad">Zustand</span></th> : null}
               <th scope="col"><span className="th-pad">Version</span></th>
               <th scope="col"><span className="th-pad">Sicherheit</span></th>
             </tr>
@@ -79,7 +79,10 @@ export function ContainerTable({
               return (
                 <tr key={idOf(it)}>
                   <td className="cell-primary">
-                    <Mono className="whitespace-nowrap font-medium">{it.name}</Mono>
+                    <span className="flex items-center gap-2 whitespace-nowrap">
+                      <Mono className="font-medium">{it.name}</Mono>
+                      {showHost ? null : <StatusBadge info={stateInfo(it.state)} />}
+                    </span>
                     {/* Zweite Zeile: in der Liste Host und Dienst, im Host-Reiter das Image. Immer genau eine Zeile. */}
                     {showHost ? (
                       <span className="block whitespace-nowrap text-xs text-fg3">
@@ -95,11 +98,13 @@ export function ContainerTable({
                       <span className="mono block max-w-[34ch] truncate" title={it.image}>{it.image}</span>
                     </td>
                   ) : null}
-                  <td data-label="Zustand">
-                    <StatusBadge info={stateInfo(it.state)} />
-                  </td>
+                  {showHost ? (
+                    <td data-label="Zustand">
+                      <StatusBadge info={stateInfo(it.state)} />
+                    </td>
+                  ) : null}
                   <td data-label="Version" className="stacked:flex-[1_0_100%]">
-                    <div className="flex flex-nowrap items-center gap-2 whitespace-nowrap">
+                    <div className={`flex flex-nowrap items-center gap-2 whitespace-nowrap ${showHost ? "[&>:first-child]:min-w-[13.5rem]" : ""}`}>
                       <StatusBadge info={v.info} />
                       {it.command ? (
                         <Button size="icon" className="w-auto! min-w-10 px-2!" aria-haspopup="dialog" aria-label={`Befehl zum Aktualisieren von ${it.name} anzeigen`} title="Befehl zum Aktualisieren anzeigen" onClick={() => setDetails(idOf(it))}>
@@ -109,7 +114,7 @@ export function ContainerTable({
                     </div>
                   </td>
                   <td data-label="Sicherheit" className="stacked:flex-[1_0_100%]">
-                    <ContainerSecurity item={it} onOpen={(c) => setDetails(idOf(c))} onSbom={(c) => setSbom(idOf(c))} canSbom={canSbom} />
+                    <ContainerSecurity item={it} onOpen={(c) => setDetails(idOf(c))} onSbom={(c) => setSbom(idOf(c))} canSbom={canSbom} aligned={showHost} />
                   </td>
                 </tr>
               );
