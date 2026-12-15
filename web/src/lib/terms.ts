@@ -1,10 +1,14 @@
+import { tr } from "@/i18n/dict";
+
 /**
  * Sichtbare Begriffe für die Meldungen der Agents. Intern (API, Felder, Routen, Logs) heißen sie weiter "Report" und
  * "Check-in"; die Oberfläche sagt, was passiert.
  */
-export const DATA_LABEL = "Zuletzt gemeldet";
-export const DATA_TIP = "Wann der Agent zuletzt vollständige Daten geschickt hat (Kernel, Pakete, Updates).";
-export const ACTIVE_LABEL = "Zuletzt erreichbar";
-export const ACTIVE_TIP = "Wann sich der Agent zuletzt kurz gemeldet hat. Dabei werden keine Daten übertragen.";
-export const FETCH_ACTION = "Daten jetzt abrufen";
-export const FETCH_ALL_ACTION = "Alle Daten abrufen";
+export const terms = {
+  get dataLabel() { return tr("terms.dataLabel"); },
+  get dataTip() { return tr("terms.dataTip"); },
+  get activeLabel() { return tr("terms.activeLabel"); },
+  get activeTip() { return tr("terms.activeTip"); },
+  get fetchAction() { return tr("terms.fetchAction"); },
+  get fetchAll() { return tr("terms.fetchAll"); },
+};

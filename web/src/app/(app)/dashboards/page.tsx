@@ -5,47 +5,49 @@ import { grafanaBase, useGrafana } from "@/lib/grafana";
 import { Empty, Loading } from "@/components/States";
 import { FilterGroup } from "@/components/FilterGroup";
 import { PageHeader, SectionHeader } from "@/components/PageHeader";
+import { useT } from "@/i18n";
 
-const BOARDS = [
-  { id: "pw-overview/ueberblick", label: "Überblick" },
-  { id: "pw-host/host", label: "Host" },
-] as const;
-type Board = (typeof BOARDS)[number]["id"];
+type Board = "pw-overview/ueberblick" | "pw-host/host";
 
 /**
  * Grafana, eingebettet unter /grafana (Reverse-Proxy prüft vorher die Anmeldung bei patchwatch). Datenquelle und
  * Dashboards legt patchwatch selbst an; neue Hosts und Checks erscheinen von allein.
  */
 export default function DashboardsPage() {
+  const t = useT();
+  const boards: readonly { id: Board; label: string }[] = [
+    { id: "pw-overview/ueberblick", label: t("monitoring.dash.overview") },
+    { id: "pw-host/host", label: t("monitoring.dash.host") },
+  ];
   const [board, setBoard] = useState<Board>("pw-overview/ueberblick");
   const g = useGrafana();
   const base = grafanaBase(g.data);
   return (
     <>
-      <PageHeader title="Grafana" description="Messwerte und Zustände der Checks in Grafana. Hosts und Checks kommen automatisch aus patchwatch." />
+      <PageHeader title={t("monitoring.dash.title")} description={t("monitoring.dash.description")} />
       {!g.data ? (
-        <Loading what="Grafana" />
+        <Loading what={t("monitoring.dash.title")} />
       ) : !base ? (
-        <Empty title="Grafana ist nicht eingerichtet">Unter Einstellungen → Grafana lässt sich das mitgelieferte oder ein eigener Grafana-Server wählen.</Empty>
+        <Empty title={t("monitoring.dash.notSet")}>{t("monitoring.dash.notSetText")}</Empty>
       ) : (
         <>
           <SectionHeader
             actions={
               <a href={`${base}/`} target="_blank" rel="noreferrer">
-                In Grafana öffnen
+                {t("monitoring.dash.open")}
               </a>
             }
           >
-            <FilterGroup label="Dashboard" options={BOARDS} value={board} onChange={setBoard} />
+            <FilterGroup label={t("monitoring.dash.dashboard")} options={boards} value={board} onChange={setBoard} />
           </SectionHeader>
           <iframe
             key={`${base}${board}`}
-            title="Grafana"
+            title={t("monitoring.dash.title")}
             src={`${base}/d/${board}?orgId=1&kiosk`}
             className="block h-[calc(100dvh-13rem)] min-h-[32rem] w-full rounded-sm border border-line bg-surface"
           />
           {g.data.mode === "external" ? (
-            <p className="mt-2 text-xs text-fg3">Bleibt der Bereich leer, erlaubt dein Server das Einbetten nicht (allow_embedding): dann „In Grafana öffnen“ nutzen.</p>
+            <p className="mt-2 text-xs text-fg3">{t("monitoring.dash.external")}</p>
           ) : null}
         </>
       )}

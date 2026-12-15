@@ -1,6 +1,7 @@
 "use client";
 
 import { NavIcon } from "@/components/Icons";
+import { useT } from "@/i18n";
 import { Popover } from "@/components/Popover";
 
 export interface RowMenuItem {
@@ -14,6 +15,7 @@ export interface RowMenuItem {
 
 /** „…“-Menü einer Tabellenzeile (32 px, mobil 44 px) für seltene Aktionen; Popover-Logik wie überall (Escape, Klick daneben, Fokus zurück). */
 export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] }) {
+  const tt = useT();
   return (
     <Popover
       label={label}
@@ -28,7 +30,7 @@ export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] 
           aria-expanded={t["aria-expanded"]}
           aria-controls={t["aria-controls"]}
           aria-label={label}
-          title="Weitere Aktionen"
+          title={tt("common.moreActions")}
           onClick={t.toggle}
           className="inline-flex size-8 shrink-0 items-center justify-center rounded-[3px] border border-control bg-surface text-fg hover:bg-sunk max-md:size-11"
         >

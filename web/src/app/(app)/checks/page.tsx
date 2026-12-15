@@ -22,10 +22,12 @@ import { PageHeader, SectionHeader } from "@/components/PageHeader";
 import { RelTime } from "@/components/RelTime";
 import { Empty, ErrorNote, Loading } from "@/components/States";
 import { Mono } from "@/components/Version";
-import { CATEGORIES, CATEGORY_LABEL, PROBLEM_FILTERS, countServices, groupByHost, maintenanceScope, pickHost, type Category, type Maintenance, type ProblemFilter, type ServiceList } from "@/lib/monitoring";
+import { CATEGORIES, categoryLabel, problemFilters, countServices, groupByHost, maintenanceScope, pickHost, type Category, type Maintenance, type ProblemFilter, type ServiceList } from "@/lib/monitoring";
+import { num, useT } from "@/i18n";
 
 /** Alle Checks über alle Hosts (Probleme zuerst), Filter und Wartungsfenster. */
 export default function ChecksPage() {
+  const t = useT();
   const params = useSearchParams();
   const { me } = useAuth();
   const canWrite = can(me.permissions, "monitoring.write");
@@ -48,8 +50,8 @@ export default function ChecksPage() {
   async function removeWindow(m: Maintenance) {
     setRemoving(null);
     try {
-      await api.del(`/monitoring/maintenance/${m.id}`, { what: "Wartung konnte nicht beendet werden" });
-      toast.success("Wartung beendet.");
+      await api.del(`/monitoring/maintenance/${m.id}`, { what: t("monitoring.checks.mwEndFailed") });
+      toast.success(t("monitoring.checks.mwEnded"));
       await Promise.all([windows.reload(), list.reload()]);
     } catch {
       /* Der API-Client hat den Fehler als Toast gemeldet. */
@@ -59,18 +61,18 @@ export default function ChecksPage() {
   return (
     <>
       <PageHeader
-        title={picked ? `Checks für ${picked.title}` : "Checks"}
-        count={data ? (picked ? picked.items.length : data.counts.total).toLocaleString("de-DE") : undefined}
-        description="Zustände im Nagios-Format: Agent-Checks aus /etc/patchwatch/checks.d der Hosts, passive Meldungen von Skripten und Erreichbarkeit, die der Server prüft. Der Server bewertet nur; was ein Host ausführt, steht ausschließlich auf dem Host."
+        title={picked ? t("monitoring.checks.titleHost", { title: picked.title }) : t("monitoring.checks.title")}
+        count={data ? num(picked ? picked.items.length : data.counts.total) : undefined}
+        description={t("monitoring.checks.description")}
       />
       <SectionHeader
         actions={
           <>
-            {canOperate ? <Button onClick={() => setMaint(true)}>Wartung planen</Button> : null}
+            {canOperate ? <Button onClick={() => setMaint(true)}>{t("monitoring.checks.maintPlan")}</Button> : null}
             {canWrite ? (
               <Button variant="primary" onClick={() => setAdding(true)}>
                 <NavIcon name="plus" />
-                Check hinzufügen
+                {t("monitoring.checks.addCheck")}
               </Button>
             ) : null}
           </>
@@ -81,17 +83,17 @@ export default function ChecksPage() {
             type="search"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Check, Host oder Ausgabe suchen"
-            aria-label="Checks durchsuchen"
+            placeholder={t("monitoring.checks.searchPlaceholder")}
+            aria-label={t("monitoring.checks.searchLabel")}
             className="min-h-8 w-64 max-w-full rounded-[3px] border border-control bg-sunk px-2 py-1 text-sm text-fg placeholder:text-fg3 max-md:min-h-11"
           />
-          <FilterGroup label="Checkfilter" options={PROBLEM_FILTERS} value={filter} onChange={setFilter} />
+          <FilterGroup label={t("monitoring.checks.filter")} options={problemFilters()} value={filter} onChange={setFilter} />
           <div className="w-44 max-w-full">
-            <Select value={category} onChange={(e) => setCategory(e.target.value as "" | Category)} aria-label="Kategorie">
-            <option value="">Alle Kategorien</option>
+            <Select value={category} onChange={(e) => setCategory(e.target.value as "" | Category)} aria-label={t("monitoring.checks.category")}>
+            <option value="">{t("monitoring.checks.allCategories")}</option>
             {CATEGORIES.map((c) => (
               <option key={c} value={c}>
-                {CATEGORY_LABEL[c]}
+                {categoryLabel(c)}
               </option>
             ))}
           </Select>
@@ -100,44 +102,44 @@ export default function ChecksPage() {
       </SectionHeader>
       {list.error && !data ? <ErrorNote message={list.error} /> : null}
       {!data ? (
-        list.error ? null : <Loading what="Checks" />
+        list.error ? null : <Loading what={t("monitoring.checks.loading")} />
       ) : (
         <>
           <ChecksSummary
             counts={picked ? countServices(picked.items) : data.counts}
             hostCounts={picked ? undefined : countServices(groupByHost(data.items).map((g) => ({ ...g.items[0], state: g.worst, ack: null })))}
             info={[
-              ["Ansicht", picked ? `Host ${picked.title}` : "Alle Hosts"],
-              ["Hosts", groupByHost(data.items).length.toLocaleString("de-DE")],
-              ["Checks", (picked ? picked.items.length : data.counts.total).toLocaleString("de-DE")],
-              ["Benutzer", me.display_name || me.username],
+              [t("monitoring.checks.infoView"), picked ? t("monitoring.checks.infoViewHost", { name: picked.title }) : t("monitoring.checks.infoViewAll")],
+              [t("monitoring.checks.infoHosts"), num(groupByHost(data.items).length)],
+              [t("monitoring.checks.infoChecks"), num(picked ? picked.items.length : data.counts.total)],
+              [t("monitoring.checks.infoUser"), me.display_name || me.username],
             ]}
           />
           {picked ? (
             <p className="mb-2 text-sm">
-              <Link href="/checks">← Alle Hosts</Link>
+              <Link href="/checks">{t("monitoring.checks.backAll")}</Link>
             </p>
           ) : null}
           {data.items.length === 0 ? (
-            <Empty title={filter === "problems" && !q && !category ? "Keine Probleme" : data.counts.total === 0 && !q && !category ? "Noch keine Checks" : "Keine Treffer"}>
+            <Empty title={filter === "problems" && !q && !category ? t("monitoring.checks.emptyNoProblems") : data.counts.total === 0 && !q && !category ? t("monitoring.checks.emptyNone") : t("monitoring.checks.emptyNoHits")}>
               {data.counts.total === 0 && !q && !category ? (
                 <>
-                  Auf einem Host mit Agent: Definition nach <Mono>/etc/patchwatch/checks.d/</Mono> legen (Beispiele dort als <Mono>.example</Mono>).
-                  Ohne Agent: „Check hinzufügen“ für ein Skript (passiv) oder eine Erreichbarkeitsprüfung (extern).
+                  {t("monitoring.checks.emptyNonePre")} <Mono>/etc/patchwatch/checks.d/</Mono> {t("monitoring.checks.emptyNoneMid")} <Mono>.example</Mono>
+                  {t("monitoring.checks.emptyNonePost")}
                 </>
               ) : filter === "problems" ? (
-                "Alle Checks sind OK oder warten auf ihr erstes Ergebnis."
+                t("monitoring.checks.emptyAllOk")
               ) : (
-                "Für diese Suche gibt es keine Checks."
+                t("monitoring.checks.emptySearch")
               )}
             </Empty>
           ) : picked ? (
-            <Panel title={`Check-Details für ${picked.title}`} footer={`${picked.items.length} von ${picked.items.length} Einträgen`}>
-              <ChecksTable items={picked.items} caption={`Checks (${picked.items.length})`} showHost={hostKey === "all"} />
+            <Panel title={t("monitoring.checks.detailsFor", { title: picked.title })} footer={t("monitoring.checks.entries", { n: picked.items.length, total: picked.items.length })}>
+              <ChecksTable items={picked.items} caption={t("monitoring.checks.tableCaption", { n: picked.items.length })} showHost={hostKey === "all"} />
             </Panel>
           ) : (
-            <Panel title="Host-Details" footer={`${groupByHost(data.items).length} von ${groupByHost(data.items).length} Einträgen`}>
-              <HostOverview groups={groupByHost(data.items)} href={(k) => `/checks?host=${k}`} caption="Hosts" />
+            <Panel title={t("monitoring.checks.hostDetails")} footer={t("monitoring.checks.entries", { n: groupByHost(data.items).length, total: groupByHost(data.items).length })}>
+              <HostOverview groups={groupByHost(data.items)} href={(k) => `/checks?host=${k}`} caption={t("monitoring.checks.hostsCaption")} />
             </Panel>
           )}
         </>
@@ -145,16 +147,16 @@ export default function ChecksPage() {
 
       {upcoming.length > 0 ? (
         <section aria-labelledby="mw-h" className="mt-6">
-          <SectionHeader id="mw-h" title="Wartungsfenster" />
+          <SectionHeader id="mw-h" title={t("monitoring.checks.mwTitle")} />
           <div className="@container/tbl max-lg:overflow-x-auto">
             <table className="tbl stack">
-              <caption>Aktuelle und geplante Wartungsfenster</caption>
+              <caption>{t("monitoring.checks.mwCaption")}</caption>
               <thead>
                 <tr>
-                  <th scope="col"><span className="th-pad">Für</span></th>
-                  <th scope="col"><span className="th-pad">Zeitraum</span></th>
-                  <th scope="col"><span className="th-pad">Kommentar</span></th>
-                  <th scope="col"><span className="th-pad">Aktion</span></th>
+                  <th scope="col"><span className="th-pad">{t("monitoring.checks.mwFor")}</span></th>
+                  <th scope="col"><span className="th-pad">{t("monitoring.checks.mwPeriod")}</span></th>
+                  <th scope="col"><span className="th-pad">{t("monitoring.checks.mwComment")}</span></th>
+                  <th scope="col"><span className="th-pad">{t("monitoring.checks.mwAction")}</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -162,18 +164,18 @@ export default function ChecksPage() {
                   <tr key={m.id}>
                     <td className="cell-primary">
                       {maintenanceScope(m)}
-                      <span className="block text-xs text-fg3">{m.active ? "läuft" : "geplant"}, von {m.created_by}</span>
+                      <span className="block text-xs text-fg3">{t(m.active ? "monitoring.checks.mwActive" : "monitoring.checks.mwPlanned", { by: m.created_by })}</span>
                     </td>
-                    <td data-label="Zeitraum">
-                      <RelTime iso={m.starts_at} /> bis <RelTime iso={m.ends_at} />
+                    <td data-label={t("monitoring.checks.mwPeriod")}>
+                      <RelTime iso={m.starts_at} /> {t("monitoring.checks.mwTo")} <RelTime iso={m.ends_at} />
                     </td>
-                    <td data-label="Kommentar" className="[overflow-wrap:anywhere]">
+                    <td data-label={t("monitoring.checks.mwComment")} className="[overflow-wrap:anywhere]">
                       {m.comment || <span className="text-fg3">–</span>}
                     </td>
-                    <td data-label="Aktion">
+                    <td data-label={t("monitoring.checks.mwAction")}>
                       {canOperate ? (
                         <Button variant="danger" onClick={() => setRemoving(m)}>
-                          Beenden
+                          {t("monitoring.checks.mwEnd")}
                         </Button>
                       ) : (
                         <span className="text-fg3">–</span>
@@ -194,18 +196,18 @@ export default function ChecksPage() {
         onClose={() => setMaint(false)}
         onDone={() => void Promise.all([windows.reload(), list.reload()])}
         scope={{}}
-        label="alle Checks"
+        label={t("monitoring.scope.all")}
       />
       ) : null}
       <ConfirmDialog
         open={removing !== null}
-        title="Wartung beenden"
-        confirmLabel="Wartung beenden"
+        title={t("monitoring.checks.mwEndTitle")}
+        confirmLabel={t("monitoring.checks.mwEndTitle")}
         danger
         onConfirm={() => removing && void removeWindow(removing)}
         onCancel={() => setRemoving(null)}
       >
-        Die Wartung für <strong>{removing ? maintenanceScope(removing) : ""}</strong> endet sofort. Danach werden Probleme wieder gemeldet.
+        {t("monitoring.checks.mwEndPre")} <strong>{removing ? maintenanceScope(removing) : ""}</strong> {t("monitoring.checks.mwEndPost")}
       </ConfirmDialog>
     </>
   );

@@ -13,11 +13,13 @@ import { NavIcon, Icon } from "@/components/Icons";
 import { SectionHeader } from "@/components/PageHeader";
 import { Empty, ErrorNote, Loading } from "@/components/States";
 import { RelTime } from "@/components/RelTime";
-import { FILTER_OPTIONS, dockerNotice, matchesFilter, type ContainerFilter } from "@/lib/containers";
+import { filterOptions, dockerNotice, matchesFilter, type ContainerFilter } from "@/lib/containers";
 import type { HostContainersResponse } from "@/lib/types";
+import { useT } from "@/i18n";
 
 /** Reiter „Container“ der Host-Seite: Container mit Image, Status und der Bewertung gegen die Registry. Nur Anzeige. */
 export function HostContainers({ hostId }: { hostId: number }) {
+  const t = useT();
   const { me } = useAuth();
   const canCheck = can(me.permissions, "containers.check");
   const [filter, setFilter] = useState<ContainerFilter>("all");
@@ -30,9 +32,9 @@ export function HostContainers({ hostId }: { hostId: number }) {
   async function check() {
     setBusy(true);
     try {
-      const r = await api.post<{ started: number; skipped_recent: number }>("/containers/check", { host_id: hostId }, { what: "Prüfung konnte nicht angestoßen werden" });
-      if (r.started > 0) toast.success("Prüfung angestoßen. Das Ergebnis erscheint in wenigen Minuten.");
-      else toast.info("Nichts angestoßen: alle Images wurden in den letzten 5 Minuten geprüft oder sind nicht prüfbar.");
+      const r = await api.post<{ started: number; skipped_recent: number }>("/containers/check", { host_id: hostId }, { what: t("containers.host.checkFailed") });
+      if (r.started > 0) toast.success(t("containers.host.checkStarted"));
+      else toast.info(t("containers.host.checkNothing"));
       await list.reload();
     } catch {
       /* Der API-Client hat den Fehler als Toast gemeldet. */
@@ -45,30 +47,30 @@ export function HostContainers({ hostId }: { hostId: number }) {
     <section aria-labelledby="ctr-h" className="min-w-0">
       <SectionHeader
         id="ctr-h"
-        title="Container"
+        title={t("containers.host.title")}
         actions={
           canCheck && data?.docker?.state === "ok" ? (
-            <Button onClick={() => void check()} busy={busy} title="Image-Versionen jetzt bei der Registry prüfen">
+            <Button onClick={() => void check()} busy={busy} title={t("containers.host.checkTitle")}>
               {busy ? null : <NavIcon name="refresh" />}
-              Jetzt prüfen
+              {t("containers.host.checkNow")}
             </Button>
           ) : null
         }
       />
       {list.error && !data ? <ErrorNote message={list.error} /> : null}
       {!data ? (
-        list.error ? null : <Loading what="Container" />
+        list.error ? null : <Loading what={t("containers.host.loading")} />
       ) : notice ? (
         <Empty title={notice.title}>{notice.text}</Empty>
       ) : (
         <>
-          <dl className="mb-3 flex flex-wrap gap-x-6 gap-y-1 text-sm" aria-label="Zusammenfassung der Container">
+          <dl className="mb-3 flex flex-wrap gap-x-6 gap-y-1 text-sm" aria-label={t("containers.host.summary")}>
             <div className="flex items-baseline gap-1.5">
-              <dt className="text-fg3">Container</dt>
+              <dt className="text-fg3">{t("containers.host.count")}</dt>
               <dd className="tabular-nums">{data.items.length}</dd>
             </div>
             <div className="flex items-baseline gap-1.5">
-              <dt className="text-fg3">mit neuerem Image</dt>
+              <dt className="text-fg3">{t("containers.host.outdated")}</dt>
               <dd className="tabular-nums">
                 <span className={`inline-flex items-center gap-1 ${data.outdated > 0 ? "font-semibold text-warn" : ""}`}>
                   {data.outdated > 0 ? <Icon name="warn" size={14} /> : null}{data.outdated}
@@ -77,7 +79,7 @@ export function HostContainers({ hostId }: { hostId: number }) {
             </div>
             {data.docker?.checked_at ? (
               <div className="flex items-baseline gap-1.5">
-                <dt className="text-fg3">Gemeldet</dt>
+                <dt className="text-fg3">{t("containers.host.reported")}</dt>
                 <dd>
                   <RelTime iso={data.docker.checked_at} />
                 </dd>
@@ -85,14 +87,14 @@ export function HostContainers({ hostId }: { hostId: number }) {
             ) : null}
           </dl>
           <div className="mb-2">
-            <FilterGroup label="Containerfilter" options={FILTER_OPTIONS} value={filter} onChange={setFilter} />
+            <FilterGroup label={t("containers.host.filter")} options={filterOptions()} value={filter} onChange={setFilter} />
           </div>
           {data.items.length === 0 ? (
-            <Empty title="Keine Container gemeldet">Docker läuft, hat aber in der letzten Meldung keine Container geliefert.</Empty>
+            <Empty title={t("containers.host.emptyTitle")}>{t("containers.host.emptyText")}</Empty>
           ) : rows.length === 0 ? (
-            <Empty title="Keine Treffer">Für diesen Filter gibt es keine Container.</Empty>
+            <Empty title={t("containers.host.noMatchTitle")}>{t("containers.host.noMatchText")}</Empty>
           ) : (
-            <ContainerTable items={rows} caption={`Container dieses Hosts (${rows.length} von ${data.items.length})`} showHost={false} worker={data.sbom_worker} onChanged={() => void list.reload()} />
+            <ContainerTable items={rows} caption={t("containers.host.caption", { n: rows.length, total: data.items.length })} showHost={false} worker={data.sbom_worker} onChanged={() => void list.reload()} />
           )}
         </>
       )}

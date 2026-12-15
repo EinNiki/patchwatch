@@ -1,4 +1,5 @@
 import type { StatusInfo } from "./status";
+import { tr } from "@/i18n/dict";
 
 export interface SoftwareFinding {
   id: string;
@@ -47,10 +48,10 @@ export interface SoftwareResponse {
 }
 
 export function softwareStatus(status: string): StatusInfo {
-  if (status === "no_known_findings") return { label: "In OSV keine Treffer", icon: "unknown", tone: "unknown", rank: 2 };
-  if (status === "vulnerable") return { label: "Verwundbar", icon: "crit", tone: "crit", rank: 0 };
-  if (status === "known_fixed") return { label: "Bekannte Meldungen erledigt", icon: "ok", tone: "ok", rank: 2 };
-  if (status === "fixed") return { label: "Fix installiert", icon: "ok", tone: "ok", rank: 2 };
-  if (status === "not_affected") return { label: "Nicht betroffen", icon: "ok", tone: "ok", rank: 2 };
-  return { label: "Nicht abschließend bewertet", icon: "unknown", tone: "unknown", rank: 1 };
+  if (status === "no_known_findings") return { label: tr("containers.swStatus.noFindings"), icon: "unknown", tone: "unknown", rank: 2 };
+  if (status === "vulnerable") return { label: tr("containers.swStatus.vulnerable"), icon: "crit", tone: "crit", rank: 0 };
+  if (status === "known_fixed") return { label: tr("containers.swStatus.knownFixed"), icon: "ok", tone: "ok", rank: 2 };
+  if (status === "fixed") return { label: tr("containers.swStatus.fixed"), icon: "ok", tone: "ok", rank: 2 };
+  if (status === "not_affected") return { label: tr("containers.swStatus.notAffected"), icon: "ok", tone: "ok", rank: 2 };
+  return { label: tr("containers.swStatus.unknown"), icon: "unknown", tone: "unknown", rank: 1 };
 }

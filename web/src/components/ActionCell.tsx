@@ -1,6 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
+import { useT } from "@/i18n";
 import { Button } from "@/components/Controls";
 import { NavIcon, type NavIconName } from "@/components/Icons";
 import { RowMenu } from "@/components/RowMenu";
@@ -34,6 +35,7 @@ export function stageFor(width: number, n: number): 1 | 2 | 3 {
  * Fensters) erst Symbolknöpfe mit Tooltip, zuletzt ein „…“-Menü. Gefahraktionen öffnen nur ihr Bestätigungsfenster (run).
  */
 export function ActionCell({ actions, name }: { actions: CellAction[]; name: string }) {
+  const tt = useT();
   const ref = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState<1 | 2 | 3>(1);
   const n = actions.length;
@@ -69,7 +71,7 @@ export function ActionCell({ actions, name }: { actions: CellAction[]; name: str
     <div ref={ref} className="flex w-full min-w-0 items-center justify-start gap-2 [container-type:inline-size]" data-action-cell>
       {n === 0 ? null : stage === 3 ? (
         <RowMenu
-          label={`Aktionen für ${name}`}
+          label={tt("common.actionsFor", { name })}
           items={actions.filter((a) => !a.disabled).map((a) => ({ label: a.label, aria: a.aria, run: a.run, danger: a.danger }))}
         />
       ) : (

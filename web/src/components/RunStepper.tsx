@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { Key } from "@/i18n/de";
+import { useT } from "@/i18n";
 import { Icon } from "@/components/Icons";
 import { Button } from "@/components/Controls";
 import { PHASES, PHASE_LABEL, detail, formatDuration, isActive, isFailure, isSlow, runText, stepStates, type FeedRun, type StepState } from "@/lib/feedRuns";
@@ -59,7 +61,7 @@ const TONE: Record<StepState, string> = {
   pending: "text-fg3",
 };
 
-const STATE_WORD: Record<StepState, string> = { done: "erledigt", active: "läuft", failed: "fehlgeschlagen", partial: "teilweise", skipped: "übersprungen", pending: "ausstehend" };
+const STATE_WORD: Record<StepState, Key> = { done: "step.done", active: "step.active", failed: "step.failed", partial: "step.partial", skipped: "step.skipped", pending: "step.pending" };
 
 /** Sekundentakt, solange ein Lauf aktiv ist (für „läuft seit N Sekunden“); sonst kein Timer. */
 function useNow(active: boolean): number {
@@ -74,6 +76,7 @@ function useNow(active: boolean): number {
 
 /** Vollständiger Stepper: sechs Schritte mit Dauer, darunter Zähler und bei Fehlern die Meldung samt Aktionen. */
 export function RunStepper({ run, label, phaseMedians, onRetry, onClose }: { run: FeedRun; label: string; phaseMedians?: Record<string, number>; onRetry?: () => void; onClose?: () => void }) {
+  const tt = useT();
   const states = stepStates(run);
   const failed = isFailure(run);
   const d = detail(run);
@@ -88,7 +91,7 @@ export function RunStepper({ run, label, phaseMedians, onRetry, onClose }: { run
             <li key={p} className={`flex items-center gap-1.5 ${TONE[s]}`} aria-current={s === "active" ? "step" : undefined}>
               <StepIcon state={s} />
               <span className={s === "active" || s === "failed" ? "font-semibold" : "text-fg2"}>{PHASE_LABEL[p]}</span>
-              <span className="sr-only">: {STATE_WORD[s]}</span>
+              <span className="sr-only">: {tt(STATE_WORD[s])}</span>
               {ms !== undefined && s !== "pending" && p !== "done" ? <span className="text-xs text-fg3">{formatDuration(ms)}</span> : null}
             </li>
           );

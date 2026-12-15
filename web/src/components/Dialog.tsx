@@ -4,6 +4,7 @@ import { useEffect, useId, useRef } from "react";
 import { useModal } from "@/components/useModal";
 import { Button } from "@/components/Controls";
 import { NavIcon } from "@/components/Icons";
+import { useT } from "@/i18n";
 
 /**
  * Modaler Dialog auf Basis von <dialog> (Fokusfalle, Klick auf den Hintergrund und Esc schließen, Scrollsperre, Fokus zurück; siehe `useModal`).
@@ -38,6 +39,7 @@ export function Dialog({
   children: React.ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const t = useT();
   const titleId = useId();
   useModal(ref, open, onClose, dismissible);
   const pos = useRef({ x: 0, y: 0 });
@@ -116,7 +118,7 @@ export function Dialog({
         </h2>
         {/* X-Knopf nur, wo Schließen ohne Datenverlust möglich ist (nicht beim einmalig angezeigten Token/Passwort). */}
         {dismissible ? (
-          <Button size="icon" aria-label="Schließen" title="Schließen" onClick={onClose} className="-mr-1 -mt-1">
+          <Button size="icon" aria-label={t("common.close")} title={t("common.close")} onClick={onClose} className="-mr-1 -mt-1">
             <NavIcon name="close" />
           </Button>
         ) : null}

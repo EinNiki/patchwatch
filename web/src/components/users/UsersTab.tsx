@@ -14,28 +14,32 @@ import { ActionCell } from "@/components/ActionCell";
 import { Empty, ErrorNote, Loading } from "@/components/States";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useAuth } from "@/components/AuthProvider";
-import { KIND_LABEL, STATUS_LABEL, rowGuard, type RolesResponse } from "@/lib/roles";
+import { kindLabel, statusLabel, rowGuard, type RolesResponse } from "@/lib/roles";
+import { useT } from "@/i18n";
 import type { StatusInfo } from "@/lib/status";
 import type { UserRow } from "@/lib/types";
 import { UserDialog, type DialogMode } from "./UserDialog";
 import { OneTimePassword } from "./OneTimePassword";
 
-const STATUS_INFO: Record<string, StatusInfo> = {
-  active: { rank: 0, tone: "ok", icon: "ok", label: STATUS_LABEL.active },
-  locked: { rank: 0, tone: "crit", icon: "crit", label: STATUS_LABEL.locked },
-  pending: { rank: 0, tone: "warn", icon: "clock", label: STATUS_LABEL.pending },
+/** Statusanzeige je Kontostatus; die Beschriftung wird beim Rendern übersetzt. Unbekannt gilt wie gesperrt. */
+const statusInfo = (status: string): StatusInfo => {
+  if (status === "active") return { rank: 0, tone: "ok", icon: "ok", label: statusLabel("active") };
+  if (status === "pending") return { rank: 0, tone: "warn", icon: "clock", label: statusLabel("pending") };
+  return { rank: 0, tone: "crit", icon: "crit", label: statusLabel("locked") };
 };
 
 /** Löschen mit Namensbestätigung (und eigenem Passwort, wenn das Ziel Administrator ist). */
 function DeleteDialog({ user, sensitive, onClose, onDone }: { user: UserRow | null; sensitive: readonly string[]; onClose: () => void; onDone: () => void }) {
+  const t = useT();
   return (
-    <Dialog open={user !== null} title={`${user?.display_name ?? ""} löschen?`} onClose={onClose}>
+    <Dialog open={user !== null} title={t("auth.users.deleteTitle", { name: user?.display_name ?? "" })} onClose={onClose}>
       {user ? <DeleteForm key={user.id} user={user} sensitive={sensitive} onClose={onClose} onDone={onDone} /> : null}
     </Dialog>
   );
 }
 
 function DeleteForm({ user, sensitive, onClose, onDone }: { user: UserRow; sensitive: readonly string[]; onClose: () => void; onDone: () => void }) {
+  const t = useT();
   const { me } = useAuth();
   const [name, setName] = useState("");
   const [pw, setPw] = useState("");
@@ -47,32 +51,32 @@ function DeleteForm({ user, sensitive, onClose, onDone }: { user: UserRow; sensi
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (name.trim() !== user.display_name) return setError("Der eingegebene Name stimmt nicht.");
+        if (name.trim() !== user.display_name) return setError(t("auth.users.nameMismatch"));
         setBusy(true);
         api
           .delWithBody(`/users/${user.id}`, { confirm_name: name.trim(), confirm_password: needsPw ? pw : undefined })
           .then(onDone)
-          .catch((err: unknown) => setError(err instanceof ApiError ? err.message : "Löschen fehlgeschlagen."))
+          .catch((err: unknown) => setError(err instanceof ApiError ? err.message : t("auth.users.deleteFailed")))
           .finally(() => setBusy(false));
       }}
       className="flex flex-col gap-3"
     >
       <p className="m-0 text-fg2">
-        Das Konto wird gesperrt und anonymisiert, alle Sitzungen enden. Einträge im Aktivitätsprotokoll bleiben erhalten. Das lässt sich nicht rückgängig machen.
+        {t("auth.users.deleteWarn")}
       </p>
-      <Field label={`Zur Bestätigung den Namen „${user.display_name}“ eingeben`}>
+      <Field label={t("auth.ud.confirmName", { name: user.display_name })}>
         <TextInput value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" autoFocus />
       </Field>
       {needsPw ? (
-        <Field label="Dein Passwort (das Konto hat Verwaltungsrechte)">
+        <Field label={t("auth.users.deletePassword")}>
           <TextInput type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
         </Field>
       ) : null}
       {error ? <ErrorNote message={error} /> : null}
       <div className="flex justify-end gap-2">
-        <Button onClick={onClose}>Abbrechen</Button>
+        <Button onClick={onClose}>{t("auth.cancel")}</Button>
         <Button type="submit" variant="danger" busy={busy}>
-          Benutzer löschen
+          {t("auth.users.deleteUser")}
         </Button>
       </div>
     </form>
@@ -80,6 +84,7 @@ function DeleteForm({ user, sensitive, onClose, onDone }: { user: UserRow; sensi
 }
 
 export function UsersTab({ roles }: { roles: RolesResponse | undefined }) {
+  const t = useT();
   const users = useApi<{ users: UserRow[]; pending: number }>("/users", 60_000);
   const [mode, setMode] = useState<DialogMode | null>(null);
   const [shown, setShown] = useState<{ name: string; password: string } | null>(null);
@@ -107,7 +112,7 @@ export function UsersTab({ roles }: { roles: RolesResponse | undefined }) {
     setReset(null);
     if (!u) return;
     try {
-      const r = await api.post<{ initial_password: string }>(`/users/${u.id}/reset-password`, undefined, { what: `Passwort von ${u.display_name} konnte nicht zurückgesetzt werden` });
+      const r = await api.post<{ initial_password: string }>(`/users/${u.id}/reset-password`, undefined, { what: t("auth.users.resetFailed", { name: u.display_name }) });
       setShown({ name: u.display_name, password: r.initial_password });
       await users.reload();
     } catch {
@@ -119,13 +124,13 @@ export function UsersTab({ roles }: { roles: RolesResponse | undefined }) {
     <>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <p className="m-0 text-sm text-fg2">
-          {list ? `${list.length} ${list.length === 1 ? "Benutzer" : "Benutzer"}` : ""}
-          {pending > 0 ? `, ${pending} ${pending === 1 ? "Konto wartet" : "Konten warten"} auf Freigabe` : ""}
+          {list ? t(list.length === 1 ? "auth.users.count.one" : "auth.users.count.other", { n: list.length }) : ""}
+          {pending > 0 ? t(pending === 1 ? "auth.users.pending.one" : "auth.users.pending.other", { n: pending }) : ""}
         </p>
         <div className="ml-auto">
           <Button variant="primary" onClick={() => setMode({ kind: "create" })} disabled={!roles}>
             <NavIcon name="plus" />
-            Benutzer anlegen
+            {t("auth.ud.create")}
           </Button>
         </div>
       </div>
@@ -134,27 +139,27 @@ export function UsersTab({ roles }: { roles: RolesResponse | undefined }) {
         <div className="mb-3">
           <ErrorNote message={users.error} />
           <p className="mt-2">
-            <Button onClick={() => void users.reload()}>Erneut versuchen</Button>
+            <Button onClick={() => void users.reload()}>{t("auth.retry")}</Button>
           </p>
         </div>
       ) : null}
 
       {!list ? (
-        users.error ? null : <Loading what="Benutzer" />
+        users.error ? null : <Loading what={t("auth.users.loading")} />
       ) : list.length === 0 ? (
-        <Empty title="Noch keine Benutzer">Lege den ersten Benutzer an.</Empty>
+        <Empty title={t("auth.users.emptyTitle")}>{t("auth.users.emptyText")}</Empty>
       ) : (
         <div className="@container/tbl max-hd:overflow-x-auto">
           <table className="tbl stack-lg dist1024 lg:max-hd:[--col-pad:10px] lg:[--tbl-min:46.5rem] hd:[--tbl-min:61rem]">
-            <caption>Benutzer mit Anmeldeart, Rolle, Status, letzter Anmeldung und Aktionen</caption>
+            <caption>{t("auth.users.caption")}</caption>
             <thead>
               <tr>
-                <th scope="col" className="w-[24%] min-w-32"><span className="th-pad">Name</span></th>
-                <th scope="col" className="w-[10%] min-w-20"><span className="th-pad">Anmeldeart</span></th>
-                <th scope="col" className="w-[16%] min-w-28"><span className="th-pad">Rolle</span></th>
-                <th scope="col" className="w-[18%] min-w-32"><span className="th-pad">Status</span></th>
-                <th scope="col" className="w-[14%] min-w-24"><span className="th-pad">Zuletzt angemeldet</span></th>
-                <th scope="col" className="w-60 min-w-40 hd:w-112 hd:min-w-112"><span className="th-pad">Aktionen</span></th>
+                <th scope="col" className="w-[24%] min-w-32"><span className="th-pad">{t("auth.ud.name")}</span></th>
+                <th scope="col" className="w-[10%] min-w-20"><span className="th-pad">{t("auth.ud.kind")}</span></th>
+                <th scope="col" className="w-[16%] min-w-28"><span className="th-pad">{t("auth.users.col.role")}</span></th>
+                <th scope="col" className="w-[18%] min-w-32"><span className="th-pad">{t("auth.users.col.status")}</span></th>
+                <th scope="col" className="w-[14%] min-w-24"><span className="th-pad">{t("auth.users.col.lastLogin")}</span></th>
+                <th scope="col" className="w-60 min-w-40 hd:w-112 hd:min-w-112"><span className="th-pad">{t("auth.users.col.actions")}</span></th>
               </tr>
             </thead>
             <tbody>
@@ -167,31 +172,31 @@ export function UsersTab({ roles }: { roles: RolesResponse | undefined }) {
                       <span className="flex min-w-0 items-center gap-2">
                         <Avatar name={u.display_name} version={u.is_self && u.has_avatar ? 1 : null} size={20} />
                         <span className="min-w-0 truncate font-semibold">{u.display_name}</span>
-                        {u.is_self ? <span className="text-xs text-fg3">(du)</span> : null}
+                        {u.is_self ? <span className="text-xs text-fg3">{t("auth.users.you")}</span> : null}
                       </span>
                       {u.email ? <span className="block truncate text-xs text-fg3">{u.email}</span> : null}
                       {reason ? <span className="block text-xs text-fg3" data-guard-reason>{reason}.</span> : null}
                     </td>
-                    <td data-label="Anmeldeart">{KIND_LABEL[u.auth_kind] ?? u.auth_kind}</td>
-                    <td data-label="Rolle">
+                    <td data-label={t("auth.ud.kind")}>{kindLabel(u.auth_kind)}</td>
+                    <td data-label={t("auth.users.col.role")}>
                       {u.role_title ?? u.role}
-                      {u.requested_role ? <span className="block text-xs text-warn">Anbieter wünscht: {roles?.roles.find((r) => r.key === u.requested_role)?.title ?? u.requested_role}</span> : null}
+                      {u.requested_role ? <span className="block text-xs text-warn">{t("auth.users.requested", { role: roles?.roles.find((r) => r.key === u.requested_role)?.title ?? u.requested_role })}</span> : null}
                     </td>
-                    <td data-label="Status">
-                      <StatusBadge info={STATUS_INFO[u.status] ?? STATUS_INFO.locked} />
+                    <td data-label={t("auth.users.col.status")}>
+                      <StatusBadge info={statusInfo(u.status)} />
                     </td>
-                    <td data-label="Zuletzt angemeldet"><RelTime iso={u.last_login_at} /></td>
+                    <td data-label={t("auth.users.col.lastLogin")}><RelTime iso={u.last_login_at} /></td>
                     <td className="cell-actions">
                       <ActionCell
                         name={u.display_name}
                         actions={[
                           u.status === "pending" && u.oidc_linked
-                            ? { key: "approve", label: "Freigeben", aria: `${u.display_name} freigeben`, icon: "unlock" as const, run: () => setMode({ kind: "approve", user: u }) }
-                            : { key: "edit", label: "Bearbeiten", aria: `${u.display_name} bearbeiten`, icon: "edit" as const, run: () => setMode({ kind: "edit", user: u }), disabled: !!guard.edit, why: guard.edit },
+                            ? { key: "approve", label: t("auth.ud.approve"), aria: t("auth.ud.approveTitle", { name: u.display_name }), icon: "unlock" as const, run: () => setMode({ kind: "approve", user: u }) }
+                            : { key: "edit", label: t("auth.users.edit"), aria: t("auth.ud.editTitle", { name: u.display_name }), icon: "edit" as const, run: () => setMode({ kind: "edit", user: u }), disabled: !!guard.edit, why: guard.edit },
                           ...(u.status === "locked"
-                            ? [{ key: "unlock", label: "Entsperren", aria: `${u.display_name} entsperren`, icon: "unlock" as const, run: () => void act(`/users/${u.id}/unlock`, `${u.display_name} entsperrt.`, "Entsperren fehlgeschlagen") }]
-                            : [{ key: "lock", label: "Sperren", aria: `${u.display_name} sperren`, icon: "lock" as const, run: () => setLock(u), disabled: !!guard.lock || u.status !== "active", why: guard.lock }]),
-                          { key: "delete", label: "Löschen", aria: `Benutzer ${u.display_name} löschen`, icon: "trash" as const, run: () => setDel(u), danger: true, disabled: !!guard.remove, why: guard.remove },
+                            ? [{ key: "unlock", label: t("auth.users.unlock"), aria: t("auth.users.unlockAria", { name: u.display_name }), icon: "unlock" as const, run: () => void act(`/users/${u.id}/unlock`, t("auth.users.unlocked", { name: u.display_name }), t("auth.users.unlockFailed")) }]
+                            : [{ key: "lock", label: t("auth.users.lock"), aria: t("auth.users.lockAria", { name: u.display_name }), icon: "lock" as const, run: () => setLock(u), disabled: !!guard.lock || u.status !== "active", why: guard.lock }]),
+                          { key: "delete", label: t("auth.users.delete"), aria: t("auth.users.deleteAria", { name: u.display_name }), icon: "trash" as const, run: () => setDel(u), danger: true, disabled: !!guard.remove, why: guard.remove },
                         ]}
                       />
                     </td>
@@ -215,7 +220,7 @@ export function UsersTab({ roles }: { roles: RolesResponse | undefined }) {
           setMode(null);
           void users.reload();
           if (r.password) setShown({ name: r.name, password: r.password });
-          else toast.success(`${r.name} gespeichert.`);
+          else toast.success(t("auth.users.saved", { name: r.name }));
         }}
       />
       <OneTimePassword name={shown?.name ?? ""} password={shown?.password ?? null} onDone={() => setShown(null)} />
@@ -224,7 +229,7 @@ export function UsersTab({ roles }: { roles: RolesResponse | undefined }) {
         sensitive={sensitive}
         onClose={() => setDel(null)}
         onDone={() => {
-          toast.success(`${del?.display_name ?? "Benutzer"} gelöscht.`);
+          toast.success(t("auth.users.deleted", { name: del?.display_name ?? t("auth.users.userFallback") }));
           setDel(null);
           void users.reload();
         }}
@@ -232,25 +237,25 @@ export function UsersTab({ roles }: { roles: RolesResponse | undefined }) {
       <ConfirmDialog
         open={lock !== null}
         danger
-        title={`${lock?.display_name ?? ""} sperren?`}
-        confirmLabel="Sperren"
+        title={t("auth.users.lockTitle", { name: lock?.display_name ?? "" })}
+        confirmLabel={t("auth.users.lock")}
         onCancel={() => setLock(null)}
         onConfirm={() => {
           const u = lock;
           setLock(null);
-          if (u) void act(`/users/${u.id}/lock`, `${u.display_name} gesperrt.`, "Sperren fehlgeschlagen");
+          if (u) void act(`/users/${u.id}/lock`, t("auth.users.locked", { name: u.display_name }), t("auth.users.lockFailed"));
         }}
       >
-        Alle Sitzungen des Benutzers enden sofort; eine Anmeldung ist bis zum Entsperren nicht möglich.
+        {t("auth.users.lockText")}
       </ConfirmDialog>
       <ConfirmDialog
         open={reset !== null}
-        title={`Passwort von ${reset?.display_name ?? ""} zurücksetzen?`}
-        confirmLabel="Einmalpasswort erzeugen"
+        title={t("auth.users.resetTitle", { name: reset?.display_name ?? "" })}
+        confirmLabel={t("auth.users.resetConfirm")}
         onCancel={() => setReset(null)}
         onConfirm={() => void doReset()}
       >
-        Ein neues Einmalpasswort wird einmalig angezeigt, alle Sitzungen des Benutzers enden. Beim nächsten Anmelden muss er das Passwort ändern.
+        {t("auth.users.resetText")}
       </ConfirmDialog>
     </>
   );

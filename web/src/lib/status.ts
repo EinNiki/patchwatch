@@ -1,3 +1,4 @@
+import { tr } from "@/i18n/dict";
 import type { CveStatus, HostStatus } from "./types";
 
 export type Tone = "ok" | "warn" | "crit" | "unknown";
@@ -13,23 +14,23 @@ export interface StatusInfo {
 
 /** Zuordnung gemäß DESIGN.md. Unbekannt ist nie "ok". */
 export const HOST_STATUS: Record<HostStatus, StatusInfo> = {
-  cve_vulnerable: { label: "Verwundbar (CVE)", tone: "crit", icon: "crit", rank: 0 },
-  security_updates: { label: "Sicherheitsupdates offen", tone: "crit", icon: "crit", rank: 1 },
-  cve_unknown: { label: "Nicht bewertbar", tone: "unknown", icon: "unknown", rank: 1.5 },
-  stale: { label: "Meldet sich nicht", tone: "unknown", icon: "clock", rank: 2 },
-  reboot_required: { label: "Neustart nötig", tone: "warn", icon: "reboot", rank: 3 },
-  updates_pending: { label: "Updates offen", tone: "warn", icon: "warn", rank: 4 },
-  pending: { label: "Noch keine Daten", tone: "unknown", icon: "pending", rank: 5 },
-  ok: { label: "Aktuell", tone: "ok", icon: "ok", rank: 6 },
+  cve_vulnerable: { get label() { return tr("status.host.cve_vulnerable"); }, tone: "crit", icon: "crit", rank: 0 },
+  security_updates: { get label() { return tr("status.host.security_updates"); }, tone: "crit", icon: "crit", rank: 1 },
+  cve_unknown: { get label() { return tr("status.host.cve_unknown"); }, tone: "unknown", icon: "unknown", rank: 1.5 },
+  stale: { get label() { return tr("status.host.stale"); }, tone: "unknown", icon: "clock", rank: 2 },
+  reboot_required: { get label() { return tr("status.host.reboot_required"); }, tone: "warn", icon: "reboot", rank: 3 },
+  updates_pending: { get label() { return tr("status.host.updates_pending"); }, tone: "warn", icon: "warn", rank: 4 },
+  pending: { get label() { return tr("status.host.pending"); }, tone: "unknown", icon: "pending", rank: 5 },
+  ok: { get label() { return tr("status.host.ok"); }, tone: "ok", icon: "ok", rank: 6 },
 };
 
 export const CVE_STATUS: Record<CveStatus, StatusInfo> = {
-  vulnerable: { label: "Verwundbar", tone: "crit", icon: "crit", rank: 0 },
-  fixed_installed_reboot_required: { label: "Gefixt installiert, Neustart nötig", tone: "warn", icon: "reboot", rank: 1 },
-  fix_pending: { label: "Fix angekündigt", tone: "warn", icon: "warn", rank: 2 },
-  unknown: { label: "Unbekannt", tone: "unknown", icon: "unknown", rank: 3 },
-  fixed: { label: "Behoben", tone: "ok", icon: "ok", rank: 4 },
-  not_affected: { label: "Nicht betroffen", tone: "ok", icon: "ok", rank: 5 },
+  vulnerable: { get label() { return tr("status.cve.vulnerable"); }, tone: "crit", icon: "crit", rank: 0 },
+  fixed_installed_reboot_required: { get label() { return tr("status.cve.fixed_installed_reboot_required"); }, tone: "warn", icon: "reboot", rank: 1 },
+  fix_pending: { get label() { return tr("status.cve.fix_pending"); }, tone: "warn", icon: "warn", rank: 2 },
+  unknown: { get label() { return tr("status.cve.unknown"); }, tone: "unknown", icon: "unknown", rank: 3 },
+  fixed: { get label() { return tr("status.cve.fixed"); }, tone: "ok", icon: "ok", rank: 4 },
+  not_affected: { get label() { return tr("status.cve.not_affected"); }, tone: "ok", icon: "ok", rank: 5 },
 };
 
 export const TONE_CLASS: Record<Tone, string> = {

@@ -24,22 +24,24 @@ import { MiniStepper, RunStepper } from "@/components/RunStepper";
 import { StatusBadge } from "@/components/StatusBadge";
 import { VISIBLE_DETAIL_LINES, detailLines, errorChip, errorLine } from "@/lib/feedView";
 import { Mono } from "@/components/Version";
+import { tr, useT } from "@/i18n";
+import type { Key } from "@/i18n/de";
 
 export const FEED_STATE: Record<Feed["state"], StatusInfo> = {
-  ok: { label: "Aktuell", tone: "ok", icon: "ok", rank: 0 },
-  stale: { label: "Veraltet", tone: "warn", icon: "clock", rank: 1 },
-  incomplete: { label: "Unvollständig", tone: "warn", icon: "clock", rank: 1 },
-  never: { label: "Noch nie abgerufen", tone: "unknown", icon: "unknown", rank: 2 },
-  disabled: { label: "Abgeschaltet", tone: "unknown", icon: "unknown", rank: 3 },
+  ok: { get label() { return tr("cves.state.ok"); }, tone: "ok", icon: "ok", rank: 0 },
+  stale: { get label() { return tr("cves.state.stale"); }, tone: "warn", icon: "clock", rank: 1 },
+  incomplete: { get label() { return tr("cves.state.incomplete"); }, tone: "warn", icon: "clock", rank: 1 },
+  never: { get label() { return tr("cves.state.never"); }, tone: "unknown", icon: "unknown", rank: 2 },
+  disabled: { get label() { return tr("cves.state.disabled"); }, tone: "unknown", icon: "unknown", rank: 3 },
 };
 
 /** Typen, die sich hinzufügen lassen (keine freien URLs: Endpunkte sind je Typ fest). */
-const ADDABLE: { name: Feed["type"]; title: string; text: string }[] = [
-  { name: "debian", title: "Debian", text: "Security-Tracker von Debian (Standardquelle). Bestimmt den Fix-Stand der Debian-Hosts." },
-  { name: "ubuntu", title: "Ubuntu", text: "Ubuntu CVE Tracker (Standardquelle). Bestimmt den Fix-Stand der Ubuntu-Hosts." },
-  { name: "osv", title: "OSV", text: "Abfrage je Host-Kernelversion bei osv.dev. Reichert nur bereits bekannte CVEs an." },
-  { name: "nvd", title: "NVD", text: "Beschreibung und CVSS-Schwere vom NIST für bekannte CVEs. Ohne Schlüssel 5 Anfragen je 30 s, mit Schlüssel 50." },
-  { name: "cisa_kev", title: "CISA KEV", text: "Markiert bekannte CVEs, die aktiv ausgenutzt werden. Der Fix-Stand bleibt davon unberührt." },
+const ADDABLE: { name: Feed["type"]; title: string; text: Key }[] = [
+  { name: "debian", title: "Debian", text: "cves.src.add.debian" },
+  { name: "ubuntu", title: "Ubuntu", text: "cves.src.add.ubuntu" },
+  { name: "osv", title: "OSV", text: "cves.src.add.osv" },
+  { name: "nvd", title: "NVD", text: "cves.src.add.nvd" },
+  { name: "cisa_kev", title: "CISA KEV", text: "cves.src.add.cisa_kev" },
 ];
 
 const BTN = "min-w-28 lg:max-xl:min-w-0";
@@ -67,6 +69,7 @@ function suggestType(url: string): Feed["type"] | null {
 
 /** Neutrale Details (Importstand, stündlicher Abruf): höchstens zwei Zeilen sichtbar, der Rest klappt auf. Leer = leere Zelle. */
 function DetailsCell({ feed, open, onToggle }: { feed: Feed; open: boolean; onToggle: () => void }) {
+  const t = useT();
   const lines = detailLines(feed);
   if (lines.length === 0) return null;
   const shown = open ? lines : lines.slice(0, VISIBLE_DETAIL_LINES);
@@ -82,8 +85,8 @@ function DetailsCell({ feed, open, onToggle }: { feed: Feed; open: boolean; onTo
         ))}
       </div>
       {lines.length > VISIBLE_DETAIL_LINES ? (
-        <button type="button" data-hit="none" onClick={onToggle} aria-expanded={open} aria-controls={id} aria-label={`${feed.label}: Details ${open ? "ausblenden" : "anzeigen"}`} className="inline-flex min-h-6 items-center self-start text-accent underline-offset-2 hover:underline max-lg:min-h-11">
-          {open ? "Details ausblenden" : "Details anzeigen"}
+        <button type="button" data-hit="none" onClick={onToggle} aria-expanded={open} aria-controls={id} aria-label={t(open ? "cves.src.hideAria" : "cves.src.showAria", { name: feed.label })} className="inline-flex min-h-6 items-center self-start text-accent underline-offset-2 hover:underline max-lg:min-h-11">
+          {t(open ? "cves.src.hide" : "cves.src.show")}
         </button>
       ) : null}
     </div>
@@ -95,6 +98,7 @@ function message(e: unknown, fallback: string): string {
 }
 
 export function FeedSources() {
+  const t = useT();
   const { me } = useAuth();
   const canRun = can(me.permissions, "sources.run");
   const canWrite = can(me.permissions, "sources.write");
@@ -155,10 +159,10 @@ export function FeedSources() {
         toast.success(summary(name, r));
         timers.push(setTimeout(() => setClosed((c) => new Set(c).add(r.id)), 5000));
       } else if (r.status === "incomplete") {
-        toast.warning(`${name}: nur teilweise abgerufen.`);
+        toast.warning(t("cves.src.partial", { name }));
       } else if (isFailure(r)) {
         runFailToast.current.set(r.source, Date.now());
-        toast.error(`${name}: Abruf fehlgeschlagen${r.error ? `: ${r.error}` : "."}`);
+        toast.error(r.error ? t("cves.src.failedWith", { name, error: r.error }) : t("cves.src.failed", { name }));
       }
     }
     // Asynchron gesetzt (kein setState direkt im Effekt).
@@ -166,7 +170,7 @@ export function FeedSources() {
     if (finished) void reloadFeeds();
     // Nur der 0-ms-Timer wird aufgeräumt; die 5-s-Timer laufen weiter, auch wenn sich die Läufe ändern.
     return undefined;
-  }, [runs.runs, seen, reloadFeeds]);
+  }, [runs.runs, seen, reloadFeeds, t]);
 
   /** Sichtbar: aktiv, Fehlschlag bis zum Schließen, Erfolg bis 5 s nach Ende; per Hand umschaltbar. */
   function expanded(r: FeedRun | undefined): boolean {
@@ -203,14 +207,14 @@ export function FeedSources() {
         // Es läuft schon einer: an ihn anhängen statt Fehler zu zeigen.
         const id = typeof e.data?.run_id === "number" ? e.data.run_id : null;
         if (id !== null) setSeen((s) => new Set(s).add(id));
-        toast.info(`${f.label}: Ein Abruf läuft bereits. Der Fortschritt wird angezeigt.`);
+        toast.info(t("cves.src.alreadyRunning", { name: f.label }));
         await runs.reload();
       } else if (e.status === 428 && code === "backoff") {
         setBackoff({ feed: f, failures: Number(e.data?.failures ?? 0), next: typeof e.data?.next_attempt_at === "string" ? e.data.next_attempt_at : null });
       } else if (e.status === 429) {
-        toast.warning(e.retryAfter ? `${f.label}: ${e.message} Nächster Versuch in ${e.retryAfter} s möglich.` : `${f.label}: ${e.message}`);
+        toast.warning(e.retryAfter ? t("cves.src.rateLimitedRetry", { name: f.label, msg: e.message, s: e.retryAfter }) : `${f.label}: ${e.message}`);
       } else {
-        toast.error(writeFailure(`${f.label}: Abruf konnte nicht gestartet werden`, e.status, e.message, e.retryAfter));
+        toast.error(writeFailure(t("cves.src.startFailedNamed", { name: f.label }), e.status, e.message, e.retryAfter));
       }
     } finally {
       setStarting((s) => {
@@ -229,18 +233,18 @@ export function FeedSources() {
       const ids = [...(r?.runs ?? []), ...(r?.running ?? [])].map((x) => x.run_id);
       setSeen((s) => new Set([...s, ...ids]));
       const n = r?.runs?.length ?? 0;
-      if (n > 0) toast.info(`${n} ${n === 1 ? "Quelle wird" : "Quellen werden"} nacheinander abgerufen.`);
-      if ((r?.running?.length ?? 0) > 0) toast.info("Ein Teil der Abrufe läuft bereits; der Fortschritt wird angezeigt.");
+      if (n > 0) toast.info(t(n === 1 ? "cves.src.queuedOne" : "cves.src.queued", { n }));
+      if ((r?.running?.length ?? 0) > 0) toast.info(t("cves.src.partRunning"));
       const sk = r?.skipped?.length ?? 0;
-      if (sk > 0) toast.warning(`${sk} ${sk === 1 ? "Quelle wurde" : "Quellen wurden"} übersprungen (zu kurz nach dem letzten Abruf oder im Wartezustand nach Fehlern).`);
+      if (sk > 0) toast.warning(t(sk === 1 ? "cves.src.skippedOne" : "cves.src.skipped", { n: sk }));
       await runs.reload();
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         const ids = Array.isArray(e.data?.running) ? (e.data.running as { run_id?: number }[]).map((x) => x.run_id).filter((x): x is number => typeof x === "number") : [];
         setSeen((s) => new Set([...s, ...ids]));
-        toast.info("Ein Abruf läuft bereits. Der Fortschritt wird angezeigt.");
+        toast.info(t("cves.src.running"));
         await runs.reload();
-      } else if (e instanceof ApiError) toast.error(writeFailure("Abruf konnte nicht gestartet werden", e.status, e.message, e.retryAfter));
+      } else if (e instanceof ApiError) toast.error(writeFailure(t("cves.src.startFailed"), e.status, e.message, e.retryAfter));
     } finally {
       setAllBusy(false);
     }
@@ -249,8 +253,8 @@ export function FeedSources() {
   /** Schaltet eine Quelle ein oder aus (ohne Rückfrage); der Toast bietet „Rückgängig“ an. */
   async function setEnabled(f: Feed, enabled: boolean, undo = true) {
     try {
-      await api.put(`/feeds/${f.source}`, { enabled }, { what: `${f.label} konnte nicht geändert werden` });
-      toast.success(`${f.label} ${enabled ? "aktiviert" : "deaktiviert"}.`, undo ? { action: { label: "Rückgängig", onClick: () => void setEnabled(f, !enabled, false) } } : undefined);
+      await api.put(`/feeds/${f.source}`, { enabled }, { what: t("cves.src.changeFailed", { name: f.label }) });
+      toast.success(t(enabled ? "cves.src.enabled" : "cves.src.disabled", { name: f.label }), undo ? { action: { label: t("cves.src.undo"), onClick: () => void setEnabled(f, !enabled, false) } } : undefined);
       await feeds.reload();
     } catch {
       /* Der API-Client hat den Fehler als Toast gemeldet. */
@@ -261,8 +265,8 @@ export function FeedSources() {
     if (!removing || deleting.current) return;
     deleting.current = true;
     try {
-      await api.del(`/feeds/${removing.source}`, { what: `${removing.label} konnte nicht gelöscht werden` });
-      toast.success(`${removing.label} gelöscht.`);
+      await api.del(`/feeds/${removing.source}`, { what: t("cves.src.deleteFailed", { name: removing.label }) });
+      toast.success(t("cves.src.deleted", { name: removing.label }));
       setRemoving(null);
       await feeds.reload();
     } catch {
@@ -281,19 +285,19 @@ export function FeedSources() {
         id="feeds-h"
         testId="sources-bar"
         actionsClassName="src-actions"
-        title="CVE-Quellen"
+        title={t("cves.src.title")}
         actions={
           <>
           {canRun ? (
-            <Button size="wide" className={HEAD_ICON} title="Alle abrufen" onClick={() => void refreshAll()} disabled={anyRunning} busy={allBusy}>
+            <Button size="wide" className={HEAD_ICON} title={t("cves.src.runAll")} onClick={() => void refreshAll()} disabled={anyRunning} busy={allBusy}>
               {allBusy ? null : <NavIcon name="refresh" />}
-              <span className={HEAD_TXT}>Alle abrufen</span>
+              <span className={HEAD_TXT}>{t("cves.src.runAll")}</span>
             </Button>
           ) : null}
           {canWrite ? (
-            <Button size="wide" variant="primary" className={HEAD_ICON} title="Quelle hinzufügen" onClick={() => setAdding(true)}>
+            <Button size="wide" variant="primary" className={HEAD_ICON} title={t("cves.src.add")} onClick={() => setAdding(true)}>
               <NavIcon name="plus" />
-              <span className={HEAD_TXT}>Quelle hinzufügen</span>
+              <span className={HEAD_TXT}>{t("cves.src.add")}</span>
             </Button>
           ) : null}
                   </>
@@ -301,23 +305,23 @@ export function FeedSources() {
       />
       {feeds.error && !feeds.data ? <ErrorNote message={feeds.error} /> : null}
       {!feeds.data ? null : feeds.data.length === 0 ? (
-        <Empty title="Keine CVE-Quelle eingerichtet">Füge eine Quelle hinzu oder setze <Mono>PATCHWATCH_CVE_SOURCES</Mono> in der Server-Konfiguration.</Empty>
+        <Empty title={t("cves.src.emptyTitle")}>{t("cves.src.emptyA")} <Mono>PATCHWATCH_CVE_SOURCES</Mono> {t("cves.src.emptyB")}</Empty>
       ) : (
         <div id="feeds-table">
         <div className="@container/tbl">
           {/* Spalten nach Anteilen bei fester Breite (siehe .dist1024): Zähler und Laufmeldungen ändern sich im Sekundentakt und dürfen die
               Spalten nicht verschieben. Unter 1024 px erscheint jede Quelle als Karte. */}
           <table data-t="feeds" className="tbl stack-lg dist1024 lg:[--tbl-min:46rem] hd:[table-layout:fixed] hd:[--tbl-min:59.5rem]">
-            <caption>Zustand der CVE-Quellen</caption>
+            <caption>{t("cves.src.caption")}</caption>
             <thead>
               <tr>
-                <th scope="col" className="w-[12%] min-w-26"><span className="th-pad">Quelle</span></th>
-                <th scope="col" className="w-[17%] xl:w-[15%] min-w-30 hd:min-w-32"><span className="th-pad">Zustand</span></th>
-                <th scope="col" className="w-[12%] min-w-32"><span className="th-pad">Zuletzt erfolgreich</span></th>
-                <th scope="col" className="w-[9%] min-w-24 lg:max-hd:hidden"><span className="th-pad">Intervall</span></th>
-                <th scope="col" className="w-[9%] min-w-26 lg:max-hd:hidden"><span className="th-pad">Nächster Versuch</span></th>
-                <th scope="col" className="w-[14%] xl:w-[18%] min-w-26 hd:min-w-28"><span className="th-pad">Details</span></th>
-                <th scope="col" className="num w-[27%] xl:w-[25%] min-w-70"><span className="th-pad">Aktionen</span></th>
+                <th scope="col" className="w-[12%] min-w-26"><span className="th-pad">{t("cves.src.colSource")}</span></th>
+                <th scope="col" className="w-[17%] xl:w-[15%] min-w-30 hd:min-w-32"><span className="th-pad">{t("cves.src.colState")}</span></th>
+                <th scope="col" className="w-[12%] min-w-32"><span className="th-pad">{t("cves.src.colLastOk")}</span></th>
+                <th scope="col" className="w-[9%] min-w-24 lg:max-hd:hidden"><span className="th-pad">{t("cves.src.colInterval")}</span></th>
+                <th scope="col" className="w-[9%] min-w-26 lg:max-hd:hidden"><span className="th-pad">{t("cves.src.colNext")}</span></th>
+                <th scope="col" className="w-[14%] xl:w-[18%] min-w-26 hd:min-w-28"><span className="th-pad">{t("cves.src.colDetails")}</span></th>
+                <th scope="col" className="num w-[27%] xl:w-[25%] min-w-70"><span className="th-pad">{t("cves.src.colActions")}</span></th>
               </tr>
             </thead>
             <tbody>
@@ -329,27 +333,27 @@ export function FeedSources() {
                     <div className="text-xs text-fg3">
                       {TYPE_TITLE[f.type]}
                       {f.ecosystem ? ` ${f.ecosystem}` : ""}
-                      {f.kind === "builtin" ? " · Standardquelle" : f.enrich_only ? " · reichert bekannte CVEs an" : ""}
-                      {f.base_url ? " · eigene URL" : ""}
-                      {f.secret_set ? " · Schlüssel gesetzt" : ""}
+                      {f.kind === "builtin" ? t("cves.src.builtin") : f.enrich_only ? t("cves.src.enrichOnly") : ""}
+                      {f.base_url ? t("cves.src.ownUrl") : ""}
+                      {f.secret_set ? t("cves.src.keySet") : ""}
                     </div>
                   </td>
                   <td className="cell-status lead max-lg:flex-[1_0_100%]!">
                     <StatusBadge info={FEED_STATE[f.state]} />
-                    {(f.state === "stale" || f.state === "incomplete") && f.state_since ? <span className="block w-full text-xs text-fg3">seit {absTime(f.state_since)}</span> : null}
+                    {(f.state === "stale" || f.state === "incomplete") && f.state_since ? <span className="block w-full text-xs text-fg3">{t("cves.src.since", { t: absTime(f.state_since) })}</span> : null}
                     {errorChip(f) ? <StatusBadge info={errorChip(f)!} /> : null}
                     {errorLine(f) ? <p className="w-full max-w-[28rem] text-xs text-warn">{errorLine(f)}</p> : null}
                     {latest.get(f.source) ? <MiniStepper run={latest.get(f.source)!} open={expanded(latest.get(f.source))} onToggle={() => toggleRun(latest.get(f.source)!)} /> : null}
                   </td>
-                  <td data-label="Zuletzt erfolgreich" className="max-lg:shrink-0 max-lg:grow-0 max-lg:basis-[calc(50%-6px)]">
+                  <td data-label={t("cves.src.colLastOk")} className="max-lg:shrink-0 max-lg:grow-0 max-lg:basis-[calc(50%-6px)]">
                     <RelTime iso={f.last_success_at} />
                     {f.last_success_at ? <div className="text-xs text-fg3 max-xl:hidden">{absTime(f.last_success_at)}</div> : null}
                   </td>
-                  <td data-label="Intervall" className="lg:max-hd:hidden max-lg:shrink-0 max-lg:grow-0 max-lg:basis-[calc(50%-6px)]">
-                    <span className="xl:hidden">{f.interval_minutes} Min.</span>
-                    <span className="max-xl:hidden">alle {f.interval_minutes} Min.</span>
+                  <td data-label={t("cves.src.colInterval")} className="lg:max-hd:hidden max-lg:shrink-0 max-lg:grow-0 max-lg:basis-[calc(50%-6px)]">
+                    <span className="xl:hidden">{t("cves.src.minutes", { n: f.interval_minutes })}</span>
+                    <span className="max-xl:hidden">{t("cves.src.every", { n: f.interval_minutes })}</span>
                   </td>
-                  <td data-label="Nächster Versuch" className={`lg:max-hd:hidden max-lg:shrink-0 max-lg:grow-0 max-lg:basis-[calc(50%-6px)] ${f.enabled && f.next_attempt_at ? "" : "max-lg:hidden"}`}>
+                  <td data-label={t("cves.src.colNext")} className={`lg:max-hd:hidden max-lg:shrink-0 max-lg:grow-0 max-lg:basis-[calc(50%-6px)] ${f.enabled && f.next_attempt_at ? "" : "max-lg:hidden"}`}>
                     {f.enabled && f.next_attempt_at ? <RelTime iso={f.next_attempt_at} /> : null}
                   </td>
                   <td className={`max-w-[17rem] max-lg:max-w-none xl:max-w-[28rem] ${detailLines(f).length ? "" : "max-lg:hidden"}`}>
@@ -362,9 +366,9 @@ export function FeedSources() {
                         {canRun ? <RunButton f={f} run={latest.get(f.source)} starting={starting.has(f.source)} onRun={() => void runOne(f)} /> : null}
                         {canWrite ? (
                           <>
-                        <ActionButton icon="power" label={f.enabled ? "Abschalten" : "Einschalten"} aria={`${f.label} ${f.enabled ? "abschalten" : "einschalten"}`} onClick={() => void setEnabled(f, !f.enabled)} />
-                        <ActionButton icon="edit" label="Bearbeiten" aria={`${f.label} bearbeiten`} onClick={() => setEditing(f)} />
-                        <ActionButton icon="trash" label="Löschen" aria={`${f.label} löschen`} danger onClick={() => setRemoving(f)} />
+                        <ActionButton icon="power" label={t(f.enabled ? "cves.src.switchOff" : "cves.src.switchOn")} aria={t(f.enabled ? "cves.src.switchOffAria" : "cves.src.switchOnAria", { name: f.label })} onClick={() => void setEnabled(f, !f.enabled)} />
+                        <ActionButton icon="edit" label={t("cves.src.edit")} aria={t("cves.src.editAria", { name: f.label })} onClick={() => setEditing(f)} />
+                        <ActionButton icon="trash" label={t("cves.src.delete")} aria={t("cves.src.deleteAria", { name: f.label })} danger onClick={() => setRemoving(f)} />
                           </>
                         ) : null}
                       </div>
@@ -384,7 +388,7 @@ export function FeedSources() {
           </table>
         </div>
       <p className="mt-2 max-w-[45rem] text-xs text-fg3">
-        Das Abruf-Intervall stellst du unter <Link href="/settings#sched-h" className="underline">Einstellungen → Zeitpläne</Link> ein. Eine abgeschaltete oder ausgefallene Quelle gilt nie als aktuell.
+        {t("cves.src.noteA")} <Link href="/settings#sched-h" className="underline">{t("cves.src.noteLink")}</Link>{t("cves.src.noteB")}
       </p>
         </div>
       )}
@@ -393,8 +397,8 @@ export function FeedSources() {
       <EditDialog feed={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); void feeds.reload(); }} />
       <ConfirmDialog
         open={backoff !== null}
-        title={`${backoff?.feed.label ?? "Quelle"} trotzdem abrufen?`}
-        confirmLabel="Trotzdem abrufen"
+        title={t("cves.src.backoffTitle", { name: backoff?.feed.label ?? t("cves.src.colSource") })}
+        confirmLabel={t("cves.src.backoffConfirm")}
         onConfirm={() => {
           const b = backoff;
           setBackoff(null);
@@ -402,17 +406,18 @@ export function FeedSources() {
         }}
         onCancel={() => setBackoff(null)}
       >
-        Die Quelle ist nach {backoff?.failures ?? 0} Fehlversuchen in Wartezeit{backoff?.next ? ` (nächster automatischer Versuch ${absTime(backoff.next)})` : ""}. Ein zusätzlicher Abruf belastet den Server der Quelle und kann das Limit verlängern. Von Hand ist nur ein Versuch alle 5 Minuten erlaubt.
+        {t("cves.src.backoffText", { n: backoff?.failures ?? 0, next: backoff?.next ? t("cves.src.backoffNext", { t: absTime(backoff.next) }) : "" })}
       </ConfirmDialog>
-      <ConfirmDialog open={removing !== null} danger title={`Quelle „${removing?.label ?? ""}“ löschen?`} confirmLabel="Löschen" onConfirm={() => void remove()} onCancel={() => setRemoving(null)}>
-        {removing && (starting.has(removing.source) || isActive(latest.get(removing.source) ?? { status: "ok" })) ? <strong className="mb-2 block text-warn">Achtung: Für diese Quelle läuft gerade ein Abruf.</strong> : null}
-        Hosts, die auf diese Quelle angewiesen sind, werden auf „unbekannt“ gesetzt. Die gespeicherten Daten der Quelle zählen nicht mehr und werden nach 30 Tagen gelöscht. Du kannst die Quelle jederzeit wieder hinzufügen.
+      <ConfirmDialog open={removing !== null} danger title={t("cves.src.removeTitle", { name: removing?.label ?? "" })} confirmLabel={t("cves.src.delete")} onConfirm={() => void remove()} onCancel={() => setRemoving(null)}>
+        {removing && (starting.has(removing.source) || isActive(latest.get(removing.source) ?? { status: "ok" })) ? <strong className="mb-2 block text-warn">{t("cves.src.removeRunning")}</strong> : null}
+        {t("cves.src.removeText")}
       </ConfirmDialog>
     </section>
   );
 }
 
 function AddDialog({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
+  const t = useT();
   const [type, setType] = useState<Feed["type"]>("osv");
   const [label, setLabel] = useState("");
   const [ecosystem, setEcosystem] = useState("");
@@ -439,7 +444,7 @@ function AddDialog({ open, onClose, onDone }: { open: boolean; onClose: () => vo
         ...(type === "osv" && ecosystem.trim() ? { ecosystem: ecosystem.trim() } : {}),
         ...(type === "nvd" && secret ? { secret } : {}),
       }, { silent: true });
-      toast.success(`${label.trim() || TYPE_TITLE[type]} hinzugefügt.`);
+      toast.success(t("cves.src.added", { name: label.trim() || TYPE_TITLE[type] }));
       // Erst nach der Serverantwort: Erfolg zeigt die neue Quelle, Fehler legt nichts an.
       setLabel("");
       setEcosystem("");
@@ -447,7 +452,7 @@ function AddDialog({ open, onClose, onDone }: { open: boolean; onClose: () => vo
       setSecret("");
       onDone();
     } catch (err) {
-      setError(message(err, "Quelle konnte nicht hinzugefügt werden."));
+      setError(message(err, t("cves.src.addFailed")));
     } finally {
       inflight.current = false;
       setBusy(false);
@@ -455,12 +460,12 @@ function AddDialog({ open, onClose, onDone }: { open: boolean; onClose: () => vo
   }
 
   return (
-    <Dialog open={open} title="Quelle hinzufügen" onClose={onClose}>
+    <Dialog open={open} title={t("cves.src.add")} onClose={onClose}>
       <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-3">
-        <Field label="Name (1–40 Zeichen, eindeutig)">
+        <Field label={t("cves.src.nameLabel")}>
           <TextInput value={label} onChange={(e) => setLabel(e.target.value)} placeholder={TYPE_TITLE[type]} maxLength={40} />
         </Field>
-        <Field label="Typ">
+        <Field label={t("cves.src.type")}>
           <Select value={type} onChange={(e) => setType(e.target.value as Feed["type"])}>
             {ADDABLE.map((a) => (
               <option key={a.name} value={a.name}>
@@ -469,36 +474,36 @@ function AddDialog({ open, onClose, onDone }: { open: boolean; onClose: () => vo
             ))}
           </Select>
         </Field>
-        <p className="text-fg2">{chosen.text}</p>
+        <p className="text-fg2">{t(chosen.text)}</p>
         {type === "osv" ? (
-          <Field label="Ökosystem (optional, z. B. Debian:13 oder Ubuntu:24.04)">
+          <Field label={t("cves.src.ecoOptional")}>
             <TextInput value={ecosystem} onChange={(e) => setEcosystem(e.target.value)} maxLength={40} />
           </Field>
         ) : null}
         {type === "nvd" ? (
-          <Field label="API-Schlüssel (optional, wird nur geschrieben und verschlüsselt gespeichert)">
+          <Field label={t("cves.src.keyOptional")}>
             <TextInput type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} maxLength={512} />
           </Field>
         ) : null}
-        <Field label="Eigene Basis-URL, z. B. ein Spiegel (optional)">
+        <Field label={t("cves.src.urlOptional")}>
           <TextInput type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" maxLength={300} />
         </Field>
         {suggested && suggested !== type ? (
           <p role="status" className="text-warn">
-            Diese Adresse gehört zum Typ „{TYPE_TITLE[suggested]}“.{" "}
+            {t("cves.src.suggest", { type: TYPE_TITLE[suggested] })}{" "}
             <button type="button" className="underline" onClick={() => setType(suggested)}>
-              Typ „{TYPE_TITLE[suggested]}“ wählen
+              {t("cves.src.suggestPick", { type: TYPE_TITLE[suggested] })}
             </button>
           </p>
         ) : null}
-        <p className="text-xs text-fg3">Interne Ziele sind nur erlaubt, wenn der Host exakt in der Server-Konfiguration freigegeben ist. Loopback und Link-Local bleiben immer gesperrt.</p>
+        <p className="text-xs text-fg3">{t("cves.src.internal")}</p>
         {error ? <ErrorNote message={error} /> : null}
         <div className="flex justify-end gap-2">
           <Button className={BTN} onClick={onClose}>
-            Abbrechen
+            {t("common.cancel")}
           </Button>
           <Button className={BTN} type="submit" variant="primary" busy={busy} disabled={busy}>
-            Hinzufügen
+            {t("cves.src.addConfirm")}
           </Button>
         </div>
       </form>
@@ -507,6 +512,7 @@ function AddDialog({ open, onClose, onDone }: { open: boolean; onClose: () => vo
 }
 
 function EditDialog({ feed, onClose, onDone }: { feed: Feed | null; onClose: () => void; onDone: () => void }) {
+  const t = useT();
   const [url, setUrl] = useState<string | null>(null);
   const [label, setLabel] = useState<string | null>(null);
   const [eco, setEco] = useState<string | null>(null);
@@ -520,14 +526,14 @@ function EditDialog({ feed, onClose, onDone }: { feed: Feed | null; onClose: () 
     setError(null);
     try {
       await api.put(`/feeds/${feed.source}`, body, { silent: true });
-      toast.success("Änderung gespeichert.");
+      toast.success(t("cves.src.saved"));
       setUrl(null);
       setLabel(null);
       setEco(null);
       setSecret("");
       onDone();
     } catch (err) {
-      setError(message(err, "Änderung konnte nicht gespeichert werden."));
+      setError(message(err, t("cves.src.saveFailed")));
     } finally {
       setBusy(false);
     }
@@ -554,31 +560,31 @@ function EditDialog({ feed, onClose, onDone }: { feed: Feed | null; onClose: () 
   const addressChanged = Boolean(feed?.secret_set) && url !== null && url.trim() !== (feed?.base_url ?? "");
 
   return (
-    <Dialog open={feed !== null} title={`Quelle „${feed?.label ?? ""}“ bearbeiten`} onClose={onClose}>
+    <Dialog open={feed !== null} title={t("cves.src.editTitle", { name: feed?.label ?? "" })} onClose={onClose}>
       <form onSubmit={submit} className="flex flex-col gap-3">
-        <Field label="Name (1–40 Zeichen, eindeutig)">
+        <Field label={t("cves.src.nameLabel")}>
           <TextInput value={label ?? feed?.label ?? ""} onChange={(e) => setLabel(e.target.value)} maxLength={40} />
         </Field>
         {feed?.takes_ecosystem ? (
-          <Field label="Ökosystem (leer = Standard)">
+          <Field label={t("cves.src.ecoEmpty")}>
             <TextInput value={eco ?? feed.ecosystem ?? ""} onChange={(e) => setEco(e.target.value)} maxLength={40} />
           </Field>
         ) : null}
         {feed?.takes_base_url ? (
-          <Field label="Eigene Basis-URL (leer = Standard)">
+          <Field label={t("cves.src.urlEmpty")}>
             <TextInput type="url" value={url ?? feed.base_url ?? ""} onChange={(e) => setUrl(e.target.value)} placeholder="https://" maxLength={300} />
           </Field>
         ) : null}
         {feed?.takes_secret ? (
           <>
-            <Field label={addressChanged ? "API-Schlüssel (neu eingeben)" : feed.secret_set ? "API-Schlüssel ersetzen (der alte wird nie angezeigt)" : "API-Schlüssel (wird nur geschrieben)"}>
+            <Field label={t(addressChanged ? "cves.src.keyNew" : feed.secret_set ? "cves.src.keyReplace" : "cves.src.keyWriteOnly")}>
               <TextInput type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} maxLength={512} />
             </Field>
-            {addressChanged ? <p className="text-xs text-warn">Mit einer neuen Adresse wird der gespeicherte Schlüssel entfernt. Bitte neu eingeben.</p> : null}
+            {addressChanged ? <p className="text-xs text-warn">{t("cves.src.keyRemovedOnChange")}</p> : null}
             {feed.secret_set ? (
               <div>
                 <Button className={BTN} variant="danger" onClick={() => void save({ clear_secret: true })} disabled={busy}>
-                  Schlüssel entfernen
+                  {t("cves.src.keyRemove")}
                 </Button>
               </div>
             ) : null}
@@ -587,10 +593,10 @@ function EditDialog({ feed, onClose, onDone }: { feed: Feed | null; onClose: () 
         {error ? <ErrorNote message={error} /> : null}
         <div className="flex justify-end gap-2">
           <Button className={BTN} onClick={onClose}>
-            Abbrechen
+            {t("common.cancel")}
           </Button>
           <Button className={BTN} type="submit" variant="primary" busy={busy}>
-            Speichern
+            {t("cves.src.save")}
           </Button>
         </div>
       </form>
@@ -606,12 +612,13 @@ const ROW_ICON = "hidden lg:@max-[30rem]:block";
 
 /** „Jetzt abrufen“: bleibt im Zustand „Läuft“ exakt gleich groß (Spinner statt Symbol, Text „Läuft“), Fortschritt im Tooltip. */
 function RunButton({ f, run, starting, onRun }: { f: Feed; run: FeedRun | undefined; starting: boolean; onRun: () => void }) {
+  const t = useT();
   const busy = starting || isActive(run ?? { status: "ok" });
-  const title = busy ? `Abruf läuft${run ? `: ${runText(run)}` : ""}` : "Jetzt abrufen";
+  const title = busy ? (run ? t("cves.src.runningWith", { text: runText(run) }) : t("cves.src.runningTitle")) : t("cves.src.runNow");
   return (
-    <Button size="row" className={`${ROW_BTN} border-accent text-accent`} onClick={onRun} busy={busy} disabled={!f.enabled} title={title} aria-label={busy ? `${f.label}: Abruf läuft` : `${f.label} jetzt abrufen`}>
+    <Button size="row" className={`${ROW_BTN} border-accent text-accent`} onClick={onRun} busy={busy} disabled={!f.enabled} title={title} aria-label={busy ? t("cves.src.runningAria", { name: f.label }) : t("cves.src.runNowAria", { name: f.label })}>
       {busy ? null : <span className={ROW_ICON}><NavIcon name="refresh" /></span>}
-      <span className={ROW_TXT}>{busy ? "Läuft" : "Jetzt abrufen"}</span>
+      <span className={ROW_TXT}>{busy ? t("cves.src.running2") : t("cves.src.runNow")}</span>
     </Button>
   );
 }

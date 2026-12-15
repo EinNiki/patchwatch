@@ -11,6 +11,7 @@ import { ErrorNote, Loading } from "@/components/States";
 import { useAuth } from "@/components/AuthProvider";
 import type { OidcSettings as Settings } from "@/lib/types";
 import type { RolesResponse } from "@/lib/roles";
+import { useT } from "@/i18n";
 
 /** Ruhiger Hinweiskasten (neutral, kein Warn- oder Fehlerton): erklärt einen Zustand, ohne Alarm zu schlagen. */
 function InfoBox({ children }: { children: React.ReactNode }) {
@@ -22,10 +23,10 @@ function InfoBox({ children }: { children: React.ReactNode }) {
 }
 
 // Ohne Recht zur Benutzerverwaltung liefert der Server die Rollenliste nicht: feste Vorlagen als Rückfall.
-const FALLBACK_ROLES = [
-  { key: "admin", title: "Administrator", permissions: [] },
-  { key: "operator", title: "Betreiber", permissions: [] },
-  { key: "viewer", title: "Nur Lesen", permissions: [] },
+const fallbackRoles = (t: ReturnType<typeof useT>) => [
+  { key: "admin", title: t("auth.role.admin"), permissions: [] },
+  { key: "operator", title: t("auth.role.operator"), permissions: [] },
+  { key: "viewer", title: t("auth.role.viewer"), permissions: [] },
 ];
 
 interface TestResult {
@@ -35,13 +36,15 @@ interface TestResult {
 }
 
 export function OidcSettings({ roles }: { roles: RolesResponse | undefined }) {
+  const t = useT();
   const q = useApi<Settings>("/settings/oidc");
-  if (!q.data) return q.error ? <ErrorNote message={q.error} /> : <Loading what="OIDC-Einstellungen" />;
+  if (!q.data) return q.error ? <ErrorNote message={q.error} /> : <Loading what={t("auth.oidc.loading")} />;
   // `key` setzt das Formular nach dem Speichern auf den gespeicherten Stand zurück.
   return <Form key={JSON.stringify([q.data.issuer, q.data.client_id, q.data.group_roles, q.data.new_account, q.data.enabled])} s={q.data} roles={roles} reload={() => void q.reload()} />;
 }
 
 function Form({ s, roles, reload }: { s: Settings; roles: RolesResponse | undefined; reload: () => void }) {
+  const t = useT();
   const { me } = useAuth();
   const [f, setF] = useState({
     enabled: s.enabled,
@@ -67,7 +70,7 @@ function Form({ s, roles, reload }: { s: Settings; roles: RolesResponse | undefi
   // Der Test prüft die gespeicherten Werte: erst nach dem Speichern und ohne ungespeicherte Änderungen.
   const [initial] = useState(() => JSON.stringify([f, s.group_roles]));
   const dirty = JSON.stringify([f, groups]) !== initial;
-  const testBlocked = s.source !== "ui" ? "Speichere zuerst die Einstellungen; der Test prüft die gespeicherten Werte." : dirty ? "Es gibt ungespeicherte Änderungen; speichere zuerst, der Test prüft die gespeicherten Werte." : undefined;
+  const testBlocked = s.source !== "ui" ? t("auth.oidc.blocked.notSaved") : dirty ? t("auth.oidc.blocked.dirty") : undefined;
   const hasAdminMap = groups.some((g) => g.role === "admin");
 
   async function save(e: React.FormEvent) {
@@ -91,10 +94,10 @@ function Form({ s, roles, reload }: { s: Settings; roles: RolesResponse | undefi
         current_password: hasAdminMap && me.auth_kind === "local" ? pw : undefined,
       }, { silent: true });
       setPw("");
-      toast.success("OIDC-Einstellungen gespeichert.");
+      toast.success(t("auth.oidc.saved"));
       reload();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Speichern fehlgeschlagen.");
+      setError(err instanceof ApiError ? err.message : t("auth.saveFailed"));
     } finally {
       setBusy(false);
     }
@@ -106,7 +109,7 @@ function Form({ s, roles, reload }: { s: Settings; roles: RolesResponse | undefi
     try {
       setTest(await api.post<TestResult>("/settings/oidc/test", undefined, { silent: true }));
     } catch (err) {
-      setTest({ ok: false, message: err instanceof ApiError ? err.message : "Test fehlgeschlagen." });
+      setTest({ ok: false, message: err instanceof ApiError ? err.message : t("auth.testFailed") });
     } finally {
       setTesting(false);
     }
@@ -114,83 +117,83 @@ function Form({ s, roles, reload }: { s: Settings; roles: RolesResponse | undefi
 
   return (
     <form onSubmit={(e) => void save(e)} className="flex max-w-2xl flex-col gap-3">
-      {s.source === "env" ? <InfoBox>Die Werte stammen aus Umgebungsvariablen. Speichern legt eine Einstellung in der Datenbank an, die ab dann Vorrang hat.</InfoBox> : null}
+      {s.source === "env" ? <InfoBox>{t("auth.oidc.fromEnv")}</InfoBox> : null}
       {!s.secret_storage ? (
         <InfoBox>
-          Zum Speichern des Client-Secrets braucht der Server den Schlüssel <code>PATCHWATCH_SECRET_KEY</code> in seiner Umgebung. Er ist nicht gesetzt; sobald er gesetzt und der Server neu gestartet ist, lässt sich das Secret hier eintragen. Die übrigen Felder kannst du schon jetzt ausfüllen.
+          {t("auth.oidc.noKey.a")} <code>PATCHWATCH_SECRET_KEY</code> {t("auth.oidc.noKey.b")}
         </InfoBox>
       ) : null}
-      <Checkbox label="Anmeldung per OIDC aktivieren" checked={f.enabled} onChange={(e) => set("enabled", e.target.checked)} />
-      <Field label="Name auf dem Anmelde-Knopf (z. B. Authentik)">
+      <Checkbox label={t("auth.oidc.enable")} checked={f.enabled} onChange={(e) => set("enabled", e.target.checked)} />
+      <Field label={t("auth.oidc.name")}>
         <TextInput value={f.name} onChange={(e) => set("name", e.target.value)} maxLength={40} />
       </Field>
-      <Field label="Issuer (https://…)">
+      <Field label={t("auth.oidc.issuer")}>
         <TextInput value={f.issuer} onChange={(e) => set("issuer", e.target.value)} autoComplete="off" placeholder="https://auth.example.org/application/o/patchwatch" />
       </Field>
-      <Field label="Client-ID">
+      <Field label={t("auth.oidc.clientId")}>
         <TextInput value={f.client_id} onChange={(e) => set("client_id", e.target.value)} autoComplete="off" />
       </Field>
-      <Field label={s.secret_set ? "Client-Secret (gesetzt, leer lassen zum Behalten)" : "Client-Secret"}>
+      <Field label={s.secret_set ? t("auth.oidc.secretSet") : t("auth.oidc.secret")}>
         <TextInput type="password" value={f.client_secret} onChange={(e) => set("client_secret", e.target.value)} autoComplete="new-password" />
       </Field>
       {s.public_url_set ? (
         <div>
-          <p className="mb-1 text-xs font-semibold text-fg2">Redirect-URI (beim Anbieter eintragen)</p>
-          <CodeField text={s.redirect_url} label="Redirect-URI kopieren" />
+          <p className="mb-1 text-xs font-semibold text-fg2">{t("auth.oidc.redirectCopyLabel")}</p>
+          <CodeField text={s.redirect_url} label={t("auth.oidc.redirectCopy")} />
         </div>
       ) : (
-        <Field label="Redirect-URI (PATCHWATCH_PUBLIC_URL ist nicht gesetzt)">
+        <Field label={t("auth.oidc.redirectField")}>
           <TextInput value={f.redirect_url} onChange={(e) => set("redirect_url", e.target.value)} placeholder="https://patchwatch.example.org/api/v1/auth/oidc/callback" />
         </Field>
       )}
-      <Field label="Scopes (leer = openid email profile)">
+      <Field label={t("auth.oidc.scopes")}>
         <TextInput value={f.scopes} onChange={(e) => set("scopes", e.target.value)} autoComplete="off" />
       </Field>
 
       <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-        <legend className="mb-1 text-sm font-semibold">Neue Konten und Gruppen</legend>
-        <Field label="Neue Konten">
+        <legend className="mb-1 text-sm font-semibold">{t("auth.oidc.groupsLegend")}</legend>
+        <Field label={t("auth.ldap.newAccounts")}>
           <Select value={f.new_account} onChange={(e) => set("new_account", e.target.value as Settings["new_account"])}>
-            <option value="pending">Warten auf Freigabe (Standard)</option>
-            <option value="viewer">Nur Lesen vergeben (bei Gruppenzuordnung oder erlaubter Domäne)</option>
-            <option value="reject">Ablehnen</option>
+            <option value="pending">{t("auth.oidc.new.pending")}</option>
+            <option value="viewer">{t("auth.oidc.new.viewer")}</option>
+            <option value="reject">{t("auth.oidc.new.reject")}</option>
           </Select>
         </Field>
-        <Field label="Gruppen-Claim">
+        <Field label={t("auth.oidc.groupClaim")}>
           <TextInput value={f.group_claim} onChange={(e) => set("group_claim", e.target.value)} placeholder="groups" />
         </Field>
         <div>
-          <p className="mb-1 text-xs font-semibold text-fg2">Gruppe → Rolle (ist eine Zuordnung eingerichtet, gilt sie als maßgeblich)</p>
+          <p className="mb-1 text-xs font-semibold text-fg2">{t("auth.oidc.groupRole")}</p>
           {groups.map((g, i) => (
             <div key={i} className="mb-1 flex flex-wrap items-center gap-2">
-              <TextInput aria-label={`Gruppe ${i + 1}`} value={g.group} onChange={(e) => setGroups(groups.map((x, j) => (j === i ? { ...x, group: e.target.value } : x)))} placeholder="Gruppenname" className="min-w-0 flex-1" />
-              <Select aria-label={`Rolle für Gruppe ${i + 1}`} value={g.role} onChange={(e) => setGroups(groups.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)))}>
-                {(roles?.roles ?? FALLBACK_ROLES).map((r) => (
+              <TextInput aria-label={t("auth.oidc.groupN", { n: i + 1 })} value={g.group} onChange={(e) => setGroups(groups.map((x, j) => (j === i ? { ...x, group: e.target.value } : x)))} placeholder={t("auth.oidc.groupName")} className="min-w-0 flex-1" />
+              <Select aria-label={t("auth.oidc.roleForGroup", { n: i + 1 })} value={g.role} onChange={(e) => setGroups(groups.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)))}>
+                {(roles?.roles ?? fallbackRoles(t)).map((r) => (
                   <option key={r.key} value={r.key}>
                     {r.title}
                   </option>
                 ))}
               </Select>
-              <Button size="icon" aria-label={`Zuordnung ${i + 1} entfernen`} title="Entfernen" onClick={() => setGroups(groups.filter((_, j) => j !== i))}>
+              <Button size="icon" aria-label={t("auth.oidc.removeMapping", { n: i + 1 })} title={t("auth.remove")} onClick={() => setGroups(groups.filter((_, j) => j !== i))}>
                 <NavIcon name="close" />
               </Button>
             </div>
           ))}
           <Button onClick={() => setGroups([...groups, { group: "", role: "viewer" }])}>
             <NavIcon name="plus" />
-            Zuordnung hinzufügen
+            {t("auth.oidc.addMapping")}
           </Button>
-          <p className="mb-0 mt-1 text-xs text-fg3">Eine Hochstufung durch den Anbieter wirkt erst nach Bestätigung eines Administrators, eine Herabstufung sofort.</p>
+          <p className="mb-0 mt-1 text-xs text-fg3">{t("auth.oidc.promoteNote")}</p>
         </div>
         {hasAdminMap && me.auth_kind === "local" ? (
-          <Field label="Dein Passwort (nötig für neue Administrator-Zuordnungen)">
+          <Field label={t("auth.oidc.yourPassword")}>
             <TextInput type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
           </Field>
         ) : null}
-        <Field label="Erlaubte Domänen (nur für „Nur Lesen vergeben“, verifizierte E-Mail nötig)">
+        <Field label={t("auth.oidc.domains")}>
           <TextInput value={f.domains} onChange={(e) => set("domains", e.target.value)} placeholder="example.org" />
         </Field>
-        <Field label="Erlaubte E-Mail-Adressen (wie oben)">
+        <Field label={t("auth.oidc.emails")}>
           <TextInput value={f.emails} onChange={(e) => set("emails", e.target.value)} />
         </Field>
       </fieldset>
@@ -199,7 +202,7 @@ function Form({ s, roles, reload }: { s: Settings; roles: RolesResponse | undefi
       {test ? (
         <p role="status" className={`m-0 flex items-center gap-2 ${test.ok ? "text-ok" : "text-crit"}`}>
           <Icon name={test.ok ? "ok" : "crit"} />
-          {test.ok ? `Verbindung in Ordnung, ${test.keys} Signaturschlüssel gefunden.` : `Verbindung fehlgeschlagen: ${test.message}`}
+          {test.ok ? t("auth.oidc.testOk", { n: test.keys ?? 0 }) : t("auth.oidc.testFailed", { message: test.message ?? "" })}
         </p>
       ) : null}
       <div className="flex flex-wrap justify-end gap-2">
@@ -210,13 +213,13 @@ function Form({ s, roles, reload }: { s: Settings; roles: RolesResponse | undefi
           title={testBlocked}
           className={testBlocked ? "cursor-not-allowed opacity-50" : ""}
         >
-          Verbindung testen
+          {t("auth.testConnection")}
         </Button>
         <Button type="submit" variant="primary" busy={busy}>
-          Speichern
+          {t("auth.save")}
         </Button>
       </div>
-      <p className="m-0 text-xs text-fg3">{testBlocked ?? "Der Verbindungstest prüft die gespeicherten Werte."}</p>
+      <p className="m-0 text-xs text-fg3">{testBlocked ?? t("auth.oidc.testHint")}</p>
     </form>
   );
 }

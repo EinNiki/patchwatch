@@ -1,4 +1,5 @@
 // Abruf-Läufe der CVE-Quellen: Typen, Schritte und Zusammenfassungen (reine Logik, ohne React).
+import { tr } from "@/i18n/dict";
 
 export const PHASES = ["connect", "download", "parse", "store", "evaluate", "done"] as const;
 export type RunPhase = (typeof PHASES)[number];
@@ -23,14 +24,17 @@ export interface FeedRun {
   phases: Partial<Record<RunPhase, number>>;
 }
 
+/** Anzeigetexte je Phase; Getter, damit der Text beim Lesen in der aktuellen Sprache entsteht (auch für RunStepper). */
 export const PHASE_LABEL: Record<RunPhase, string> = {
-  connect: "Verbinden",
-  download: "Herunterladen",
-  parse: "Auswerten der Daten",
-  store: "Speichern",
-  evaluate: "Hosts prüfen",
-  done: "Fertig",
+  get connect() { return tr("cves.phase.connect"); },
+  get download() { return tr("cves.phase.download"); },
+  get parse() { return tr("cves.phase.parse"); },
+  get store() { return tr("cves.phase.store"); },
+  get evaluate() { return tr("cves.phase.evaluate"); },
+  get done() { return tr("cves.phase.done"); },
 };
+
+export const phaseLabel = (p: RunPhase): string => PHASE_LABEL[p];
 
 export type StepState = "done" | "active" | "pending" | "failed" | "skipped" | "partial";
 
@@ -72,26 +76,26 @@ export function runningSince(r: Pick<FeedRun, "started_at" | "created_at">, nowM
   const from = Date.parse(r.started_at ?? r.created_at);
   if (Number.isNaN(from)) return "";
   const s = Math.max(0, Math.floor((nowMs - from) / 1000));
-  if (s < 60) return `seit ${s} ${s === 1 ? "Sekunde" : "Sekunden"}`;
+  if (s < 60) return tr(s === 1 ? "cves.run.sinceSecOne" : "cves.run.sinceSec", { n: s });
   const m = Math.floor(s / 60);
-  return `seit ${m} ${m === 1 ? "Minute" : "Minuten"}`;
+  return tr(m === 1 ? "cves.run.sinceMinOne" : "cves.run.sinceMin", { n: m });
 }
 
 /** Kurzer Statustext zu einem Lauf (für Screenreader und Mini-Stepper). Läuft er, steht die Dauer dabei. */
 export function runText(r: FeedRun, nowMs?: number): string {
-  if (r.status === "queued") return "Wartet auf freien Platz";
+  if (r.status === "queued") return tr("cves.run.queued");
   if (r.status === "running") {
-    if (nowMs === undefined) return PHASE_LABEL[r.phase];
+    if (nowMs === undefined) return phaseLabel(r.phase);
     const since = runningSince(r, nowMs);
-    const phase = `${PHASE_LABEL[r.phase]}, ${Math.round(phaseElapsedMs(r, nowMs) / 1000)} s`;
-    return since ? `${phase} · läuft ${since}` : phase;
+    const phase = tr("cves.run.phaseSecs", { phase: phaseLabel(r.phase), s: Math.round(phaseElapsedMs(r, nowMs) / 1000) });
+    return since ? tr("cves.run.runningSince", { phase, since }) : phase;
   }
-  if (r.status === "not_modified") return "Erfolgreich beendet, unverändert";
-  if (r.status === "incomplete") return "Teilweise beendet";
-  if (r.status === "interrupted") return "Abgebrochen (Server beendet oder neu gestartet)";
-  if (isHung(r)) return `Abgebrochen, der Lauf hing (bei „${PHASE_LABEL[r.phase]}“)`;
-  if (r.status === "failed") return `Fehlgeschlagen bei „${PHASE_LABEL[r.phase]}“`;
-  return "Erfolgreich beendet";
+  if (r.status === "not_modified") return tr("cves.run.notModified");
+  if (r.status === "incomplete") return tr("cves.run.incomplete");
+  if (r.status === "interrupted") return tr("cves.run.interrupted");
+  if (isHung(r)) return tr("cves.run.hung", { phase: phaseLabel(r.phase) });
+  if (r.status === "failed") return tr("cves.run.failed", { phase: phaseLabel(r.phase) });
+  return tr("cves.run.ok");
 }
 
 /** Zustand jedes Schritts. Fehlschlag: die Phase, in der er auftrat, ist „failed“, danach „pending“. */
@@ -129,17 +133,17 @@ export function formatDuration(ms: number): string {
 export function detail(r: FeedRun): string {
   const parts: string[] = [];
   if (r.bytes > 0) parts.push(formatBytes(r.bytes));
-  if (r.items !== null) parts.push(`${r.items} Einträge`);
-  if (r.hosts !== null) parts.push(`${r.hosts} Hosts`);
+  if (r.items !== null) parts.push(tr("cves.run.items", { n: r.items }));
+  if (r.hosts !== null) parts.push(tr("cves.run.hosts", { n: r.hosts }));
   return parts.join(" · ");
 }
 
 /** Eine Zeile für das Zusammenfassungs-Toast nach einem erfolgreichen Lauf. */
 export function summary(label: string, r: FeedRun): string {
-  if (r.status === "not_modified") return `${label}: unverändert (keine neuen Daten).`;
+  if (r.status === "not_modified") return tr("cves.run.sumUnchanged", { label });
   const d = detail(r);
   const total = Object.values(r.phases).reduce((a, b) => a + (b ?? 0), 0);
-  return `${label}: aktualisiert${d ? ` (${d})` : ""} in ${formatDuration(total)}.`;
+  return tr("cves.run.sumUpdated", { label, detail: d ? ` (${d})` : "", t: formatDuration(total) });
 }
 
 /** Läufe je Quelle: der jüngste gewinnt (höchste ID). */

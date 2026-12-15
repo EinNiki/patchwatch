@@ -28,3 +28,15 @@ test("Sprachwahl: Cookie-Wert prüfen, Accept-Language auswerten, Rückfall Deut
 test("format ersetzt bekannte Platzhalter und lässt unbekannte stehen", () => {
   assert.equal(format("Hallo {name}, {x}", { name: "Ada" }), "Hallo Ada, {x}");
 });
+
+import { setActiveLang } from "../src/i18n/dict.ts";
+import { translateServer } from "../src/i18n/serverMessages.ts";
+
+test("Servermeldungen: englisch nur bei englischer Oberfläche, Unbekanntes bleibt", () => {
+  setActiveLang("de");
+  assert.equal(translateServer("Host nicht gefunden"), "Host nicht gefunden");
+  setActiveLang("en");
+  assert.equal(translateServer("Host nicht gefunden"), "Host not found");
+  assert.equal(translateServer("Etwas ganz Neues"), "Etwas ganz Neues");
+  setActiveLang("de");
+});

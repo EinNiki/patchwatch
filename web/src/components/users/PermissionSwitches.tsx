@@ -1,5 +1,8 @@
+"use client";
+
 import { Switch } from "@/components/Controls";
 import { dependents, type PermGroup } from "@/lib/roles";
+import { useT } from "@/i18n";
 
 /**
  * Rechte als Schalter, nach Gruppen. Einschalten nimmt Voraussetzungen mit, Ausschalten abhängige Rechte (Logik in `lib/roles`).
@@ -20,6 +23,7 @@ export function PermissionSwitches({
   lockedReason?: string;
   onToggle: (name: string, on: boolean) => void;
 }) {
+  const t = useT();
   return (
     <div className="flex flex-col gap-3">
       {groups.map((g) => (
@@ -30,8 +34,8 @@ export function PermissionSwitches({
               const on = value.includes(p.name);
               const own = grantable.includes(p.name);
               const dep = on ? dependents(p.name, value, groups) : [];
-              const reason = locked ? lockedReason : !own ? "Du hast dieses Recht selbst nicht." : undefined;
-              const notes = [p.sensitive ? "Verlangt beim Vergeben dein Passwort." : null, dep.length > 0 ? `Schaltet ${dep.length} abhängige${dep.length === 1 ? "s" : ""} Recht${dep.length === 1 ? "" : "e"} mit aus.` : null, reason ?? null].filter(Boolean);
+              const reason = locked ? lockedReason : !own ? t("auth.perm.notOwn") : undefined;
+              const notes = [p.sensitive ? t("auth.perm.sensitive") : null, dep.length > 0 ? t(dep.length === 1 ? "auth.perm.dependents.one" : "auth.perm.dependents.other", { n: dep.length }) : null, reason ?? null].filter(Boolean);
               return (
                 <Switch
                   key={p.name}

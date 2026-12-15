@@ -12,18 +12,21 @@ import { RelTime } from "./RelTime";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import type { SoftwareResponse } from "@/lib/software";
+import type { Key } from "@/i18n/de";
+import { useT } from "@/i18n";
 
 interface Inventory {
   id: number; host_id: number; host_name: string; inventory_key: string; label: string;
   kind: string; identity: string | null; format: string; spec_version: string;
   imported_at: string; scanned_at: string | null; scan_error: string | null; component_count: number;
 }
-const KINDS: Record<string,string> = { application: "Anwendung / Projekt", container: "Docker-Image (SBOM)", manual: "Manuelle Installation" };
+const KINDS: Record<string, Key> = { application: "containers.inv.kind.application", container: "containers.inv.kind.container", manual: "containers.inv.kind.manual" };
 const INPUT = "min-h-8 max-w-full rounded-[3px] border border-control bg-sunk px-2 py-1 text-sm text-fg max-md:min-h-11";
 
 export function SoftwareInventories({ hosts, hostFilter, onChanged }: {
   hosts: SoftwareResponse["hosts"]; hostFilter: string | null; onChanged: () => Promise<void>;
 }) {
+  const t = useT();
   const { me } = useAuth();
   const mayWrite = me.permissions?.includes("hosts.write") ?? false;
   const mayScan = (me.permissions?.includes("sources.run") && me.permissions?.includes("cves.read")) ?? false;
@@ -51,82 +54,82 @@ export function SoftwareInventories({ hosts, hostFilter, onChanged }: {
   async function reload() { await Promise.all([inventories.reload(), onChanged()]); }
   async function submit(event: FormEvent) {
     event.preventDefault(); setError(null);
-    if (new Blob([bom]).size > 8 * 1024 * 1024) { setError("Die SBOM darf höchstens 8 MB groß sein."); return; }
+    if (new Blob([bom]).size > 8 * 1024 * 1024) { setError(t("containers.inv.tooBig")); return; }
     let sbom: unknown;
-    try { sbom = JSON.parse(bom); } catch { setError("Die SBOM ist kein gültiges JSON."); return; }
+    try { sbom = JSON.parse(bom); } catch { setError(t("containers.inv.notJson")); return; }
     setBusy("import");
     try {
       await api.put(`/hosts/${host}/inventories/${encodeURIComponent(key)}`, { label, kind, identity: identity.trim() || null, sbom }, { silent: true });
-      setOpen(false); setResult(`Inventar „${label}“ importiert. Eine Sicherheitsprüfung kann jetzt gestartet werden.`);
+      setOpen(false); setResult(t("containers.inv.imported", { label }));
       await reload();
-    } catch (error) { setError(error instanceof Error ? error.message : "Import fehlgeschlagen"); }
+    } catch (error) { setError(error instanceof Error ? error.message : t("containers.inv.importFailed")); }
     finally { setBusy(null); }
   }
   async function scan(item: Inventory) {
     setBusy(`scan:${item.id}`); setError(null); setResult(null);
     try {
       const result = await api.post<{ ok: boolean; checked: number; unmatched?: number; error?: string }>(`/software/inventories/${item.id}/scan`, {}, { silent: true });
-      if (result.ok) setResult(`${result.checked} Paketversionen bei OSV geprüft; ${result.unmatched ?? 0} Komponenten nicht zuordenbar.`);
-      else setError(result.error ?? "Prüfung unvollständig");
+      if (result.ok) setResult(t("containers.inv.scanned", { checked: result.checked, unmatched: result.unmatched ?? 0 }));
+      else setError(result.error ?? t("containers.inv.scanIncomplete"));
       await reload();
-    } catch (error) { setError(error instanceof Error ? error.message : "Prüfung fehlgeschlagen"); }
+    } catch (error) { setError(error instanceof Error ? error.message : t("containers.inv.scanFailed")); }
     finally { setBusy(null); }
   }
   async function remove() {
     if (!removing) return;
     setBusy("remove"); setError(null);
     try { await api.del(`/hosts/${removing.host_id}/inventories/${encodeURIComponent(removing.inventory_key)}`); setRemoving(null); await reload(); }
-    catch (error) { setError(error instanceof Error ? error.message : "Entfernen fehlgeschlagen"); }
+    catch (error) { setError(error instanceof Error ? error.message : t("containers.inv.removeFailed")); }
     finally { setBusy(null); }
   }
 
   const count = inventories.data?.items.length ?? 0;
   // Zwei Knöpfe für die Werkzeugleiste der Seite; die Liste der Inventare liegt in einem Dialog statt dauerhaft über der Tabelle.
   return <>
-    {count > 0 ? <Button onClick={() => setListOpen(true)}>Inventare ({count})</Button> : null}
-    {mayWrite ? <Button disabled={!hosts.length || busy !== null} onClick={() => start()}>SBOM importieren</Button> : null}
-    <Dialog open={listOpen} title="Importierte Inventare" onClose={() => setListOpen(false)}>
+    {count > 0 ? <Button onClick={() => setListOpen(true)}>{t("containers.inv.listButton", { n: count })}</Button> : null}
+    {mayWrite ? <Button disabled={!hosts.length || busy !== null} onClick={() => start()}>{t("containers.inv.importButton")}</Button> : null}
+    <Dialog open={listOpen} title={t("containers.inv.listTitle")} onClose={() => setListOpen(false)}>
       {!open && error ? <ErrorNote message={error} /> : null}
       {inventories.error ? <ErrorNote message={inventories.error} /> : null}
       {result ? <p role="status" className="mb-2 text-sm text-fg2">{result}</p> : null}
       {inventories.data?.items.length ? <>
-        <p className="mb-2 max-w-prose text-xs text-fg3">„Bei OSV prüfen“ übermittelt eindeutig zuordenbare Paketkennungen und Versionen an die aktive OSV-Quelle. {inventories.data.osv_ready ? "" : "Aktiviere dafür zuerst eine OSV-Quelle unter CVEs → Quellen."} <Link href="/cves#feeds">Quellen verwalten</Link></p>
+        <p className="mb-2 max-w-prose text-xs text-fg3">{t("containers.inv.hint")} {inventories.data.osv_ready ? "" : t("containers.inv.hintNeedSource")} <Link href="/cves#feeds">{t("containers.inv.manageSources")}</Link></p>
         <ul className="divide-y divide-line">{inventories.data.items.map((item) => <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 py-2">
           <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-            <p className="font-semibold">{item.label} <span className="text-xs font-normal text-fg3">{KINDS[item.kind]} · {item.host_name}</span></p>
+            <p className="font-semibold">{item.label} <span className="text-xs font-normal text-fg3">{KINDS[item.kind] ? t(KINDS[item.kind]) : item.kind} · {item.host_name}</span></p>
             {item.identity ? <p className="mono text-xs text-fg2">{item.identity}</p> : null}
-            <p className="text-xs text-fg3">{item.component_count} Komponenten · {item.format} {item.spec_version} · Import <RelTime iso={item.imported_at} /> · {item.scanned_at ? <>Prüfung <RelTime iso={item.scanned_at} /></> : "Noch nicht geprüft"}</p>
+            <p className="text-xs text-fg3">{t("containers.inv.components", { n: item.component_count, format: item.format, spec: item.spec_version })} · {t("containers.inv.import")} <RelTime iso={item.imported_at} /> · {item.scanned_at ? <>{t("containers.inv.scan")} <RelTime iso={item.scanned_at} /></> : t("containers.inv.notScanned")}</p>
             {item.scan_error ? <p className="mt-1 text-xs text-warn">{item.scan_error}</p> : null}
           </div>
           <div className="flex flex-wrap gap-2">
-            {mayScan ? <Button busy={busy === `scan:${item.id}`} disabled={busy !== null && busy !== `scan:${item.id}` || !inventories.data?.osv_ready} onClick={() => void scan(item)}>Bei OSV prüfen</Button> : null}
-            {mayWrite ? <><Button disabled={busy !== null} onClick={() => { setListOpen(false); setEditing(item); }}>Bearbeiten</Button><Button disabled={busy !== null} onClick={() => { setListOpen(false); start(item); }}>Ersetzen</Button><Button disabled={busy !== null} onClick={() => { setListOpen(false); setRemoving(item); }}>Entfernen</Button></> : null}
+            {mayScan ? <Button busy={busy === `scan:${item.id}`} disabled={busy !== null && busy !== `scan:${item.id}` || !inventories.data?.osv_ready} onClick={() => void scan(item)}>{t("containers.inv.scanButton")}</Button> : null}
+            {mayWrite ? <><Button disabled={busy !== null} onClick={() => { setListOpen(false); setEditing(item); }}>{t("containers.inv.edit")}</Button><Button disabled={busy !== null} onClick={() => { setListOpen(false); start(item); }}>{t("containers.inv.replace")}</Button><Button disabled={busy !== null} onClick={() => { setListOpen(false); setRemoving(item); }}>{t("containers.inv.remove")}</Button></> : null}
           </div>
         </li>)}</ul>
       </> : null}
     </Dialog>
-    <Dialog open={open} title={replacing ? "Inventar ersetzen" : "SBOM importieren"} onClose={() => { if (!busy) setOpen(false); }} dismissible={!busy}>
+    <Dialog open={open} title={replacing ? t("containers.inv.replaceTitle") : t("containers.inv.importTitle")} onClose={() => { if (!busy) setOpen(false); }} dismissible={!busy}>
       <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-3">
-        <label className="flex flex-col gap-1 text-sm font-semibold">Host<select className={INPUT} required disabled={!!replacing || !!busy} value={host} onChange={(e) => setHost(e.target.value)}><option value="" disabled>Host wählen</option>{hosts.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}</select></label>
-        <label className="flex flex-col gap-1 text-sm font-semibold">Inventarschlüssel<TextInput required maxLength={80} pattern="[A-Za-z0-9._-]+" readOnly={!!replacing} value={key} onChange={(e) => setKey(e.target.value)} placeholder="z. B. webshop-production" /><span className="text-xs font-normal text-fg3">Derselbe Schlüssel ersetzt beim nächsten Import genau dieses Inventar.</span></label>
-        <label className="flex flex-col gap-1 text-sm font-semibold">Bezeichnung<TextInput required maxLength={200} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="z. B. Webshop" /></label>
-        <label className="flex flex-col gap-1 text-sm font-semibold">Art<select className={INPUT} value={kind} onChange={(e) => setKind(e.target.value)}>{Object.entries(KINDS).map(([k,v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-        <label className="flex flex-col gap-1 text-sm font-semibold">Image oder Installationsort (optional)<TextInput maxLength={512} value={identity} onChange={(e) => setIdentity(e.target.value)} placeholder="z. B. nginx:1.27, registry.example/app@sha256:… oder /opt/app" /><span className="text-xs font-normal text-fg3">Bei Docker-Images: genau die Angabe, mit der der Container läuft. Damit ordnet die Container-Seite das SBOM zu.</span></label>
-        <label className="flex flex-col gap-1 text-sm font-semibold">SBOM-Datei<input type="file" accept="application/json,.json" className={INPUT} onChange={(event) => {
+        <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.host")}<select className={INPUT} required disabled={!!replacing || !!busy} value={host} onChange={(e) => setHost(e.target.value)}><option value="" disabled>{t("containers.inv.pickHost")}</option>{hosts.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}</select></label>
+        <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.key")}<TextInput required maxLength={80} pattern="[A-Za-z0-9._-]+" readOnly={!!replacing} value={key} onChange={(e) => setKey(e.target.value)} placeholder={t("containers.inv.keyPlaceholder")} /><span className="text-xs font-normal text-fg3">{t("containers.inv.keyHint")}</span></label>
+        <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.label")}<TextInput required maxLength={200} value={label} onChange={(e) => setLabel(e.target.value)} placeholder={t("containers.inv.labelPlaceholder")} /></label>
+        <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.kind")}<select className={INPUT} value={kind} onChange={(e) => setKind(e.target.value)}>{Object.entries(KINDS).map(([k,v]) => <option key={k} value={k}>{t(v)}</option>)}</select></label>
+        <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.identity")}<TextInput maxLength={512} value={identity} onChange={(e) => setIdentity(e.target.value)} placeholder={t("containers.inv.identityPlaceholder")} /><span className="text-xs font-normal text-fg3">{t("containers.inv.identityHint")}</span></label>
+        <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.file")}<input type="file" accept="application/json,.json" className={INPUT} onChange={(event) => {
           const file = event.target.files?.[0];
           if (!file) return;
-          if (file.size > 8 * 1024 * 1024) { setError("Die SBOM darf höchstens 8 MB groß sein."); return; }
-          void file.text().then(setBom).catch(() => setError("Datei konnte nicht gelesen werden."));
-        }} /><span className="text-xs font-normal text-fg3">CycloneDX JSON 1.4–1.7 oder SPDX JSON 2.2/2.3, höchstens 8 MB und 5000 Komponenten.</span></label>
-        <label className="flex flex-col gap-1 text-sm font-semibold">SBOM als JSON<textarea required rows={6} className={`${INPUT} mono w-full text-xs`} value={bom} onChange={(event) => setBom(event.target.value)} /></label>
+          if (file.size > 8 * 1024 * 1024) { setError(t("containers.inv.tooBig")); return; }
+          void file.text().then(setBom).catch(() => setError(t("containers.inv.fileFailed")));
+        }} /><span className="text-xs font-normal text-fg3">{t("containers.inv.fileHint")}</span></label>
+        <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.json")}<textarea required rows={6} className={`${INPUT} mono w-full text-xs`} value={bom} onChange={(event) => setBom(event.target.value)} /></label>
         {error ? <ErrorNote message={error} /> : null}
-        {replacing ? <p className="text-sm text-fg2">Die Komponenten dieses Inventars werden vollständig ersetzt. Die neue Version muss erneut geprüft werden.</p> : null}
-        <div className="flex justify-end gap-2"><Button disabled={!!busy} onClick={() => setOpen(false)}>Abbrechen</Button><Button variant="primary" type="submit" busy={busy === "import"}>Importieren</Button></div>
+        {replacing ? <p className="text-sm text-fg2">{t("containers.inv.replaceNote")}</p> : null}
+        <div className="flex justify-end gap-2"><Button disabled={!!busy} onClick={() => setOpen(false)}>{t("containers.inv.cancel")}</Button><Button variant="primary" type="submit" busy={busy === "import"}>{t("containers.inv.importSubmit")}</Button></div>
       </form>
     </Dialog>
     <SbomEditDialog inventory={editing ? { host_id: editing.host_id, key: editing.inventory_key, label: editing.label, identity: editing.identity } : null} onClose={() => setEditing(null)} onChanged={() => void reload()} />
-    <ConfirmDialog open={!!removing} title="Inventar entfernen" confirmLabel="Entfernen" danger onCancel={() => { if (!busy) setRemoving(null); }} onConfirm={() => { if (!busy) void remove(); }}>
-      Das Inventar „{removing?.label}“ und seine Komponenten werden entfernt. Du kannst es aus einer SBOM erneut importieren.
+    <ConfirmDialog open={!!removing} title={t("containers.inv.removeTitle")} confirmLabel={t("containers.inv.remove")} danger onCancel={() => { if (!busy) setRemoving(null); }} onConfirm={() => { if (!busy) void remove(); }}>
+      {t("containers.inv.removeText", { label: removing?.label ?? "" })}
     </ConfirmDialog>
   </>;
 }

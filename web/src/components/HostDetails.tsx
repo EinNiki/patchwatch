@@ -1,7 +1,8 @@
 "use client";
 
+import { useT } from "@/i18n";
 import { InfoTip } from "@/components/InfoTip";
-import { ACTIVE_LABEL, ACTIVE_TIP, DATA_LABEL, DATA_TIP } from "@/lib/terms";
+import { terms } from "@/lib/terms";
 import { absTime, kernelBase } from "@/lib/format";
 import type { Feed, Host } from "@/lib/types";
 import type { FeedNotice } from "@/lib/hostCves";
@@ -31,6 +32,7 @@ function responsibleFeeds(feeds: Feed[] | undefined, osId: string | null): Feed[
 
 /** Host-Details: ab 1280 px als rechte Spalte, darunter als aufklappbarer Abschnitt (siehe Seite). */
 export function HostDetails({ host: h, feeds, notice }: { host: Host; feeds: Feed[] | undefined; notice: FeedNotice }) {
+  const t = useT();
   const newer = h.newest_kernel && h.running_kernel && h.newest_kernel !== h.running_kernel;
   const used = responsibleFeeds(feeds, h.os_id);
   const issue = h.cve_source_issue ?? null;
@@ -38,13 +40,13 @@ export function HostDetails({ host: h, feeds, notice }: { host: Host; feeds: Fee
     // Container: in der schmalen Spalte steht die Beschriftung über dem Wert, ab 24 rem Breite daneben.
     <div className="@container">
     <dl className="grid grid-cols-1 gap-x-4 gap-y-0 text-sm @sm:grid-cols-[max-content_minmax(0,1fr)] @sm:gap-y-1.5">
-      <Fact label="Distribution">
+      <Fact label={t("hosts.det.distro")}>
         {h.pretty_name ?? "–"} {h.os_codename ? <span className="text-fg3">({h.os_codename})</span> : null}
       </Fact>
-      <Fact label="Laufender Kernel">
+      <Fact label={t("hosts.det.runningKernel")}>
         {h.running_kernel ? <Ver>{h.running_kernel}</Ver> : "–"}
       </Fact>
-      <Fact label="Neuester Kernel">
+      <Fact label={t("hosts.det.newestKernel")}>
         {h.newest_kernel ? (
           <>
             <Ver>{h.newest_kernel}</Ver> <Ver className="text-fg2">{h.newest_kernel_version ?? ""}</Ver>
@@ -53,58 +55,58 @@ export function HostDetails({ host: h, feeds, notice }: { host: Host; feeds: Fee
           "–"
         )}
       </Fact>
-      <Fact label="Kernel-Paket">
+      <Fact label={t("hosts.det.kernelPackage")}>
         {h.kernel_package ? (
           <>
             <Ver>{h.kernel_package}</Ver> <Ver className="text-fg2">{h.kernel_package_version ?? ""}</Ver>
           </>
         ) : (
-          <span className="text-fg3">nicht ermittelt</span>
+          <span className="text-fg3">{t("hosts.det.notDetermined")}</span>
         )}
       </Fact>
-      <Fact label="Neustart nötig">
+      <Fact label={t("hosts.det.rebootNeeded")}>
         {h.reboot_needed ? (
           <span className="inline-flex flex-wrap items-center gap-x-2 text-warn">
-            <Icon name="reboot" /> Ja
+            <Icon name="reboot" /> {t("hosts.det.yes")}
             <span className="text-fg2">
-              {newer ? `Kernel ${kernelBase(h.running_kernel)} → ${kernelBase(h.newest_kernel)}` : null}
+              {newer ? t("hosts.det.kernelChange", { from: kernelBase(h.running_kernel), to: kernelBase(h.newest_kernel) }) : null}
               {newer && h.reboot_required_file ? " · " : null}
-              {h.reboot_required_file ? "/var/run/reboot-required vorhanden" : null}
+              {h.reboot_required_file ? t("hosts.det.rebootFile") : null}
             </span>
           </span>
         ) : (
-          "Nein"
+          t("hosts.det.no")
         )}
       </Fact>
-      <Fact label="Uptime">
+      <Fact label={t("hosts.det.uptime")}>
         <Uptime lastReportAt={h.last_report_at} seconds={h.uptime_seconds} withBoot />
       </Fact>
-      <Fact label={DATA_LABEL} hint={DATA_TIP}>
+      <Fact label={terms.dataLabel} hint={terms.dataTip}>
         <RelTime iso={h.last_report_at} /> <span className="text-fg3">· {absTime(h.last_report_at)}</span>
       </Fact>
-      <Fact label={ACTIVE_LABEL} hint={ACTIVE_TIP}>
+      <Fact label={terms.activeLabel} hint={terms.activeTip}>
         {h.last_checkin_at ? (
           <>
             <RelTime iso={h.last_checkin_at} /> <span className="text-fg3">· {absTime(h.last_checkin_at)}</span>
           </>
         ) : (
-          <span className="text-fg3">noch keiner</span>
+          <span className="text-fg3">{t("hosts.det.noneYet")}</span>
         )}
       </Fact>
       <Fact label="Agent">{h.agent_version ? <Ver>{h.agent_version}</Ver> : <span className="text-fg3">–</span>}</Fact>
-      <Fact label="Offene Updates">
+      <Fact label={t("hosts.det.openUpdates")}>
         {h.updates_pending == null ? (
           <span className="text-fg3">–</span>
         ) : (
           <>
             {h.updates_pending ? (
               <a href="#updates" className="underline">
-                {h.updates_pending} anzeigen
+                {t("hosts.det.show", { n: h.updates_pending })}
               </a>
             ) : (
               h.updates_pending
             )}
-            {h.updates_security ? <span className="font-semibold text-crit"> · davon {h.updates_security} Sicherheit</span> : <span className="text-fg3"> · davon 0 Sicherheit</span>}
+            {h.updates_security ? <span className="font-semibold text-crit"> · {t("hosts.det.ofSecurity", { n: h.updates_security })}</span> : <span className="text-fg3"> · {t("hosts.det.ofSecurity", { n: 0 })}</span>}
           </>
         )}
       </Fact>
@@ -113,9 +115,9 @@ export function HostDetails({ host: h, feeds, notice }: { host: Host; feeds: Fee
           <Mono>{h.proxmox_version}</Mono>
         </Fact>
       ) : null}
-      <Fact label="Datenquellen">
+      <Fact label={t("hosts.det.sources")}>
         {used.length === 0 ? (
-          <span className="text-warn">keine aktive Quelle für {h.os_id ?? "diese Distribution"}</span>
+          <span className="text-warn">{t("hosts.det.noSource", { os: h.os_id ?? t("hosts.det.thisDistro") })}</span>
         ) : (
           <span className="flex flex-wrap gap-1">
             {used.map((f) => (
@@ -127,11 +129,11 @@ export function HostDetails({ host: h, feeds, notice }: { host: Host; feeds: Fee
           </span>
         )}
       </Fact>
-      <Fact label="Bewertung">
+      <Fact label={t("hosts.det.assessment")}>
         {notice.restricted || issue ? (
-          <span className="text-warn">eingeschränkt{issue ? `: ${issue}` : ""}</span>
+          <span className="text-warn">{t("hosts.det.restricted")}{issue ? `: ${issue}` : ""}</span>
         ) : (
-          <span>vollständig</span>
+          <span>{t("hosts.det.complete")}</span>
         )}
       </Fact>
     </dl>

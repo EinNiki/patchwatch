@@ -4,6 +4,8 @@
  * der private Schlüssel bleibt im Gerät.
  */
 
+import { tr } from "@/i18n/dict";
+
 function b64uToBuf(s: string): ArrayBuffer {
   const pad = "=".repeat((4 - (s.length % 4)) % 4);
   const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + pad);
@@ -82,11 +84,11 @@ export async function getPasskey(options: { publicKey: Record<string, unknown> }
 /** Verständliche Meldung zu einem Fehler des Browsers (Abbruch, kein Gerät, …). */
 export function passkeyErrorText(e: unknown): string {
   const n = e instanceof DOMException ? e.name : "";
-  if (n === "NotAllowedError" || (e instanceof Error && e.message === "Abgebrochen")) return "Abgebrochen oder abgelaufen. Bitte erneut versuchen.";
-  if (n === "InvalidStateError") return "Dieses Gerät hat hier schon einen Passkey.";
-  if (n === "SecurityError") return "Passkeys brauchen die Adresse aus PATCHWATCH_PUBLIC_URL (HTTPS oder localhost).";
-  if (n === "NotSupportedError") return "Dieser Browser oder dieses Gerät kann hier keinen Passkey anlegen (kein Passkey-Anbieter, Sicherheitsschlüssel oder Handy gefunden). Passkey-Anbieter im Browser einrichten oder einen Sicherheitsschlüssel anstecken.";
+  if (n === "NotAllowedError" || (e instanceof Error && e.message === "Abgebrochen")) return tr("auth.passkey.err.cancelled");
+  if (n === "InvalidStateError") return tr("auth.passkey.err.exists");
+  if (n === "SecurityError") return tr("auth.passkey.err.security");
+  if (n === "NotSupportedError") return tr("auth.passkey.err.unsupported");
   // Name des Fehlers anhängen, damit sich die Ursache ohne Entwicklerwerkzeuge nennen lässt.
   const detail = e instanceof Error && e.name ? ` (${e.name})` : "";
-  return `Der Passkey konnte nicht verwendet werden.${detail}`;
+  return tr("auth.passkey.err.generic", { detail });
 }

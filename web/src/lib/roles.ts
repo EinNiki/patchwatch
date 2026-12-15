@@ -1,5 +1,7 @@
 // Reine Logik der Benutzerverwaltung (ohne JSX, damit sie mit `npm test` geprüft werden kann).
 // Maßgeblich ist immer der Server; die Oberfläche blendet nur aus und zeigt eine Vorschau.
+import { tr } from "@/i18n/dict";
+import type { Key } from "@/i18n/de";
 
 export interface RoleInfo {
   key: string;
@@ -82,7 +84,10 @@ export function sensitiveChange(prev: readonly string[], next: readonly string[]
 export function createSummary(name: string, templateTitle: string, count: number): string {
   const n = name.trim();
   if (!n) return "";
-  return `Benutzer ${n} wird mit ${templateTitle === "Eigene" ? `eigener Auswahl (${count} Rechte)` : `der Vorlage ${templateTitle} (${count} Rechte)`} angelegt.`;
+  // „Eigene“ ist der Titel der Pseudo-Vorlage `custom` (siehe UserDialog); er wird dort aus demselben Schlüssel gebildet.
+  return templateTitle === tr("auth.roles.template.custom")
+    ? tr("auth.roles.summary.custom", { name: n, count })
+    : tr("auth.roles.summary.template", { name: n, template: templateTitle, count });
 }
 
 export interface GuardUser {
@@ -106,16 +111,16 @@ export function rowGuard(u: GuardUser, all: readonly GuardUser[], mine: readonly
   const g: RowGuard = {};
   const isManager = (x: GuardUser) => x.auth_kind === "local" && x.status === "active" && x.permissions.includes("users.manage");
   if (u.is_self) {
-    g.lock = "Das eigene Konto kann nicht gesperrt oder gelöscht werden";
+    g.lock = tr("auth.roles.guard.self");
     g.remove = g.lock;
   }
   if (isManager(u) && all.filter(isManager).length <= 1) {
-    const why = "Letzter lokaler Benutzer mit dem Recht „Benutzer verwalten“: ohne ihn könnte niemand mehr Benutzer verwalten";
+    const why = tr("auth.roles.guard.lastManager");
     g.lock ??= why;
     g.remove ??= why;
   }
   if (!u.permissions.every((p) => can(mine, p))) {
-    const why = "Dieses Konto hat Rechte, die du selbst nicht hast; du darfst es nicht verwalten";
+    const why = tr("auth.roles.guard.stronger");
     g.edit = why;
     g.lock = why;
     g.remove = why;
@@ -123,31 +128,45 @@ export function rowGuard(u: GuardUser, all: readonly GuardUser[], mine: readonly
   return g;
 }
 
-export const STATUS_LABEL: Record<string, string> = { active: "aktiv", locked: "gesperrt", pending: "wartet auf Freigabe" };
-export const KIND_LABEL: Record<string, string> = { local: "lokal", oidc: "OIDC", ldap: "LDAP" };
-
-/** Lesbare Bezeichnung einer Protokoll-Kennung; unbekannte Kennungen bleiben unverändert sichtbar. */
-const ACTION_LABEL: Record<string, string> = {
-  login: "Anmeldung",
-  "login.failed": "Anmeldung fehlgeschlagen",
-  "oidc.login": "OIDC-Anmeldung abgelehnt",
-  "oidc.test": "OIDC-Verbindungstest",
-  "oidc.settings_changed": "OIDC-Einstellungen geändert",
-  "user.created": "Benutzer angelegt",
-  "user.created_by_oidc": "Konto per OIDC angelegt",
-  "user.updated": "Benutzer geändert",
-  "user.role_changed": "Rolle geändert",
-  "user.permissions_changed": "Rechte geändert",
-  "user.role_changed_by_idp": "Rolle durch Anbieter herabgestuft",
-  "user.locked": "Benutzer gesperrt",
-  "user.unlocked": "Benutzer entsperrt",
-  "user.approved": "Benutzer freigegeben",
-  "user.deleted": "Benutzer gelöscht",
-  "user.password_reset": "Einmalpasswort erzeugt",
-  "password.changed": "Passwort geändert",
-};
-export function actionLabel(action: string): string {
-  return ACTION_LABEL[action] ?? action;
+/** Anzeigetext eines Kontostatus; unbekannte Werte bleiben sichtbar. */
+export function statusLabel(status: string): string {
+  const k = ({ active: "auth.status.active", locked: "auth.status.locked", pending: "auth.status.pending" } as Record<string, Key>)[status];
+  return k ? tr(k) : status;
+}
+/** Anzeigetext der Anmeldeart (OIDC und LDAP sind Eigennamen). */
+export function kindLabel(kind: string): string {
+  if (kind === "local") return tr("auth.kind.local");
+  return ({ oidc: "OIDC", ldap: "LDAP" } as Record<string, string>)[kind] ?? kind;
 }
 
-export const RESULT_LABEL: Record<string, string> = { ok: "erfolgreich", denied: "abgelehnt", failed: "fehlgeschlagen" };
+/** Schlüssel der lesbaren Bezeichnung einer Protokoll-Kennung. */
+const ACTION_KEYS: Record<string, Key> = {
+  login: "auth.action.login",
+  "login.failed": "auth.action.login.failed",
+  "oidc.login": "auth.action.oidc.login",
+  "oidc.test": "auth.action.oidc.test",
+  "oidc.settings_changed": "auth.action.oidc.settings_changed",
+  "user.created": "auth.action.user.created",
+  "user.created_by_oidc": "auth.action.user.created_by_oidc",
+  "user.updated": "auth.action.user.updated",
+  "user.role_changed": "auth.action.user.role_changed",
+  "user.permissions_changed": "auth.action.user.permissions_changed",
+  "user.role_changed_by_idp": "auth.action.user.role_changed_by_idp",
+  "user.locked": "auth.action.user.locked",
+  "user.unlocked": "auth.action.user.unlocked",
+  "user.approved": "auth.action.user.approved",
+  "user.deleted": "auth.action.user.deleted",
+  "user.password_reset": "auth.action.user.password_reset",
+  "password.changed": "auth.action.password.changed",
+};
+/** Lesbare Bezeichnung einer Protokoll-Kennung; unbekannte Kennungen bleiben unverändert sichtbar. */
+export function actionLabel(action: string): string {
+  const k = ACTION_KEYS[action];
+  return k ? tr(k) : action;
+}
+
+/** Anzeigetext des Ergebnisses eines Protokolleintrags. */
+export function resultLabel(result: string): string {
+  const k = ({ ok: "auth.result.ok", denied: "auth.result.denied", failed: "auth.result.failed" } as Record<string, Key>)[result];
+  return k ? tr(k) : result;
+}

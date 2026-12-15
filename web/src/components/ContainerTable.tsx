@@ -13,6 +13,7 @@ import { SbomEditDialog } from "@/components/SbomEditDialog";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Mono } from "@/components/Version";
 import type { ContainerItem, SbomWorker } from "@/lib/types";
+import { useT } from "@/i18n";
 
 /**
  * Container-Tabelle für die Seite „Container“ und den Reiter eines Hosts: eine Zeile je Container, nur Chips und
@@ -32,6 +33,7 @@ export function ContainerTable({
   worker: SbomWorker | undefined;
   onChanged: () => void;
 }) {
+  const t = useT();
   const { me } = useAuth();
   // Erzeugen braucht beides: containers.check und hosts.write (das SBOM wird zum Inventar des Hosts).
   const canSbom = !!worker?.configured && can(me.permissions, "containers.check") && can(me.permissions, "hosts.write");
@@ -65,11 +67,11 @@ export function ContainerTable({
           <caption>{caption}</caption>
           <thead>
             <tr>
-              <th scope="col"><span className="th-pad">Container</span></th>
-              {showHost ? <th scope="col"><span className="th-pad">Image</span></th> : null}
-              {showHost ? <th scope="col"><span className="th-pad">Zustand</span></th> : null}
-              <th scope="col"><span className="th-pad">Version</span></th>
-              <th scope="col"><span className="th-pad">Sicherheit</span></th>
+              <th scope="col"><span className="th-pad">{t("containers.table.container")}</span></th>
+              {showHost ? <th scope="col"><span className="th-pad">{t("containers.table.image")}</span></th> : null}
+              {showHost ? <th scope="col"><span className="th-pad">{t("containers.table.state")}</span></th> : null}
+              <th scope="col"><span className="th-pad">{t("containers.table.version")}</span></th>
+              <th scope="col"><span className="th-pad">{t("containers.table.security")}</span></th>
             </tr>
           </thead>
           <tbody>
@@ -94,27 +96,27 @@ export function ContainerTable({
                     )}
                   </td>
                   {showHost ? (
-                    <td data-label="Image" className="stacked:flex-[1_0_100%]">
+                    <td data-label={t("containers.table.image")} className="stacked:flex-[1_0_100%]">
                       <span className="mono block max-w-[26ch] truncate" title={it.image}>{it.image}</span>
                     </td>
                   ) : null}
                   {showHost ? (
-                    <td data-label="Zustand">
+                    <td data-label={t("containers.table.state")}>
                       <StatusBadge info={stateInfo(it.state)} />
                     </td>
                   ) : null}
-                  <td data-label="Version" className="stacked:flex-[1_0_100%]">
+                  <td data-label={t("containers.table.version")} className="stacked:flex-[1_0_100%]">
                     <div className={`flex items-center gap-x-2 gap-y-1 ${showHost ? "flex-nowrap whitespace-nowrap" : "flex-wrap"}`}>
                       {/* In der Liste liegt der Chip in einem Slot fester Breite, damit die Knöpfe in einer Spalte stehen. */}
                       <span className={showHost ? "inline-flex w-[13.5rem] shrink-0" : "inline-flex"}><StatusBadge info={v.info} /></span>
                       {it.command ? (
-                        <Button size="icon" className="w-auto! min-w-10 px-2!" aria-haspopup="dialog" aria-label={`Befehl zum Aktualisieren von ${it.name} anzeigen`} title="Befehl zum Aktualisieren anzeigen" onClick={() => setDetails(idOf(it))}>
-                          Befehl
+                        <Button size="icon" className="w-auto! min-w-10 px-2!" aria-haspopup="dialog" aria-label={t("containers.table.commandAria", { name: it.name })} title={t("containers.table.commandTitle")} onClick={() => setDetails(idOf(it))}>
+                          {t("containers.table.command")}
                         </Button>
                       ) : null}
                     </div>
                   </td>
-                  <td data-label="Sicherheit" className="stacked:flex-[1_0_100%]">
+                  <td data-label={t("containers.table.security")} className="stacked:flex-[1_0_100%]">
                     <ContainerSecurity item={it} onOpen={(c) => setDetails(idOf(c))} onSbom={(c) => setSbom(idOf(c))} canSbom={canSbom} aligned={showHost} />
                   </td>
                 </tr>

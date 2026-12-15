@@ -1,32 +1,35 @@
-/** Deutsche Fehlertexte für API-Antworten. Der Server-Text wird nur bei Eingabe-/Konfliktfehlern übernommen (er enthält nie Geheimnisse). */
+import { tr } from "@/i18n/dict";
+import { translateServer } from "@/i18n/serverMessages";
+
+/** Fehlertexte für API-Antworten in der aktuellen Sprache. Der Server-Text wird nur bei Eingabe-/Konfliktfehlern übernommen (er enthält nie Geheimnisse). */
 export function describeApiError(status: number, serverMessage?: string, retryAfter?: number): string {
-  const msg = serverMessage?.trim();
+  const msg = serverMessage?.trim() ? translateServer(serverMessage.trim()) : undefined;
   switch (status) {
     case 0:
-      return "Server nicht erreichbar.";
+      return tr("api.0");
     case 400:
     case 422:
-      return msg || "Ungültige Eingabe.";
+      return msg || tr("api.400");
     case 401:
-      return "Die Sitzung ist abgelaufen. Bitte neu anmelden.";
+      return tr("api.401");
     case 403:
-      return "Dafür fehlt die Berechtigung.";
+      return tr("api.403");
     case 404:
-      return "Nicht gefunden.";
+      return tr("api.404");
     case 409:
-      return msg || "Das ist mit dem aktuellen Stand nicht vereinbar.";
+      return msg || tr("api.409");
     case 413:
-      return "Die Eingabe ist zu groß.";
+      return tr("api.413");
     case 429:
-      return `Zu viele Anfragen. Erneut möglich in ${retryAfter ?? 60} Sek.`;
+      return tr("api.429", { sec: retryAfter ?? 60 });
     // 502/504: der Reverse-Proxy erreicht den Server nicht. 503: Server oder Datenbank vorübergehend nicht verfügbar.
     case 502:
     case 504:
-      return "Server nicht erreichbar. Bitte in einigen Sekunden erneut versuchen.";
+      return tr("api.502");
     case 503:
-      return "Server oder Datenbank gerade nicht erreichbar. Bitte in einigen Sekunden erneut versuchen.";
+      return tr("api.503");
     default:
-      return status >= 500 ? `Serverfehler (HTTP ${status}). Details stehen im Server-Log.` : msg || `Unerwarteter Fehler (HTTP ${status}).`;
+      return status >= 500 ? tr("api.5xx", { status }) : msg || tr("api.other", { status });
   }
 }
 

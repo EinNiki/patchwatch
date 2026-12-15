@@ -14,26 +14,28 @@ import { RelTime } from "@/components/RelTime";
 import { Empty, ErrorNote, Loading } from "@/components/States";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Mono } from "@/components/Version";
+import { useT } from "@/i18n";
 
 const CVE_RE = /^CVE-\d{4}-\d{4,7}$/;
 
 export default function CveDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const t = useT();
   const { id } = use(params);
   const valid = CVE_RE.test(id);
   const d = useApi<CveDetail>(valid ? `/cves/${id}` : null, 60_000, ["host_cve_status", "report_received"]);
 
-  if (!valid) return <ErrorNote message="Ungültige CVE-ID." />;
+  if (!valid) return <ErrorNote message={t("cves.detail.invalid")} />;
   if (d.error && !d.data) {
     return (
       <>
         <Back />
-        <Empty title="CVE nicht gefunden">
-          {d.error}. Prüfe die ID oder beobachte sie über die <Link href="/cves">CVE-Liste</Link>, damit sie abgerufen wird.
+        <Empty title={t("cves.detail.notFound")}>
+          {d.error}. {t("cves.detail.notFoundA")} <Link href="/cves">{t("cves.list.listH")}</Link>{t("cves.detail.notFoundB")}
         </Empty>
       </>
     );
   }
-  if (!d.data) return <Loading what="CVE-Daten" />;
+  if (!d.data) return <Loading what={t("cves.detail.loading")} />;
 
   const { cve, distros, links, sources, hosts, last_change_at, last_synced_at } = d.data;
   const mine = distros.filter((x) => x.mine);
@@ -41,10 +43,10 @@ export default function CveDetailPage({ params }: { params: Promise<{ id: string
   return (
     <>
       <Back />
-      <PageHeader title={cve.id} badge={cve.watched ? <Marker>Watchlist</Marker> : undefined} />
-      <p className="mb-3 max-w-[45rem] text-fg2">{cve.description ?? "Noch nicht in den Feeds. Sobald ein Feed die CVE kennt, erscheinen Beschreibung und Status."}</p>
-      {cve.exploited ? <p className="mb-2 font-semibold text-crit">Aktiv ausgenutzt (CISA KEV). Der Fix-Stand der Hosts bleibt davon unberührt.</p> : null}
-      {cve.note ? <p className="mb-2 text-accent">Notiz: {cve.note}</p> : null}
+      <PageHeader title={cve.id} badge={cve.watched ? <Marker>{t("cves.detail.watchlist")}</Marker> : undefined} />
+      <p className="mb-3 max-w-[45rem] text-fg2">{cve.description ?? t("cves.detail.noDesc")}</p>
+      {cve.exploited ? <p className="mb-2 font-semibold text-crit">{t("cves.detail.exploited")}</p> : null}
+      {cve.note ? <p className="mb-2 text-accent">{t("cves.list.noteLabel", { note: cve.note })}</p> : null}
       <div className="wide:hidden">
         <CveMeta cve={cve} lastChange={last_change_at} lastSynced={last_synced_at} links={links} />
       </div>
@@ -52,19 +54,19 @@ export default function CveDetailPage({ params }: { params: Promise<{ id: string
       <div className="min-w-0">
       <section aria-labelledby="dist-h" className="mb-6">
         <h2 id="dist-h" className="mb-2 text-lg font-semibold">
-          Distributionen
+          {t("cves.list.colDistros")}
         </h2>
         {distros.length === 0 ? (
-          <Empty title="Keine Quellendaten">Die aktiven Feeds kennen diese CVE (noch) nicht.</Empty>
+          <Empty title={t("cves.detail.noSourceTitle")}>{t("cves.detail.noSourceText")}</Empty>
         ) : (
           <>
-            <p className="mb-1 text-xs font-semibold text-fg2">Releases auf deinen Hosts</p>
+            <p className="mb-1 text-xs font-semibold text-fg2">{t("cves.detail.myReleases")}</p>
             <div className="mb-3 flex flex-wrap gap-2">
-              {mine.length === 0 ? <span className="text-fg3">Keines der Releases läuft auf einem Host.</span> : mine.map((x) => <DistroChip key={`${x.source}/${x.release}`} d={x} />)}
+              {mine.length === 0 ? <span className="text-fg3">{t("cves.detail.noneRunning")}</span> : mine.map((x) => <DistroChip key={`${x.source}/${x.release}`} d={x} />)}
             </div>
             {other.length > 0 ? (
               <details className="mb-2">
-                <summary className="cursor-pointer font-semibold text-fg2">Releases ohne Host ({other.length})</summary>
+                <summary className="cursor-pointer font-semibold text-fg2">{t("cves.detail.otherReleases", { n: other.length })}</summary>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {other.map((x) => (
                     <DistroChip key={`${x.source}/${x.release}`} d={x} />
@@ -78,21 +80,21 @@ export default function CveDetailPage({ params }: { params: Promise<{ id: string
 
       <section aria-labelledby="hosts-h" className="mb-6">
         <h2 id="hosts-h" className="mb-2 text-lg font-semibold">
-          Kernelbewertungen der Hosts
+          {t("cves.detail.kernelH")}
         </h2>
-        <p className="mb-2 text-sm text-fg2">Bewertungen installierter Anwendungen findest du im <Link href="/software">Software-Inventar</Link>.</p>
+        <p className="mb-2 text-sm text-fg2">{t("cves.detail.appsA")} <Link href="/software">{t("cves.detail.appsLink")}</Link>{t("cves.detail.appsB")}</p>
         {hosts.length === 0 ? (
-          <Empty title="Keine Kernelbewertung vorhanden">Für diese CVE liegt keine Bewertung eines laufenden Host-Kernels vor.</Empty>
+          <Empty title={t("cves.detail.noKernelTitle")}>{t("cves.detail.noKernelText")}</Empty>
         ) : (
           <div className="@container/tbl max-xl:overflow-x-auto">
             <table className="tbl stack">
-              <caption>Bewertung der Hosts für {cve.id}</caption>
+              <caption>{t("cves.detail.hostsCaption", { id: cve.id })}</caption>
               <thead>
                 <tr>
-                  <th scope="col"><span className="th-pad">Host</span></th>
-                  <th scope="col"><span className="th-pad">Release</span></th>
-                  <th scope="col"><span className="th-pad">Status</span></th>
-                  <th scope="col"><span className="th-pad">Begründung</span></th>
+                  <th scope="col"><span className="th-pad">{t("hosts.list.colHost")}</span></th>
+                  <th scope="col"><span className="th-pad">{t("cves.detail.colRelease")}</span></th>
+                  <th scope="col"><span className="th-pad">{t("hosts.list.colStatus")}</span></th>
+                  <th scope="col"><span className="th-pad">{t("cves.detail.colReason")}</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -103,11 +105,11 @@ export default function CveDetailPage({ params }: { params: Promise<{ id: string
                         {h.name}
                       </Link>
                     </td>
-                    <td data-label="Release">{h.os_codename ? <Mono>{h.os_codename}</Mono> : <span className="text-fg3">–</span>}</td>
+                    <td data-label={t("cves.detail.colRelease")}>{h.os_codename ? <Mono>{h.os_codename}</Mono> : <span className="text-fg3">–</span>}</td>
                     <td className="cell-status lead">
                       <StatusBadge info={CVE_STATUS[h.status] ?? CVE_STATUS.unknown} />
                     </td>
-                    <td data-label="Begründung" className="max-w-[40rem] text-fg2">
+                    <td data-label={t("cves.detail.colReason")} className="max-w-[40rem] text-fg2">
                       {h.reason}
                     </td>
                   </tr>
@@ -120,23 +122,23 @@ export default function CveDetailPage({ params }: { params: Promise<{ id: string
 
       <section aria-labelledby="src-h">
         <h2 id="src-h" className="mb-2 text-lg font-semibold">
-          Quellenzeilen
+          {t("cves.detail.sourcesH")}
         </h2>
         {sources.length === 0 ? (
-          <p className="text-fg3">Keine.</p>
+          <p className="text-fg3">{t("cves.detail.none")}</p>
         ) : (
           <div className="@container/tbl max-xl:overflow-x-auto">
             <table className="tbl stack">
-              <caption>Status je Quelle, Release und Paket; Kernelpakete zusätzlich mit Variante</caption>
+              <caption>{t("cves.detail.sourcesCaption")}</caption>
               <thead>
                 <tr>
-                  <th scope="col"><span className="th-pad">Quelle</span></th>
-                  <th scope="col"><span className="th-pad">Release</span></th>
-                  <th scope="col"><span className="th-pad">Paket</span></th>
-                  <th scope="col"><span className="th-pad">Variante</span></th>
-                  <th scope="col"><span className="th-pad">Status</span></th>
-                  <th scope="col"><span className="th-pad">Fix-Version</span></th>
-                  <th scope="col"><span className="th-pad">Geändert</span></th>
+                  <th scope="col"><span className="th-pad">{t("cves.src.colSource")}</span></th>
+                  <th scope="col"><span className="th-pad">{t("cves.detail.colRelease")}</span></th>
+                  <th scope="col"><span className="th-pad">{t("cves.detail.colPackage")}</span></th>
+                  <th scope="col"><span className="th-pad">{t("cves.detail.colVariant")}</span></th>
+                  <th scope="col"><span className="th-pad">{t("hosts.list.colStatus")}</span></th>
+                  <th scope="col"><span className="th-pad">{t("cves.detail.colFix")}</span></th>
+                  <th scope="col"><span className="th-pad">{t("cves.detail.colChanged")}</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -145,12 +147,12 @@ export default function CveDetailPage({ params }: { params: Promise<{ id: string
                   return (
                     <tr key={`${s.source}/${s.release}/${s.package}`}>
                       <td className="cell-primary">{distroName(s.source)}</td>
-                      <td data-label="Release"><Mono>{s.release}</Mono></td>
-                      <td data-label="Paket"><Mono>{s.package}</Mono></td>
-                      <td data-label="Variante" className="text-fg2">{kernelVariant(s.package) ?? <span className="text-fg3">–</span>}</td>
+                      <td data-label={t("cves.detail.colRelease")}><Mono>{s.release}</Mono></td>
+                      <td data-label={t("cves.detail.colPackage")}><Mono>{s.package}</Mono></td>
+                      <td data-label={t("cves.detail.colVariant")} className="text-fg2">{kernelVariant(s.package) ?? <span className="text-fg3">–</span>}</td>
                       <td className="cell-status lead"><StatusBadge info={info} /></td>
-                      <td data-label="Fix-Version">{s.fix_version ? <Mono>{s.fix_version}</Mono> : <span className="text-fg3">–</span>}</td>
-                      <td data-label="Geändert"><RelTime iso={s.updated_at} /></td>
+                      <td data-label={t("cves.detail.colFix")}>{s.fix_version ? <Mono>{s.fix_version}</Mono> : <span className="text-fg3">–</span>}</td>
+                      <td data-label={t("cves.detail.colChanged")}><RelTime iso={s.updated_at} /></td>
                     </tr>
                   );
                 })}
@@ -160,7 +162,7 @@ export default function CveDetailPage({ params }: { params: Promise<{ id: string
         )}
       </section>
       </div>
-      <aside aria-label="Metadaten" className="hidden wide:block">
+      <aside aria-label={t("cves.detail.meta")} className="hidden wide:block">
         <div className="sticky top-4">
           <CveMeta cve={cve} lastChange={last_change_at} lastSynced={last_synced_at} links={links} />
         </div>
@@ -172,42 +174,43 @@ export default function CveDetailPage({ params }: { params: Promise<{ id: string
 
 /** Metadaten der CVE; unter 1600 px unter der Beschreibung, darüber in der rechten Spalte. */
 function CveMeta({ cve, lastChange, lastSynced, links }: { cve: CveDetail["cve"]; lastChange: string | null; lastSynced: string | null; links: CveDetail["links"] }) {
+  const t = useT();
   return (
     <>
       <dl className="mb-4 flex flex-wrap gap-x-8 gap-y-1 text-sm wide:flex-col wide:gap-y-2 wide:border-y wide:border-line wide:py-3">
         {cve.priority ? (
           <div>
-            <dt className="inline text-fg3 wide:block">Priorität </dt>
+            <dt className="inline text-fg3 wide:block">{t("cves.detail.priority")} </dt>
             <dd className="mono inline font-semibold">{cve.priority}</dd>
           </div>
         ) : null}
         <div>
-          <dt className="inline text-fg3 wide:block">Letzte Änderung </dt>
+          <dt className="inline text-fg3 wide:block">{t("cves.detail.lastChange")} </dt>
           <dd className="inline">
             {lastChange ? (
               <>
                 <RelTime iso={lastChange} /> <span className="text-fg3">({absTime(lastChange)})</span>
               </>
             ) : (
-              <span className="text-fg3" title="Keine Quelle liefert ein Änderungsdatum">unbekannt</span>
+              <span className="text-fg3" title={t("cves.detail.noChangeDate")}>{t("cves.list.unknown")}</span>
             )}
           </dd>
         </div>
         <div>
-          <dt className="inline text-fg3 wide:block">Zuletzt abgeglichen </dt>
+          <dt className="inline text-fg3 wide:block">{t("cves.detail.lastSynced")} </dt>
           <dd className="inline">
             {lastSynced ? (
               <>
                 <RelTime iso={lastSynced} /> <span className="text-fg3">({absTime(lastSynced)})</span>
               </>
             ) : (
-              <span className="text-fg3">noch nie</span>
+              <span className="text-fg3">{t("cves.detail.never")}</span>
             )}
           </dd>
         </div>
         {cve.published_at ? (
           <div>
-            <dt className="inline text-fg3 wide:block">Veröffentlicht </dt>
+            <dt className="inline text-fg3 wide:block">{t("cves.detail.published")} </dt>
             <dd className="inline">{absTime(cve.published_at)}</dd>
           </div>
         ) : null}
@@ -217,9 +220,9 @@ function CveMeta({ cve, lastChange, lastSynced, links }: { cve: CveDetail["cve"]
           {links.map((l) => (
             <li key={l.source}>
               <a href={l.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-8 items-center gap-1 max-md:min-h-11">
-                Quelle: {distroName(l.source)}
+                {t("cves.detail.sourceLink", { name: distroName(l.source) })}
                 <NavIcon name="external" />
-                <span className="sr-only"> (öffnet in neuem Tab)</span>
+                <span className="sr-only"> {t("cves.detail.newTab")}</span>
               </a>
             </li>
           ))}
@@ -230,11 +233,12 @@ function CveMeta({ cve, lastChange, lastSynced, links }: { cve: CveDetail["cve"]
 }
 
 function Back() {
+  const t = useT();
   return (
     <p className="mb-3">
       <Link href="/cves" className="inline-flex items-center gap-1 max-md:min-h-11">
         <span aria-hidden="true">←</span>
-        Zurück zu den CVEs
+        {t("cves.detail.back")}
       </Link>
     </p>
   );

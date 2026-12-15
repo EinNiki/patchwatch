@@ -6,6 +6,7 @@ import { Button, TextInput } from "@/components/Controls";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Dialog } from "@/components/Dialog";
 import { ErrorNote } from "@/components/States";
+import { useT } from "@/i18n";
 
 export interface EditableInventory {
   host_id: number;
@@ -24,6 +25,7 @@ export function SbomEditDialog({ inventory, onClose, onChanged }: { inventory: E
 }
 
 function Form({ inventory, onClose, onChanged }: { inventory: EditableInventory; onClose: () => void; onChanged: () => void }) {
+  const t = useT();
   const [label, setLabel] = useState(inventory.label);
   const [identity, setIdentity] = useState(inventory.identity ?? "");
   const [busy, setBusy] = useState<"save" | "remove" | null>(null);
@@ -41,7 +43,7 @@ function Form({ inventory, onClose, onChanged }: { inventory: EditableInventory;
       onChanged();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Speichern fehlgeschlagen");
+      setError(err instanceof Error ? err.message : t("containers.sbomEdit.saveFailed"));
     } finally {
       setBusy(null);
     }
@@ -56,7 +58,7 @@ function Form({ inventory, onClose, onChanged }: { inventory: EditableInventory;
       onClose();
     } catch (err) {
       setConfirm(false);
-      setError(err instanceof Error ? err.message : "Entfernen fehlgeschlagen");
+      setError(err instanceof Error ? err.message : t("containers.sbomEdit.removeFailed"));
     } finally {
       setBusy(null);
     }
@@ -64,29 +66,29 @@ function Form({ inventory, onClose, onChanged }: { inventory: EditableInventory;
 
   return (
     <>
-      <Dialog open={!confirm} sizeKey="sbom-edit" title="SBOM bearbeiten" onClose={() => { if (!busy) onClose(); }} dismissible={!busy}>
+      <Dialog open={!confirm} sizeKey="sbom-edit" title={t("containers.sbomEdit.title")} onClose={() => { if (!busy) onClose(); }} dismissible={!busy}>
         <form onSubmit={(e) => void save(e)} className="flex flex-col gap-3">
           <label className="flex flex-col gap-1 text-sm font-semibold">
-            Bezeichnung
+            {t("containers.sbomEdit.label")}
             <TextInput required maxLength={200} value={label} onChange={(e) => setLabel(e.target.value)} />
           </label>
           <label className="flex flex-col gap-1 text-sm font-semibold">
-            Image oder Installationsort
-            <TextInput maxLength={512} value={identity} onChange={(e) => setIdentity(e.target.value)} placeholder="z. B. nginx:1.27 oder registry.example/app@sha256:…" />
-            <span className="text-xs font-normal text-fg3">Mit dieser Angabe ordnet die Container-Seite das SBOM einem Container zu. Leer lassen hebt die Zuordnung auf.</span>
+            {t("containers.sbomEdit.identity")}
+            <TextInput maxLength={512} value={identity} onChange={(e) => setIdentity(e.target.value)} placeholder={t("containers.sbomEdit.identityPlaceholder")} />
+            <span className="text-xs font-normal text-fg3">{t("containers.sbomEdit.identityHint")}</span>
           </label>
           {error ? <ErrorNote message={error} /> : null}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Button variant="danger" disabled={!!busy} onClick={() => setConfirm(true)}>Entfernen</Button>
+            <Button variant="danger" disabled={!!busy} onClick={() => setConfirm(true)}>{t("containers.sbomEdit.remove")}</Button>
             <div className="flex gap-2">
-              <Button disabled={!!busy} onClick={onClose}>Abbrechen</Button>
-              <Button variant="primary" type="submit" busy={busy === "save"} disabled={!changed || !label.trim()}>Speichern</Button>
+              <Button disabled={!!busy} onClick={onClose}>{t("containers.sbomEdit.cancel")}</Button>
+              <Button variant="primary" type="submit" busy={busy === "save"} disabled={!changed || !label.trim()}>{t("containers.sbomEdit.save")}</Button>
             </div>
           </div>
         </form>
       </Dialog>
-      <ConfirmDialog open={confirm} title="SBOM entfernen" confirmLabel="Entfernen" danger onCancel={() => { if (!busy) setConfirm(false); }} onConfirm={() => { if (!busy) void remove(); }}>
-        Das SBOM „{inventory.label}“ und seine Komponenten werden entfernt. Der Container zeigt danach wieder „Kein SBOM“. Du kannst es neu erzeugen oder importieren.
+      <ConfirmDialog open={confirm} title={t("containers.sbomEdit.confirmTitle")} confirmLabel={t("containers.sbomEdit.remove")} danger onCancel={() => { if (!busy) setConfirm(false); }} onConfirm={() => { if (!busy) void remove(); }}>
+        {t("containers.sbomEdit.confirmText", { label: inventory.label })}
       </ConfirmDialog>
     </>
   );

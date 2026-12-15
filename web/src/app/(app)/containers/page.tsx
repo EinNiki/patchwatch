@@ -14,12 +14,14 @@ import { FilterGroup } from "@/components/FilterGroup";
 import { NavIcon } from "@/components/Icons";
 import { Empty, ErrorNote, Loading } from "@/components/States";
 import type { ContainersOverview } from "@/lib/types";
+import { num, useT } from "@/i18n";
 
 const PAGE = 50;
 type Filter = "all" | "running" | "updates" | "cve";
 
 /** Alle Docker-Container aller Hosts mit Zustand, Version gegen die Registry und CVEs aus zugeordneten SBOMs. Nur Anzeige. */
 export default function ContainersPage() {
+  const t = useT();
   const { me } = useAuth();
   const canCheck = can(me.permissions, "containers.check");
   const [filter, setFilter] = useState<Filter>("all");
@@ -38,9 +40,9 @@ export default function ContainersPage() {
   async function check() {
     setBusy(true);
     try {
-      const r = await api.post<{ started: number; skipped_recent: number }>("/containers/check", {}, { what: "Prüfung konnte nicht angestoßen werden" });
-      if (r.started > 0) toast.success("Prüfung angestoßen. Das Ergebnis erscheint in wenigen Minuten.");
-      else toast.info("Nichts angestoßen: alle Images wurden in den letzten 5 Minuten geprüft oder sind nicht prüfbar.");
+      const r = await api.post<{ started: number; skipped_recent: number }>("/containers/check", {}, { what: t("containers.page.checkFailed") });
+      if (r.started > 0) toast.success(t("containers.page.checkStarted"));
+      else toast.info(t("containers.page.checkNothing"));
       await list.reload();
     } catch {
       /* Der API-Client hat den Fehler als Toast gemeldet. */
@@ -50,17 +52,17 @@ export default function ContainersPage() {
   }
 
   const options = [
-    { id: "all", label: c ? `Alle (${c.all})` : "Alle" },
-    { id: "running", label: c ? `Laufend (${c.running})` : "Laufend" },
-    { id: "updates", label: c ? `Mit Update (${c.updates})` : "Mit Update" },
-    { id: "cve", label: c ? `Mit CVEs (${c.vulnerable})` : "Mit CVEs" },
+    { id: "all", label: c ? `${t("containers.page.fAll")} (${c.all})` : t("containers.page.fAll") },
+    { id: "running", label: c ? `${t("containers.page.fRunning")} (${c.running})` : t("containers.page.fRunning") },
+    { id: "updates", label: c ? `${t("containers.page.fUpdates")} (${c.updates})` : t("containers.page.fUpdates") },
+    { id: "cve", label: c ? `${t("containers.page.fCve")} (${c.vulnerable})` : t("containers.page.fCve") },
   ] as const;
 
   return (
     <>
       <PageHeader
-        title="Container"
-        count={c ? `${c.all} auf ${c.hosts} ${c.hosts === 1 ? "Host" : "Hosts"} · ${c.running} laufen · ${c.updates} mit neuerem Stand · ${c.vulnerable} mit CVEs` : undefined}
+        title={t("containers.page.title")}
+        count={c ? t(c.hosts === 1 ? "containers.page.countOne" : "containers.page.countOther", { all: c.all, hosts: c.hosts, running: c.running, updates: c.updates, vulnerable: c.vulnerable }) : undefined}
       />
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <input
@@ -70,12 +72,12 @@ export default function ContainersPage() {
             setText(e.target.value);
             reset();
           }}
-          placeholder="Container, Image oder Host suchen"
-          aria-label="Container durchsuchen"
+          placeholder={t("containers.page.searchPlaceholder")}
+          aria-label={t("containers.page.searchLabel")}
           className="min-h-8 w-64 max-w-full rounded-[3px] border border-control bg-sunk px-2 py-1 text-sm text-fg placeholder:text-fg3 max-md:min-h-11"
         />
         <FilterGroup
-          label="Containerfilter"
+          label={t("containers.page.filterLabel")}
           options={options}
           value={filter}
           onChange={(f) => {
@@ -84,34 +86,33 @@ export default function ContainersPage() {
           }}
         />
         {canCheck ? (
-          <Button className="ml-auto" onClick={() => void check()} busy={busy} title="Image-Versionen jetzt bei den Registries prüfen">
+          <Button className="ml-auto" onClick={() => void check()} busy={busy} title={t("containers.page.checkTitle")}>
             {busy ? null : <NavIcon name="refresh" />}
-            Jetzt prüfen
+            {t("containers.page.checkNow")}
           </Button>
         ) : null}
       </div>
       {list.error && !list.data ? <ErrorNote message={list.error} /> : null}
       {!list.data ? (
-        list.error ? null : <Loading what="Container" />
+        list.error ? null : <Loading what={t("containers.page.loading")} />
       ) : rows.length === 0 ? (
-        <Empty title={filter === "all" && !q ? "Keine Container gefunden" : "Keine passenden Container"}>
+        <Empty title={filter === "all" && !q ? t("containers.page.emptyNoneTitle") : t("containers.page.emptyNoMatchTitle")}>
           {filter === "all" && !q
-            ? "Es meldet noch kein Host Container. Die Erfassung ist pro Host ausdrücklich einzuschalten (Abschnitt „Docker-Container“ der README)."
-            : "Für diese Suche und diesen Filter gibt es keine Container."}
+            ? t("containers.page.emptyNoneText")
+            : t("containers.page.emptyNoMatchText")}
         </Empty>
       ) : (
         <>
-          <ContainerTable items={rows} caption="Docker-Container" showHost worker={list.data.sbom_worker} onChanged={() => void list.reload()} />
+          <ContainerTable items={rows} caption={t("containers.page.caption")} showHost worker={list.data.sbom_worker} onChanged={() => void list.reload()} />
           {rest > 0 ? (
             <Button variant="ghost" onClick={() => setLimit((l) => l + PAGE)} className="mt-1">
-              {rest.toLocaleString("de-DE")} weitere anzeigen
+              {t("containers.page.more", { n: num(rest) })}
             </Button>
           ) : null}
         </>
       )}
       <p className="mt-3 text-xs text-fg3">
-        Die Image-Versionen prüft der Server bei den Registries (Docker Hub, ghcr.io, quay.io); patchwatch startet nie einen Container und zieht Images nur, wenn du ausdrücklich ein SBOM erzeugen lässt.
-        CVEs gibt es für Container mit importiertem SBOM, und nur für Komponenten, die bei OSV prüfbar sind. Fehlende Meldungen sind kein Nachweis für Sicherheit.
+        {t("containers.page.note1")} {t("containers.page.note2")}
       </p>
     </>
   );

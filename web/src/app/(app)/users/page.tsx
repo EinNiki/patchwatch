@@ -10,29 +10,32 @@ import { useAuth } from "@/components/AuthProvider";
 import { can, type RolesResponse } from "@/lib/roles";
 import { UsersTab } from "@/components/users/UsersTab";
 import { AuditTab } from "@/components/users/AuditTab";
+import { useT } from "@/i18n";
 
-const TABS = [
-  { id: "users", label: "Benutzer" },
-  { id: "audit", label: "Aktivität" },
-] as const;
-type TabId = (typeof TABS)[number]["id"];
+type TabId = "users" | "audit";
 
 /** 403-Seite bei direktem Aufruf ohne Recht. Der Server verweigert die Daten ohnehin. */
 function Forbidden() {
+  const t = useT();
   return (
     <div className="max-w-prose py-2">
       <div role="alert" className="border-l-2 border-crit bg-crit-soft px-3 py-2">
-        <h1 className="font-semibold text-crit">Kein Zugriff (403)</h1>
-        <p className="mt-1 text-fg">Die Benutzerverwaltung ist Administratoren vorbehalten. Dir fehlt dafür die Berechtigung.</p>
+        <h1 className="font-semibold text-crit">{t("auth.users.forbidden.title")}</h1>
+        <p className="mt-1 text-fg">{t("auth.users.forbidden.text")}</p>
       </div>
       <p className="mt-3">
-        <Link href="/">Zur Übersicht</Link>
+        <Link href="/">{t("auth.users.forbidden.back")}</Link>
       </p>
     </div>
   );
 }
 
 export default function UsersPage() {
+  const t = useT();
+  const TABS = [
+    { id: "users", label: t("auth.users.tab.users") },
+    { id: "audit", label: t("auth.users.tab.audit") },
+  ] as const;
   const { me } = useAuth();
   const allowed = can(me.permissions, "users.manage");
   // Nur mit Recht laden (der Server würde sonst mit 403 antworten).
@@ -52,8 +55,8 @@ export default function UsersPage() {
 
   return (
     <>
-      <PageHeader title="Benutzer" />
-      <Tabs label="Bereiche der Benutzerverwaltung" tabs={TABS} value={tab} onChange={setTab}>
+      <PageHeader title={t("auth.users.tab.users")} />
+      <Tabs label={t("auth.users.tabs")} tabs={TABS} value={tab} onChange={setTab}>
         {tab === "users" ? <UsersTab roles={roles.data} /> : <AuditTab />}
       </Tabs>
     </>

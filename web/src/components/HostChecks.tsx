@@ -13,10 +13,12 @@ import { NavIcon } from "@/components/Icons";
 import { SectionHeader } from "@/components/PageHeader";
 import { Empty, ErrorNote, Loading } from "@/components/States";
 import { Mono } from "@/components/Version";
-import { PROBLEM_FILTERS, isProblem, type ProblemFilter, type ServiceList } from "@/lib/monitoring";
+import { num, useT } from "@/i18n";
+import { problemFilters, isProblem, type ProblemFilter, type ServiceList } from "@/lib/monitoring";
 
 /** Reiter „Checks“ der Host-Seite: alle Checks des Hosts (Agent, passiv oder extern zugeordnet) mit Zustand und Ausgabe. */
 export function HostChecks({ hostId, hostName }: { hostId: number; hostName: string }) {
+  const t = useT();
   const { me } = useAuth();
   const canWrite = can(me.permissions, "monitoring.write");
   const canOperate = can(me.permissions, "monitoring.operate");
@@ -31,16 +33,16 @@ export function HostChecks({ hostId, hostName }: { hostId: number; hostName: str
     <section aria-labelledby="chk-h" className="min-w-0">
       <SectionHeader
         id="chk-h"
-        title="Checks"
+        title={t("monitoring.host.title")}
         actions={
           <>
             {canOperate && data && data.items.length > 0 ? (
-              <Button onClick={() => setMaint(true)}>Wartung planen</Button>
+              <Button onClick={() => setMaint(true)}>{t("monitoring.host.maintPlan")}</Button>
             ) : null}
             {canWrite ? (
               <Button variant="primary" onClick={() => setAdding(true)}>
                 <NavIcon name="plus" />
-                Check hinzufügen
+                {t("monitoring.host.addCheck")}
               </Button>
             ) : null}
           </>
@@ -48,27 +50,27 @@ export function HostChecks({ hostId, hostName }: { hostId: number; hostName: str
       />
       {list.error && !data ? <ErrorNote message={list.error} /> : null}
       {!data ? (
-        list.error ? null : <Loading what="Checks" />
+        list.error ? null : <Loading what={t("monitoring.host.loading")} />
       ) : data.items.length === 0 ? (
-        <Empty title="Noch keine Checks">
-          Checks dieses Hosts stehen auf dem Host in <Mono>/etc/patchwatch/checks.d/*.toml</Mono> (Beispiele liegen dort als <Mono>.example</Mono>).
-          Skripte ohne Agent melden als passiver Check, Erreichbarkeit prüft der Server als externer Check.
+        <Empty title={t("monitoring.host.emptyTitle")}>
+          {t("monitoring.host.emptyPre")} <Mono>/etc/patchwatch/checks.d/*.toml</Mono> {t("monitoring.host.emptyMid")} <Mono>.example</Mono>
+          {t("monitoring.host.emptyPost")}
         </Empty>
       ) : (
         <>
-          <ChecksSummary counts={data.counts} info={[["Checks", data.counts.total.toLocaleString("de-DE")]]} />
+          <ChecksSummary counts={data.counts} info={[[t("monitoring.host.checks"), num(data.counts.total)]]} />
           <div className="mb-2">
-            <FilterGroup label="Checkfilter" options={PROBLEM_FILTERS} value={filter} onChange={setFilter} />
+            <FilterGroup label={t("monitoring.host.filter")} options={problemFilters()} value={filter} onChange={setFilter} />
           </div>
           {rows.length === 0 ? (
-            <Empty title="Keine Probleme">Alle Checks dieses Hosts sind OK oder warten auf ihr erstes Ergebnis.</Empty>
+            <Empty title={t("monitoring.host.noProblems")}>{t("monitoring.host.noProblemsText")}</Empty>
           ) : (
-            <ChecksTable items={rows} caption={`Checks von ${hostName} (${rows.length} von ${data.items.length})`} showHost={false} />
+            <ChecksTable items={rows} caption={t("monitoring.host.caption", { host: hostName, n: rows.length, total: data.items.length })} showHost={false} />
           )}
         </>
       )}
       {adding ? <NewCheckDialog open onClose={() => setAdding(false)} onCreated={() => void list.reload()} hostId={hostId} /> : null}
-      {maint ? <MaintenanceDialog open onClose={() => setMaint(false)} onDone={() => void list.reload()} scope={{ host_id: hostId }} label={`Host ${hostName}`} /> : null}
+      {maint ? <MaintenanceDialog open onClose={() => setMaint(false)} onDone={() => void list.reload()} scope={{ host_id: hostId }} label={t("monitoring.host.scopeHost", { name: hostName })} /> : null}
     </section>
   );
 }

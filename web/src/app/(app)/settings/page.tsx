@@ -30,6 +30,7 @@ const MIN_LEN = 12;
 
 /** Konto: Anzeigename ändern (vor allem bei OIDC, wo der Anbieter den Namen vorgibt). Der Anmeldename bleibt unverändert. */
 function ProfileForm() {
+  const t = useT();
   const { me, setDisplayName } = useAuth();
   const current = me.display_name || me.username;
   const [name, setName] = useState(current);
@@ -45,9 +46,9 @@ function ProfileForm() {
       const r = await api.put<{ display_name: string }>("/auth/profile", { display_name: trimmed }, { silent: true });
       setDisplayName(r.display_name);
       setName(r.display_name);
-      toast.success("Anzeigename gespeichert.");
+      toast.success(t("auth.set.nameSaved"));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Anzeigename konnte nicht gespeichert werden.");
+      setError(err instanceof ApiError ? err.message : t("auth.set.nameFailed"));
     } finally {
       setBusy(false);
     }
@@ -55,18 +56,19 @@ function ProfileForm() {
 
   return (
     <form onSubmit={(e) => void submit(e)} className="flex max-w-sm flex-col gap-3">
-      <Field label="Anzeigename (1 bis 60 Zeichen)">
+      <Field label={t("auth.set.displayName")}>
         <TextInput value={name} onChange={(e) => setName(e.target.value)} autoComplete="nickname" required maxLength={60} />
       </Field>
       {error ? <ErrorNote message={error} /> : null}
       <Button type="submit" variant="primary" busy={busy} disabled={!trimmed || trimmed === current} className="self-start">
-        Namen speichern
+        {t("auth.set.saveName")}
       </Button>
     </form>
   );
 }
 
 function PasswordForm() {
+  const t = useT();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
@@ -75,8 +77,8 @@ function PasswordForm() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (next.length < MIN_LEN) return setError(`Das neue Passwort braucht mindestens ${MIN_LEN} Zeichen.`);
-    if (next !== again) return setError("Die beiden neuen Passwörter stimmen nicht überein.");
+    if (next.length < MIN_LEN) return setError(t("auth.fpc.tooShort", { n: MIN_LEN }));
+    if (next !== again) return setError(t("auth.fpc.mismatch"));
     setBusy(true);
     setError(null);
     try {
@@ -84,9 +86,9 @@ function PasswordForm() {
       setCurrent("");
       setNext("");
       setAgain("");
-      toast.success("Passwort geändert. Alle anderen Sitzungen wurden abgemeldet.");
+      toast.success(t("auth.set.pwChanged"));
     } catch (err) {
-      setError(err instanceof ApiError ? (err.status === 429 ? `Zu viele Versuche. Erneut möglich in ${err.retryAfter ?? 60} Sek.` : err.message) : "Passwort konnte nicht geändert werden.");
+      setError(err instanceof ApiError ? (err.status === 429 ? t("auth.tooMany", { s: err.retryAfter ?? 60 }) : err.message) : t("auth.fpc.failed"));
     } finally {
       setBusy(false);
     }
@@ -94,18 +96,18 @@ function PasswordForm() {
 
   return (
     <form onSubmit={(e) => void submit(e)} className="flex max-w-sm flex-col gap-3">
-      <Field label="Aktuelles Passwort">
+      <Field label={t("auth.set.currentPw")}>
         <TextInput type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" required maxLength={256} />
       </Field>
-      <Field label={`Neues Passwort (mindestens ${MIN_LEN} Zeichen)`}>
+      <Field label={t("auth.fpc.new", { n: MIN_LEN })}>
         <TextInput type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" required maxLength={256} />
       </Field>
-      <Field label="Neues Passwort wiederholen">
+      <Field label={t("auth.fpc.repeat")}>
         <TextInput type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" required maxLength={256} />
       </Field>
       {error ? <ErrorNote message={error} /> : null}
       <Button type="submit" variant="primary" busy={busy} disabled={!current || !next || !again} className="self-start">
-        Passwort ändern
+        {t("auth.fpc.title")}
       </Button>
     </form>
   );
@@ -113,13 +115,14 @@ function PasswordForm() {
 
 /** Zeitpläne: Feed-Intervalle, Report-Anforderung des Servers, "meldet sich nicht", Aufbewahrung. Ein Speichern für alles. */
 function Schedules() {
+  const t = useT();
   const s = useApi<Settings>("/settings");
   const [edit, setEdit] = useState<Partial<Record<string, string>>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (s.error && !s.data) return <ErrorNote message={s.error} />;
-  if (!s.data) return <Loading what="Einstellungen" />;
+  if (!s.data) return <Loading what={t("auth.set.loading")} />;
   const d = s.data;
   const rs = d.report_schedule;
   const val = (k: string, base: string | number) => edit[k] ?? String(base);
@@ -131,7 +134,7 @@ function Schedules() {
 
   function int(label: string, raw: string, min: number, max: number): number {
     const n = Number(raw);
-    if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${label}: bitte eine ganze Zahl zwischen ${min} und ${max} eingeben.`);
+    if (!Number.isInteger(n) || n < min || n > max) throw new Error(t("auth.set.intError", { label, min, max }));
     return n;
   }
 
@@ -141,20 +144,20 @@ function Schedules() {
       const body: Record<string, unknown> = {};
       const feed_intervals: Record<string, number> = {};
       for (const f of d.feeds) {
-        if (edit[`feed.${f.source}`] !== undefined) feed_intervals[f.source] = int(`Feed ${f.label}`, edit[`feed.${f.source}`]!, d.feed_interval_min_minutes, d.feed_interval_max_minutes);
+        if (edit[`feed.${f.source}`] !== undefined) feed_intervals[f.source] = int(t("auth.set.l.feed", { label: f.label }), edit[`feed.${f.source}`]!, d.feed_interval_min_minutes, d.feed_interval_max_minutes);
       }
       if (Object.keys(feed_intervals).length) body.feed_intervals = feed_intervals;
       const feed_bulk_intervals: Record<string, number> = {};
       for (const f of d.feeds) {
-        if (f.bulk_interval_minutes !== null && edit[`bulk.${f.source}`] !== undefined) feed_bulk_intervals[f.source] = int(`Massendaten ${f.label}`, edit[`bulk.${f.source}`]!, d.feed_interval_min_minutes, d.feed_interval_max_minutes);
+        if (f.bulk_interval_minutes !== null && edit[`bulk.${f.source}`] !== undefined) feed_bulk_intervals[f.source] = int(t("auth.set.l.bulk", { label: f.label }), edit[`bulk.${f.source}`]!, d.feed_interval_min_minutes, d.feed_interval_max_minutes);
       }
       if (Object.keys(feed_bulk_intervals).length) body.feed_bulk_intervals = feed_bulk_intervals;
-      if (edit.stale !== undefined) body.stale_after_hours = int("Meldet sich nicht", edit.stale, d.stale_after_min_hours, d.stale_after_max_hours);
-      if (edit.containers !== undefined) body.container_interval_hours = int("Image-Prüfung", edit.containers, d.container_interval_min_hours, d.container_interval_max_hours);
-      if (edit.session !== undefined) body.session_ttl_hours = int("Anmeldedauer", edit.session, d.session_ttl_min_hours, d.session_ttl_max_hours);
-      if (edit.retention !== undefined) body.report_retention_days = int("Aufbewahrung", edit.retention, d.report_retention_min_days, d.report_retention_max_days);
+      if (edit.stale !== undefined) body.stale_after_hours = int(t("auth.set.l.stale"), edit.stale, d.stale_after_min_hours, d.stale_after_max_hours);
+      if (edit.containers !== undefined) body.container_interval_hours = int(t("auth.set.l.containers"), edit.containers, d.container_interval_min_hours, d.container_interval_max_hours);
+      if (edit.session !== undefined) body.session_ttl_hours = int(t("auth.set.l.session"), edit.session, d.session_ttl_min_hours, d.session_ttl_max_hours);
+      if (edit.retention !== undefined) body.report_retention_days = int(t("auth.set.l.retention"), edit.retention, d.report_retention_min_days, d.report_retention_max_days);
       if (["mode", "every", "at", "tz"].some((k) => edit[k] !== undefined)) {
-        if (mode === "interval") body.report_schedule = { mode, every_hours: int("Abruf-Intervall", val("every", rs.mode === "interval" ? rs.every_hours : 24), d.report_every_hours_min, d.report_every_hours_max) };
+        if (mode === "interval") body.report_schedule = { mode, every_hours: int(t("auth.set.l.every"), val("every", rs.mode === "interval" ? rs.every_hours : 24), d.report_every_hours_min, d.report_every_hours_max) };
         else if (mode === "daily") body.report_schedule = { mode, at: val("at", rs.mode === "daily" ? rs.at : "04:00"), tz: val("tz", rs.mode === "daily" ? rs.tz : Intl.DateTimeFormat().resolvedOptions().timeZone) };
         else body.report_schedule = { mode: "off" };
       }
@@ -162,11 +165,11 @@ function Schedules() {
       setError(null);
       await api.put("/settings", body);
       setEdit({});
-      toast.success("Einstellungen gespeichert.");
+      toast.success(t("auth.set.saved"));
       await s.reload();
     } catch (err) {
       // Serverfehler zeigt der API-Client als Toast; hier bleiben nur Feldfehler der Eingabeprüfung.
-      if (!(err instanceof ApiError)) setError(err instanceof Error ? err.message : "Einstellungen konnten nicht gespeichert werden.");
+      if (!(err instanceof ApiError)) setError(err instanceof Error ? err.message : t("auth.set.saveFailed"));
     } finally {
       setBusy(false);
     }
@@ -176,90 +179,90 @@ function Schedules() {
   return (
     <form onSubmit={(e) => void save(e)} className="flex max-w-[45rem] flex-col gap-5">
       <fieldset className="flex flex-col gap-3">
-        <legend className="mb-1 font-semibold">CVE-Feeds abrufen</legend>
+        <legend className="mb-1 font-semibold">{t("auth.set.feeds")}</legend>
         <div className="flex flex-wrap gap-3">
           {d.feeds.map((f) => (
-            <Field key={f.source} label={`${f.label} (Minuten)`}>
+            <Field key={f.source} label={t("auth.set.feedMinutes", { label: f.label })}>
               <TextInput type="number" inputMode="numeric" min={d.feed_interval_min_minutes} max={d.feed_interval_max_minutes} value={val(`feed.${f.source}`, f.interval_minutes)} onChange={set(`feed.${f.source}`)} className={num} />
             </Field>
           ))}
           {d.feeds.filter((f) => f.bulk_interval_minutes !== null).map((f) => (
-            <Field key={`bulk.${f.source}`} label={`${f.label}: Massendaten-Import (Minuten)`}>
+            <Field key={`bulk.${f.source}`} label={t("auth.set.bulkMinutes", { label: f.label })}>
               <TextInput type="number" inputMode="numeric" min={d.feed_interval_min_minutes} max={d.feed_interval_max_minutes} value={val(`bulk.${f.source}`, f.bulk_interval_minutes ?? 1440)} onChange={set(`bulk.${f.source}`)} className={num} />
             </Field>
           ))}
         </div>
         <p className="text-xs text-fg3">
-          {d.feed_interval_min_minutes} bis {d.feed_interval_max_minutes} Minuten, Standard {d.feeds[0]?.default_minutes ?? 60}. Die Änderung gilt ohne Neustart beim nächsten Durchlauf.
+          {t("auth.set.feedNote", { min: d.feed_interval_min_minutes, max: d.feed_interval_max_minutes, def: d.feeds[0]?.default_minutes ?? 60 })}
         </p>
       </fieldset>
 
       <fieldset className="flex flex-col gap-3">
-        <legend className="mb-1 font-semibold">Daten bei den Hosts abrufen</legend>
+        <legend className="mb-1 font-semibold">{t("auth.set.hosts")}</legend>
         <div className="flex flex-wrap items-end gap-3">
-          <Field label="Zeitplan">
+          <Field label={t("auth.set.schedule")}>
             <Select value={mode} onChange={set("mode")}>
-              <option value="off">Aus (Agents melden nach eigenem Zeitplan)</option>
-              <option value="interval">Alle N Stunden</option>
-              <option value="daily">Täglich zu einer Uhrzeit</option>
+              <option value="off">{t("auth.set.mode.off")}</option>
+              <option value="interval">{t("auth.set.mode.interval")}</option>
+              <option value="daily">{t("auth.set.mode.daily")}</option>
             </Select>
           </Field>
           {mode === "interval" ? (
-            <Field label="Stunden">
+            <Field label={t("auth.set.hours")}>
               <TextInput type="number" inputMode="numeric" min={d.report_every_hours_min} max={d.report_every_hours_max} value={val("every", rs.mode === "interval" ? rs.every_hours : 24)} onChange={set("every")} className={num} />
             </Field>
           ) : null}
           {mode === "daily" ? (
             <>
-              <Field label="Uhrzeit">
+              <Field label={t("auth.set.time")}>
                 <TextInput type="time" value={val("at", rs.mode === "daily" ? rs.at : "04:00")} onChange={set("at")} className="w-32" />
               </Field>
-              <Field label="Zeitzone">
+              <Field label={t("auth.set.tz")}>
                 <TextInput value={val("tz", rs.mode === "daily" ? rs.tz : Intl.DateTimeFormat().resolvedOptions().timeZone)} onChange={set("tz")} className="w-52" maxLength={64} />
               </Field>
             </>
           ) : null}
         </div>
         <p className="text-xs text-fg3">
-          Zur fälligen Zeit fordert der Server bei allen Hosts neue Daten an; die Agents melden sie dann sofort. Der tägliche Timer im Agent bleibt als Rückfall bestehen.
-          {rs.last_run ? <> Letzte Anforderung: <RelTime iso={rs.last_run} />.</> : null}
+          {t("auth.set.hostsNote")}
+          {rs.last_run ? <> {t("auth.set.lastRequest")} <RelTime iso={rs.last_run} />.</> : null}
         </p>
         <p className="text-xs text-fg3">{d.checkin_interval_hint}</p>
       </fieldset>
 
       <fieldset className="flex flex-col gap-3">
-        <legend className="mb-1 font-semibold">Docker-Images prüfen</legend>
+        <legend className="mb-1 font-semibold">{t("auth.set.images")}</legend>
         <div className="flex flex-wrap gap-3">
-          <Field label="Image-Versionen bei den Registries prüfen alle (Stunden)">
+          <Field label={t("auth.set.imageEvery")}>
             <TextInput type="number" inputMode="numeric" min={d.container_interval_min_hours} max={d.container_interval_max_hours} value={val("containers", d.container_interval_hours)} onChange={set("containers")} className={num} />
           </Field>
         </div>
         <p className="text-xs text-fg3">
-          {d.container_interval_min_hours} bis {d.container_interval_max_hours} Stunden, Standard {d.container_interval_default_hours}. Ein Abruf gilt für alle Hosts. Docker Hub begrenzt anonyme Abrufe auf 100 je 6 Stunden und IP-Adresse; patchwatch nutzt höchstens 60 davon und verschiebt den Rest.
+          {t("auth.set.imagesNote", { min: d.container_interval_min_hours, max: d.container_interval_max_hours, def: d.container_interval_default_hours })}
         </p>
       </fieldset>
 
       <fieldset className="flex flex-col gap-3">
-        <legend className="mb-1 font-semibold">Aufbewahrung und Meldeschwelle</legend>
+        <legend className="mb-1 font-semibold">{t("auth.set.retention")}</legend>
         <div className="flex flex-wrap gap-3">
-          <Field label="„Meldet sich nicht“ nach (Stunden)">
+          <Field label={t("auth.set.staleAfter")}>
             <TextInput type="number" inputMode="numeric" min={d.stale_after_min_hours} max={d.stale_after_max_hours} value={val("stale", d.stale_after_hours)} onChange={set("stale")} className={num} />
           </Field>
-          <Field label="Verlauf der Datenmeldungen aufbewahren (Tage)">
+          <Field label={t("auth.set.keepDays")}>
             <TextInput type="number" inputMode="numeric" min={d.report_retention_min_days} max={d.report_retention_max_days} value={val("retention", d.report_retention_days)} onChange={set("retention")} className={num} />
           </Field>
-          <Field label="Anmeldung gültig (Stunden)">
+          <Field label={t("auth.set.sessionValid")}>
             <TextInput type="number" inputMode="numeric" min={d.session_ttl_min_hours} max={d.session_ttl_max_hours} value={val("session", d.session_ttl_hours)} onChange={set("session")} className={num} />
           </Field>
         </div>
         <p className="text-xs text-fg3">
-          Anmeldedauer: {d.session_ttl_min_hours} bis {d.session_ttl_max_hours} Stunden, Standard {d.session_ttl_default_hours}; gilt für neue Anmeldungen. „Meldet sich nicht“: {d.stale_after_min_hours} bis {d.stale_after_max_hours} Stunden, Standard {d.stale_after_default_hours} (<Mono>PATCHWATCH_STALE_AFTER_HOURS</Mono>). Aufbewahrung: {d.report_retention_min_days} bis {d.report_retention_max_days} Tage, Standard {d.report_retention_default_days}. Ältere Datenmeldungen löscht der tägliche Aufräum-Job.
+          {t("auth.set.retNote.session", { min: d.session_ttl_min_hours, max: d.session_ttl_max_hours, def: d.session_ttl_default_hours })} {t("auth.set.retNote.stale", { min: d.stale_after_min_hours, max: d.stale_after_max_hours, def: d.stale_after_default_hours })} (<Mono>PATCHWATCH_STALE_AFTER_HOURS</Mono>). {t("auth.set.retNote.keep", { min: d.report_retention_min_days, max: d.report_retention_max_days, def: d.report_retention_default_days })}
         </p>
       </fieldset>
 
       {error ? <ErrorNote message={error} /> : null}
       <Button type="submit" variant="primary" busy={busy} disabled={!dirty} className="self-start">
-        Speichern
+        {t("auth.save")}
       </Button>
     </form>
   );
@@ -273,61 +276,61 @@ export default function SettingsPage() {
   const roles = useApi<RolesResponse>(canOidc && can(me.permissions, "users.manage") ? "/roles" : null);
   return (
     <>
-      <PageHeader title="Einstellungen" />
+      <PageHeader title={t("auth.set.title")} />
 
-      <SettingsSection id="acct-h" title="Konto" description={<>Angemeldet als <Mono>{me.username}</Mono>.</>}>
+      <SettingsSection id="acct-h" title={t("auth.set.account")} description={<>{t("auth.set.signedInAs")} <Mono>{me.username}</Mono>.</>}>
         <div className="flex flex-col gap-6">
           <ProfileForm />
           <AvatarForm />
-          {me.auth_kind === "local" || !me.auth_kind ? <PasswordForm /> : <p className="m-0 max-w-prose text-sm text-fg2">Dein Passwort wird beim Anbieter ({me.auth_kind === "ldap" ? "LDAP" : "OIDC"}) verwaltet.</p>}
+          {me.auth_kind === "local" || !me.auth_kind ? <PasswordForm /> : <p className="m-0 max-w-prose text-sm text-fg2">{t("auth.set.pwProvider", { kind: me.auth_kind === "ldap" ? "LDAP" : "OIDC" })}</p>}
         </div>
       </SettingsSection>
 
-      <SettingsSection id="passkey-h" title="Passkeys" description="Anmelden ohne Passwort: mit Fingerabdruck, Gesicht, PIN oder Sicherheitsschlüssel. Jeder Benutzer verwaltet seine eigenen.">
+      <SettingsSection id="passkey-h" title={t("auth.set.passkeys")} description={t("auth.set.passkeysDesc")}>
         <PasskeysForm />
       </SettingsSection>
 
-      <SettingsSection id="2fa-h" title="Zwei-Faktor-Anmeldung" description="Zusätzlicher Code aus einer Authenticator-App bei der Anmeldung mit Passwort.">
+      <SettingsSection id="2fa-h" title={t("auth.set.twofa")} description={t("auth.set.twofaDesc")}>
         <TwoFactorForm />
       </SettingsSection>
 
-      <SettingsSection id="sess-h" title="Aktive Anmeldungen" description="Geräte, auf denen dein Konto gerade angemeldet ist.">
+      <SettingsSection id="sess-h" title={t("auth.set.sessions")} description={t("auth.set.sessionsDesc")}>
         <SessionsForm />
       </SettingsSection>
 
-      <SettingsSection id="look-h" title="Darstellung" description="„System“ folgt der Einstellung deines Geräts. Die Auswahl wird nur in diesem Browser gemerkt.">
+      <SettingsSection id="look-h" title={t("auth.set.look")} description={t("auth.set.lookDesc")}>
         <div className="flex flex-wrap gap-x-6 gap-y-3">
           <ThemeSelect />
           <LanguageSelect />
         </div>
       </SettingsSection>
 
-      <SettingsSection id="sched-h" title="Zeitpläne" description="Abruf der CVE-Feeds, Datenabruf bei den Hosts und Schwellen. Änderungen gelten ohne Neustart.">
+      <SettingsSection id="sched-h" title={t("auth.set.schedules")} description={t("auth.set.schedulesDesc")}>
         <Schedules />
       </SettingsSection>
 
       {can(me.permissions, "monitoring.read") ? (
-        <SettingsSection id="mon-h" title="Checks" description="Wann ein Problem als Alarm gilt, wie oft er wiederholt wird und wie lange Verlauf und Messwerte bleiben.">
+        <SettingsSection id="mon-h" title={t("auth.set.checks")} description={t("auth.set.checksDesc")}>
           <MonitoringSettingsForm />
         </SettingsSection>
       ) : null}
 
-      <SettingsSection id="areas-h" title="Bereiche" description="Nicht benötigte Bereiche ausblenden (CVEs bleiben immer sichtbar). Daten werden weiter erfasst, es wird nur die Oberfläche aufgeräumt.">
+      <SettingsSection id="areas-h" title={t("auth.set.areas")} description={t("auth.set.areasDesc")}>
           <AreasForm />
       </SettingsSection>
 
       {can(me.permissions, "monitoring.read") ? (
-        <SettingsSection id="grafana-h" title="Grafana" description="Graphen in Grafana ansehen: das mitgelieferte oder dein eigener Server. Die Daten kommen immer von patchwatch.">
+        <SettingsSection id="grafana-h" title="Grafana" description={t("auth.set.grafanaDesc")}>
           <GrafanaSettingsForm />
         </SettingsSection>
       ) : null}
 
-      <SettingsSection id="oidc" title="OIDC-Anmeldung" description="Anmeldung über einen OpenID-Connect-Anbieter (Authentik, Keycloak, Google, Entra …) zusätzlich zum Passwort.">
+      <SettingsSection id="oidc" title={t("auth.set.oidc")} description={t("auth.set.oidcDesc")}>
         {canOidc ? (
           <OidcSettings roles={roles.data} />
         ) : (
           <p role="note" className="m-0 max-w-prose border-l-4 border-line bg-sunk px-3 py-2 text-fg2">
-            Die OIDC-Anmeldung einzurichten setzt das Recht „OIDC-Anmeldung einrichten“ voraus. Das hast du nicht; bitte einen Benutzer mit diesem Recht darum.
+            {t("auth.set.oidcNoPerm")}
           </p>
         )}
       </SettingsSection>
@@ -338,12 +341,12 @@ export default function SettingsPage() {
         </SettingsSection>
       ) : null}
 
-      <SettingsSection id="ldap" title="LDAP-Anmeldung" description="Anmeldung gegen ein LDAP-Verzeichnis mit festem Muster, zusätzlich zum Passwort.">
+      <SettingsSection id="ldap" title={t("auth.set.ldap")} description={t("auth.set.ldapDesc")}>
         {canOidc ? (
           <LdapSettings />
         ) : (
           <p role="note" className="m-0 max-w-prose border-l-4 border-line bg-sunk px-3 py-2 text-fg2">
-            Die LDAP-Anmeldung einzurichten setzt dasselbe Recht wie OIDC voraus („OIDC-Anmeldung einrichten“). Das hast du nicht.
+            {t("auth.set.ldapNoPerm")}
           </p>
         )}
       </SettingsSection>

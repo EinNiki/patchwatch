@@ -1,5 +1,6 @@
 // Anbindung an Grafana: Modus (aus, mitgeliefert, eigener Server) und die Links zu den Dashboards.
 import { useApi } from "@/lib/useApi";
+import type { Key } from "@/i18n/de";
 
 export type GrafanaMode = "off" | "builtin" | "external";
 
@@ -10,10 +11,11 @@ export interface GrafanaSetting {
   datasource_path: string;
 }
 
-export const MODE_LABEL: Record<GrafanaMode, string> = {
-  off: "Aus",
-  builtin: "Mitgeliefertes Grafana",
-  external: "Eigener Grafana-Server",
+/** Wörterbuchschlüssel der Betriebsarten; aufgelöst wird beim Rendern mit t(). */
+export const MODE_LABEL: Record<GrafanaMode, Key> = {
+  off: "monitoring.grafana.mode.off",
+  builtin: "monitoring.grafana.mode.builtin",
+  external: "monitoring.grafana.mode.external",
 };
 
 /** Basisadresse der Grafana-Oberfläche; `null`, wenn Grafana ausgeschaltet oder (noch) unbekannt ist. */

@@ -18,6 +18,9 @@ import { ErrorNote } from "@/components/States";
 import { Linkified } from "@/components/Linkified";
 import { Icon, NavIcon } from "@/components/Icons";
 import { CodeField } from "@/components/CopyButton";
+import { activeLang, num, tr } from "@/i18n/dict";
+import { useT } from "@/i18n";
+import type { Key } from "@/i18n/de";
 
 const LIVE = ["report_received", "host_status", "host_cve_status"] as const;
 const ROW_H = 32; // dichte Zeilen (DESIGN.md): 32 px bei 16 px Schrift
@@ -28,7 +31,7 @@ const GROUP_PAGE = 1000; // Obergrenze der API je Anfrage
 const VIRTUAL_FROM = 60; // ab dieser Zeilenzahl wird nur der sichtbare Ausschnitt gerendert
 /** Weg zum Fix (nur Anzeige, es wird nichts ausgeführt). */
 const UPDATE_CMD = "sudo apt update && sudo apt upgrade";
-const UPDATE_HINT = `Fix im Archiv. Update einspielen: ${UPDATE_CMD}, danach Neustart, falls ein Kernel betroffen ist.`;
+const updateHint = () => tr("hosts.cves.updateHint", { cmd: UPDATE_CMD });
 const PROXMOX_ADVISORIES = "https://forum.proxmox.com/forums/security-advisories.26/";
 
 /** Kacheln der Kopfzeile; jede gehört zu genau einer Liste. */
@@ -74,35 +77,37 @@ export function hostState(c: HostCve, running: string | null, proxmox: boolean):
   const run = running ?? "–";
   switch (c.status) {
     case "fixed":
-      return c.fix_version ? `Fix ab ${c.fix_version}, läuft ${run}` : `Behoben, läuft ${run}`;
+      return c.fix_version ? tr("hosts.cves.st.fixedFrom", { v: c.fix_version, run }) : tr("hosts.cves.st.fixed", { run });
     case "fixed_installed_reboot_required":
-      return `Fix installiert, Kernel läuft noch ${run}, Neustart nötig`;
+      return tr("hosts.cves.st.rebootRun", { run });
     case "vulnerable": {
       const f = fixInfo(c);
-      if (f.kind === "announced") return `Fix angekündigt${f.version ? ` (voraussichtlich in ${f.version})` : ""}, läuft ${run}`;
-      return f.version ? `Fix ab ${f.version}, läuft ${run}` : `Kein Fix bekannt, läuft ${run}`;
+      if (f.kind === "announced") return tr(f.version ? "hosts.cves.st.announcedEta" : "hosts.cves.st.announced", { v: f.version ?? "", run });
+      return f.version ? tr("hosts.cves.st.fixedFrom", { v: f.version, run }) : tr("hosts.cves.st.noFix", { run });
     }
     case "fix_pending":
-      return c.fix_version ? `Fix angekündigt ab ${c.fix_version}, läuft ${run}` : `Fix angekündigt, läuft ${run}`;
+      return c.fix_version ? tr("hosts.cves.st.announcedFrom", { v: c.fix_version, run }) : tr("hosts.cves.st.announced", { run });
     default:
-      return proxmox ? "Keine belastbare Quelle, manuell prüfen" : "Quelle liefert keine Aussage";
+      return proxmox ? tr("hosts.cves.st.noSourceManual") : tr("hosts.cves.st.noStatement");
   }
 }
 
-const dateFmt = new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Berlin" });
-const since = (iso: string | null) => (iso ? dateFmt.format(new Date(iso)) : "–");
+/** Datum je Sprache (Europe/Berlin); der Formatierer entsteht beim Aufruf, damit ein Sprachwechsel greift. */
+const since = (iso: string | null) =>
+  iso ? new Intl.DateTimeFormat(activeLang() === "en" ? "en-GB" : "de-DE", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Berlin" }).format(new Date(iso)) : "–";
 
-const TILE_META: Record<Tile, { word: string; icon: IconName; tone: "crit" | "warn" | "ok" | "grey" | "unknown"; line: (kernel: string | null) => React.ReactNode }> = {
-  open: { word: "Offen", icon: "crit", tone: "crit", line: () => "Kein Fix installiert" },
-  reboot: { word: "Neustart nötig", icon: "reboot", tone: "warn", line: (k) => (k ? <>Fix installiert, läuft erst nach Neustart auf <span className="whitespace-nowrap">{k}</span></> : "Fix installiert, läuft erst nach Neustart") },
-  fixed: { word: "Gefixt", icon: "ok", tone: "ok", line: () => "Läuft bereits mit Fix" },
-  unknown: { word: "Manuell prüfen", icon: "unknown", tone: "unknown", line: () => "Keine belastbare Quelle" },
+const TILE_META: Record<Tile, { word: Key; icon: IconName; tone: "crit" | "warn" | "ok" | "grey" | "unknown"; line: (kernel: string | null) => React.ReactNode }> = {
+  open: { word: "hosts.cves.tile.open", icon: "crit", tone: "crit", line: () => tr("hosts.cves.tile.openLine") },
+  reboot: { word: "hosts.cves.tile.reboot", icon: "reboot", tone: "warn", line: (k) => (k ? <>{tr("hosts.cves.tile.rebootLineA")} <span className="whitespace-nowrap">{k}</span></> : tr("hosts.cves.tile.rebootLine")) },
+  fixed: { word: "hosts.cves.tile.fixed", icon: "ok", tone: "ok", line: () => tr("hosts.cves.tile.fixedLine") },
+  unknown: { word: "hosts.cves.tile.unknown", icon: "unknown", tone: "unknown", line: () => tr("hosts.cves.tile.unknownLine") },
 };
 const TONE_BORDER = { crit: "border-crit", warn: "border-warn", ok: "border-ok", grey: "border-fg3", unknown: "border-unknown" } as const;
 const TONE_TEXT = { crit: "text-crit", warn: "text-warn", ok: "text-ok", grey: "text-fg2", unknown: "text-unknown" } as const;
 const TONE_BG = { crit: "bg-crit", warn: "bg-warn", ok: "bg-ok", grey: "bg-fg3", unknown: "bg-unknown" } as const;
 
 export function HostCves({ host, initialFilter, notice, details }: { host: Host; initialFilter: CveFilter | null; notice: FeedNotice; details?: React.ReactNode }) {
+  const t = useT();
   // Proxmox: es gibt nur "unbekannt, manuell prüfen"; diese Einträge stehen sofort im Blick (nie grün, kein Alarm).
   const [tile, setTile] = useState<Tile>(initialFilter === "unknown" && !host.is_proxmox ? "open" : (initialFilter ?? (host.is_proxmox ? "unknown" : "open")));
   const [text, setText] = useState("");
@@ -151,7 +156,7 @@ export function HostCves({ host, initialFilter, notice, details }: { host: Host;
     setBusy(c.cve_id);
     try {
       const path = `/hosts/${host.id}/cves/${c.cve_id}/review`;
-      const what = "Prüfmarkierung konnte nicht gespeichert werden";
+      const what = t("hosts.cves.reviewFailed");
       if (checked) await api.put(path, undefined, { what });
       else await api.del(path, { what });
       await reloadAll();
@@ -163,13 +168,13 @@ export function HostCves({ host, initialFilter, notice, details }: { host: Host;
     }
   }
 
-  function pick(t: Tile) {
-    setTile(t);
+  function pick(tl: Tile) {
+    setTile(tl);
     setLimit(PAGE);
     setShowAllFixed(false);
   }
 
-  const sentence = sc ? summarySentence(sc, { newest, proxmox: host.is_proxmox, restricted: notice.restricted }) : "CVE-Lage wird geladen …";
+  const sentence = sc ? summarySentence(sc, { newest, proxmox: host.is_proxmox, restricted: notice.restricted }) : t("hosts.cves.loadingSentence");
   const segments = sc ? barSegments(host.is_proxmox ? sc : { ...sc, unknown: 0 }) : [];
   // Drei Kacheln; nur bei Proxmox-Kernel (nicht bewertbar) kommt „Manuell prüfen“ dazu. Sonst gibt es keine Kachel ohne Aussage.
   const bigTiles: Tile[] = host.is_proxmox ? ["open", "reboot", "fixed", "unknown"] : ["open", "reboot", "fixed"];
@@ -177,16 +182,15 @@ export function HostCves({ host, initialFilter, notice, details }: { host: Host;
   return (
     <section aria-labelledby="cve" className="mb-6">
       <h2 id="cve" className="sr-only">
-        CVE-Lage für den laufenden Kernel
+        {t("hosts.cves.h")}
       </h2>
       {host.is_proxmox ? (
         <p role="note" className="mb-2 border-l-4 border-unknown bg-unknown-soft px-3 py-1.5 text-unknown">
-          <strong className="font-semibold">Proxmox-Kernel:</strong> Für -pve-Kernel gibt es keine belastbare CVE-Quelle. Jede Bewertung fehlt und muss
-          manuell geprüft werden:{" "}
+          <strong className="font-semibold">{t("hosts.cves.pxTitle")}</strong> {t("hosts.cves.pxText")}{" "}
           <a href={PROXMOX_ADVISORIES} target="_blank" rel="noopener noreferrer">
             Proxmox Security Advisories
           </a>
-          . Eine Prüfung („geprüft am“) gilt nur für den Kernel, bei dem sie gesetzt wurde.
+          {t("hosts.cves.pxNote")}
         </p>
       ) : null}
       {notice.text ? (
@@ -195,12 +199,12 @@ export function HostCves({ host, initialFilter, notice, details }: { host: Host;
             <Icon name="warn" />
           </span>
           <span>
-            {notice.text} <Link href="/cves#feeds">Zur Quellen-Tabelle</Link>
+            {notice.text} <Link href="/cves#feeds">{t("hosts.cves.toSources")}</Link>
           </span>
         </p>
       ) : issue && !notice.restricted ? (
         <p role="note" className="mb-2 border-l-4 border-unknown bg-unknown-soft px-3 py-1.5 text-unknown">
-          <strong className="font-semibold">Bewertung eingeschränkt:</strong> {issue}. <Link href="/cves#feeds">Zur Quellen-Tabelle</Link>
+          <strong className="font-semibold">{t("hosts.cves.restricted")}</strong> {issue}. <Link href="/cves#feeds">{t("hosts.cves.toSources")}</Link>
         </p>
       ) : null}
       {head.error && !head.data ? <ErrorNote message={head.error} /> : null}
@@ -211,26 +215,27 @@ export function HostCves({ host, initialFilter, notice, details }: { host: Host;
       </p>
       <div
         role="img"
-        aria-label={sc ? `Verteilung: ${numbers.open} offen, ${numbers.reboot} Neustart nötig, ${numbers.fixed} gefixt${host.is_proxmox ? `, ${numbers.unknown} manuell zu prüfen` : ""}` : "Verteilung wird geladen"}
+        aria-label={sc ? t("hosts.cves.dist", { open: numbers.open, reboot: numbers.reboot, fixed: numbers.fixed, manual: host.is_proxmox ? t("hosts.cves.distManual", { n: numbers.unknown }) : "" }) : t("hosts.cves.distLoading")}
         className="mb-3 flex h-2.5 w-full overflow-hidden rounded-xs bg-sunk"
       >
         {segments.map((sg) => (
-          <span key={sg.tile} style={{ width: `${sg.pct}%` }} className={`${TONE_BG[TILE_META[sg.tile].tone]} ${sg.tile === "unknown" ? "opacity-60" : ""}`} title={`${TILE_META[sg.tile].word}: ${sg.count}`} />
+          <span key={sg.tile} style={{ width: `${sg.pct}%` }} className={`${TONE_BG[TILE_META[sg.tile].tone]} ${sg.tile === "unknown" ? "opacity-60" : ""}`} title={`${t(TILE_META[sg.tile].word)}: ${sg.count}`} />
         ))}
       </div>
       {/* Feste Spaltenzahl je Breite (auto-fit ergäbe bei 768–1279 px drei Spalten statt 2x2); Mindestbreite 200 px, wo sie passt. Mit der 20-rem-Spalte rechts (ab 1280 px, Variante side) sind die Kacheln nur 161–200 px breit: dort minmax(0,1fr), sonst liefe das Raster über. */}
-      <div className="mb-2 grid grid-cols-[minmax(200px,1fr)] gap-2 min-[640px]:grid-cols-[repeat(2,minmax(200px,1fr))] side:grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))]" role="group" aria-label="CVE-Zustände">
-        {bigTiles.map((t) => (
+      <div className="mb-2 grid grid-cols-[minmax(200px,1fr)] gap-2 min-[640px]:grid-cols-[repeat(2,minmax(200px,1fr))] side:grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))]" role="group" aria-label={t("hosts.cves.states")}>
+        {bigTiles.map((tl) => (
           <TileButton
-            key={t}
-            t={t}
-            n={numbers[t]}
-            active={tile === t}
+            key={tl}
+            tl={tl}
+            n={numbers[tl]}
+            active={tile === tl}
             loaded={Boolean(sc)}
             onPick={pick}
-            line={TILE_META[t].line(newest)}
-            sub={t === "open" ? openSub(head.data?.open_with_fix ?? 0, notice.restricted) : null}
-            warn={t === "open" && notice.restricted}
+            line={TILE_META[tl].line(newest)}
+            sub={tl === "open" ? openSub(head.data?.open_with_fix ?? 0, notice.restricted) : null}
+            subHint={tl === "open" && (head.data?.open_with_fix ?? 0) > 0}
+            warn={tl === "open" && notice.restricted}
           />
         ))}
       </div>
@@ -249,21 +254,21 @@ export function HostCves({ host, initialFilter, notice, details }: { host: Host;
           aria-hidden={!compact}
           className={`absolute inset-x-0 top-0 flex flex-wrap items-center gap-1.5 border-b border-line bg-bg px-1 py-1 shadow-sm ${compact ? "" : "invisible"}`}
           role="group"
-          aria-label="Zusammenfassung"
+          aria-label={t("hosts.cves.summary")}
         >
-          {bigTiles.map((t) => (
+          {bigTiles.map((tl) => (
             <button
-              key={t}
+              key={tl}
               type="button"
-              aria-pressed={tile === t}
-              onClick={() => pick(t)}
-              className={`inline-flex h-6 items-center gap-1 rounded-xs border px-1.5 text-xs font-medium max-md:h-11 max-md:px-3 max-md:text-sm ${tile === t ? `border-2 ${TONE_BORDER[TILE_META[t].tone]} bg-sunk` : "border-line bg-surface hover:bg-sunk"}`}
+              aria-pressed={tile === tl}
+              onClick={() => pick(tl)}
+              className={`inline-flex h-6 items-center gap-1 rounded-xs border px-1.5 text-xs font-medium max-md:h-11 max-md:px-3 max-md:text-sm ${tile === tl ? `border-2 ${TONE_BORDER[TILE_META[tl].tone]} bg-sunk` : "border-line bg-surface hover:bg-sunk"}`}
             >
-              <span className={TONE_TEXT[TILE_META[t].tone]}>
-                <Icon name={t === "open" && notice.restricted ? "warn" : TILE_META[t].icon} size={14} />
+              <span className={TONE_TEXT[TILE_META[tl].tone]}>
+                <Icon name={tl === "open" && notice.restricted ? "warn" : TILE_META[tl].icon} size={14} />
               </span>
-              {TILE_META[t].word} <span className="tabular-nums font-semibold">{sc ? numbers[t] : "…"}</span>
-              {tile === t ? <Icon name="ok" size={14} /> : null}
+              {t(TILE_META[tl].word)} <span className="tabular-nums font-semibold">{sc ? numbers[tl] : "…"}</span>
+              {tile === tl ? <Icon name="ok" size={14} /> : null}
             </button>
           ))}
         </div>
@@ -272,20 +277,20 @@ export function HostCves({ host, initialFilter, notice, details }: { host: Host;
       <div className="mb-2 flex flex-wrap items-center gap-2">
         {/* max-w-full: Das Feld ist 16 rem breit; ohne Grenze am Label wäre max-w-full am Feld wirkungslos (Label wächst mit). */}
         <label className="flex max-w-full items-center gap-2 text-xs text-fg2">
-          <span className="sr-only">CVEs dieses Hosts durchsuchen</span>
+          <span className="sr-only">{t("hosts.cves.search")}</span>
           <input
             type="search"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="CVE-ID oder Text suchen"
-            aria-label="CVEs dieses Hosts durchsuchen"
+            placeholder={t("hosts.cves.searchPlaceholder")}
+            aria-label={t("hosts.cves.search")}
             className="min-h-8 w-64 max-w-full rounded-[3px] border border-control bg-sunk px-2 py-1 text-sm text-fg placeholder:text-fg3 max-md:min-h-11"
           />
         </label>
-        <FilterGroup label="Level-Filter" options={LEVEL_FILTERS.map((f) => ({ id: f.min, label: f.label }))} value={levelMin} onChange={setLevelMin} />
+        <FilterGroup label={t("hosts.cves.levelFilter")} options={LEVEL_FILTERS.map((f) => ({ id: f.min, label: t(f.label) }))} value={levelMin} onChange={setLevelMin} />
         {tile === "fixed" && (groups.data?.groups.length ?? 0) > 1 ? (
           <button type="button" className="ml-auto text-xs underline max-md:min-h-11 max-md:min-w-11" onClick={() => setShowAllFixed((v) => !v)}>
-            {showAllFixed ? "Alle zuklappen" : "Alle anzeigen"}
+            {t(showAllFixed ? "hosts.cves.collapseAll" : "hosts.cves.expandAll")}
           </button>
         ) : null}
       </div>
@@ -298,7 +303,7 @@ export function HostCves({ host, initialFilter, notice, details }: { host: Host;
                 <span className="text-warn">
                   <Icon name="reboot" size={14} />
                 </span>
-                Ein Neustart behebt alle diese CVEs.
+                {t("hosts.cves.rebootFixes")}
               </p>
             ) : null}
             <GroupedList
@@ -310,19 +315,19 @@ export function HostCves({ host, initialFilter, notice, details }: { host: Host;
               expandAll={showAllFixed}
               proxmox={host.is_proxmox}
               onOpen={setDetail}
-              empty={tile === "reboot" ? "Kein Neustart nötig: kein Fix wartet auf einen Neustart." : "Noch keine gefixten CVEs gespeichert."}
+              empty={tile === "reboot" ? t("hosts.cves.emptyReboot") : t("hosts.cves.emptyFixed")}
             />
           </>
         ) : (
           <CveList
-            title={TILE_META[tile].word}
+            title={t(TILE_META[tile].word)}
             state={list}
             proxmox={host.is_proxmox}
             variant={tile === "open" ? "open" : "plain"}
             onOpen={setDetail}
             onMore={() => setLimit((l) => l + PAGE)}
             expected={sc ? numbers[tile] : null}
-            empty={tile === "open" ? (notice.restricted ? "Keine offenen CVEs bekannt, aber die Quelle ist unvollständig." : "Keine offenen CVEs. Für den laufenden Kernel ist keine CVE ohne installierten Fix bekannt.") : host.is_proxmox ? "Setze CVEs auf die Watchlist, dann erscheinen sie hier als „manuell prüfen“." : "Keine Einträge für diese Auswahl."}
+            empty={tile === "open" ? (notice.restricted ? t("hosts.sum.noneRestricted") : t("hosts.cves.emptyOpen")) : host.is_proxmox ? t("hosts.cves.emptyProxmox") : t("hosts.cves.emptySel")}
           />
         )}
       </div>
@@ -335,32 +340,33 @@ export function HostCves({ host, initialFilter, notice, details }: { host: Host;
 }
 
 function openSub(withFix: number, restricted: boolean): string {
-  const base = withFix > 0 ? `${withFix} davon mit Fix im Archiv` : "Fix noch nicht verfügbar";
-  return restricted ? `${base} · kann unvollständig sein` : base;
+  const base = withFix > 0 ? tr("hosts.cves.subFix", { n: withFix }) : tr("hosts.cves.subNoFix");
+  return restricted ? `${base}${tr("hosts.cves.subMaybe")}` : base;
 }
 
-function TileButton({ t, n, active, loaded, onPick, line, sub, warn }: { t: Tile; n: number; active: boolean; loaded: boolean; onPick: (t: Tile) => void; line: React.ReactNode; sub: string | null; warn: boolean }) {
-  const m = TILE_META[t];
+function TileButton({ tl, n, active, loaded, onPick, line, sub, subHint, warn }: { tl: Tile; n: number; active: boolean; loaded: boolean; onPick: (t: Tile) => void; line: React.ReactNode; sub: string | null; subHint: boolean; warn: boolean }) {
+  const t = useT();
+  const m = TILE_META[tl];
   return (
     <button
       type="button"
       aria-pressed={active}
-      onClick={() => onPick(t)}
+      onClick={() => onPick(tl)}
       className={`flex min-w-0 flex-col gap-0.5 rounded-xs border bg-surface px-3 py-2 text-left hover:bg-sunk max-md:min-h-11 ${active ? `border-2 ${TONE_BORDER[m.tone]} bg-sunk` : "border-line"}`}
     >
       <span className={`flex flex-wrap items-center gap-x-1.5 text-sm font-semibold ${TONE_TEXT[m.tone]}`}>
         <Icon name={warn ? "warn" : m.icon} size={16} />
-        {m.word}
+        {t(m.word)}
         {active ? (
           <span className="ml-auto inline-flex items-center gap-0.5 text-xs font-medium text-fg2">
-            <Icon name="ok" size={14} /> Angezeigt
+            <Icon name="ok" size={14} /> {t("hosts.cves.shown")}
           </span>
         ) : null}
       </span>
-      <span className={`text-2xl font-semibold leading-none tabular-nums ${loaded && n === 0 && !active ? "text-fg3" : "text-fg"}`}>{loaded ? n.toLocaleString("de-DE") : "…"}</span>
+      <span className={`text-2xl font-semibold leading-none tabular-nums ${loaded && n === 0 && !active ? "text-fg3" : "text-fg"}`}>{loaded ? num(n) : "…"}</span>
       <span className="text-xs text-fg2">{line}</span>
       {sub ? (
-        <span className="text-xs text-fg3" title={t === "open" && /Fix im Archiv/.test(sub) ? UPDATE_HINT : undefined}>
+        <span className="text-xs text-fg3" title={tl === "open" && subHint ? updateHint() : undefined}>
           {sub}
         </span>
       ) : null}
@@ -417,18 +423,19 @@ function gridStyle(variant: "open" | "plain" | "group"): React.CSSProperties {
   return { "--cols": gridCols(variant), "--cols-wide": gridCols(variant, true) } as React.CSSProperties;
 }
 function ListHead({ variant }: { variant: "open" | "plain" | "group" }) {
+  const t = useT();
   return (
     <div className="mb-px hidden items-center gap-2 px-2 text-xs font-semibold text-fg3 md:grid md:[grid-template-columns:var(--cols)] wide:[grid-template-columns:var(--cols-wide)]" style={gridStyle(variant)}>
       <span>CVE</span>
-      <span>Level</span>
-      <span>Beschreibung</span>
-      {variant !== "group" ? <span>Status</span> : null}
-      {variant !== "open" ? <span>Fix-Version</span> : null}
-      {variant === "open" ? <span className="hidden wide:inline">Fix-Version</span> : null}
-      <span className="hidden wide:inline">Paket</span>
-      <span className="hidden wide:inline">Quelle</span>
-      <span>Seit</span>
-      <span className="sr-only">Details</span>
+      <span>{t("cves.list.colLevel")}</span>
+      <span>{t("cves.list.colDesc")}</span>
+      {variant !== "group" ? <span>{t("hosts.list.colStatus")}</span> : null}
+      {variant !== "open" ? <span>{t("cves.detail.colFix")}</span> : null}
+      {variant === "open" ? <span className="hidden wide:inline">{t("cves.detail.colFix")}</span> : null}
+      <span className="hidden wide:inline">{t("cves.detail.colPackage")}</span>
+      <span className="hidden wide:inline">{t("cves.src.colSource")}</span>
+      <span>{t("hosts.overview.since")}</span>
+      <span className="sr-only">{t("cves.src.colDetails")}</span>
     </div>
   );
 }
@@ -436,6 +443,7 @@ function ListHead({ variant }: { variant: "open" | "plain" | "group" }) {
 const LIST_MAX = "clamp(12rem, calc(100dvh - 22rem), 56rem)";
 
 function CveList({ title, state, proxmox, variant, onOpen, onMore, empty, expected }: { expected: number | null; title: string; state: ReturnType<typeof useApi<HostCvesResponse>>; proxmox: boolean; variant: "open" | "plain"; onOpen: (c: HostCve) => void; onMore: () => void; empty: string }) {
+  const t = useT();
   const items = useMemo(() => state.data?.items ?? [], [state.data]);
   const total = state.data?.total ?? 0;
   const [box, setBox] = useState<HTMLDivElement | null>(null);
@@ -445,12 +453,12 @@ function CveList({ title, state, proxmox, variant, onOpen, onMore, empty, expect
   return (
     <div ref={setBox} className="min-w-0">
       <h3 className="mb-1 flex items-baseline gap-2 text-sm font-semibold">
-        {title} <span className="tabular-nums text-xs font-normal text-fg3">{loading ? "…" : total.toLocaleString("de-DE")}</span>
+        {title} <span className="tabular-nums text-xs font-normal text-fg3">{loading ? "…" : num(total)}</span>
       </h3>
       {narrow ? null : <ListHead variant={variant} />}
       {loading ? (
         <div className="rounded-xs border border-line bg-surface p-3 text-xs text-fg3" style={{ height: expected === null ? "8rem" : `min(${Math.max(expected, 1) * rowH + 4}px, ${LIST_MAX})` }}>
-          Lädt …
+          {t("hosts.cves.loading")}
         </div>
       ) : items.length === 0 ? (
         <p className="rounded-xs border border-line bg-surface p-3 text-sm text-fg2">{empty}</p>
@@ -458,13 +466,13 @@ function CveList({ title, state, proxmox, variant, onOpen, onMore, empty, expect
         <VirtualRows
           items={items}
           rowH={rowH}
-          label={`${title}, Liste`}
+          label={t("hosts.cves.listLabel", { title })}
           render={(c, style) => <Row key={c.cve_id} c={c} h={rowH} narrow={narrow} variant={variant} proxmox={proxmox} onOpen={onOpen} style={style} />}
         />
       )}
       {rest > 0 ? (
         <button type="button" className="mt-1 text-xs underline max-md:min-h-11 max-md:min-w-11" onClick={onMore}>
-          {rest} weitere anzeigen
+          {t("hosts.cves.showMore", { n: rest })}
         </button>
       ) : null}
     </div>
@@ -472,9 +480,10 @@ function CveList({ title, state, proxmox, variant, onOpen, onMore, empty, expect
 }
 
 function GroupedList({ kind, hostId, state, q, lvl, expandAll, proxmox, onOpen, empty }: { kind: "reboot" | "fixed"; hostId: number; state: ReturnType<typeof useApi<HostCveGroupsResponse>>; q: string; lvl: string; expandAll: boolean; proxmox: boolean; onOpen: (c: HostCve) => void; empty: string }) {
+  const t = useT();
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const groups = state.data?.groups ?? [];
-  if (!state.data) return <div className="rounded-xs border border-line bg-surface p-3 text-xs text-fg3">Lädt …</div>;
+  if (!state.data) return <div className="rounded-xs border border-line bg-surface p-3 text-xs text-fg3">{t("hosts.cves.loading")}</div>;
   if (groups.length === 0) return <p className="rounded-xs border border-line bg-surface p-3 text-sm text-fg2">{empty}</p>;
   const key = (g: { fix_version: string | null }) => g.fix_version ?? "";
   // Neustart: bei nur einer Gruppe steht sie sofort offen; Gefixt bleibt eingeklappt.
@@ -500,7 +509,7 @@ function GroupedList({ kind, hostId, state, q, lvl, expandAll, proxmox, onOpen, 
                 <span>
                   {g.fix_version ? (
                     <>
-                      Behoben in <Mono>{g.fix_version}</Mono>: {g.count.toLocaleString("de-DE")} {g.count === 1 ? "CVE" : "CVEs"}
+                      {t("hosts.cves.fixedIn")} <Mono>{g.fix_version}</Mono>: {num(g.count)} {g.count === 1 ? "CVE" : "CVEs"}
                     </>
                   ) : (
                     groupTitle(null, g.count)
@@ -519,6 +528,7 @@ function GroupedList({ kind, hostId, state, q, lvl, expandAll, proxmox, onOpen, 
 }
 
 function GroupItems({ hostId, kind, fix, count, q, lvl, proxmox, onOpen }: { hostId: number; kind: "reboot" | "fixed"; fix: string | null; count: number; q: string; lvl: string; proxmox: boolean; onOpen: (c: HostCve) => void }) {
+  const t = useT();
   const [limit, setLimit] = useState(GROUP_PAGE);
   // Einträge ohne Fix-Version haben keinen Gruppenfilter; sie stehen in der Statusliste.
   const fv = fix ? `&fix_version=${encodeURIComponent(fix)}` : "";
@@ -528,7 +538,7 @@ function GroupItems({ hostId, kind, fix, count, q, lvl, proxmox, onOpen }: { hos
   const { narrow, rowH } = useRows(box);
   const items = s.data?.items ?? [];
   const rest = (s.data?.total ?? count) - items.length;
-  if (!s.data) return <div className="border-t border-line p-2 text-xs text-fg3">Lädt …</div>;
+  if (!s.data) return <div className="border-t border-line p-2 text-xs text-fg3">{t("hosts.cves.loading")}</div>;
   const h = `${Math.min(Math.max(items.length, 1), 12) * rowH + 4}px`;
   return (
     <div ref={setBox} className="border-t border-line p-1">
@@ -537,12 +547,12 @@ function GroupItems({ hostId, kind, fix, count, q, lvl, proxmox, onOpen }: { hos
         items={items}
         rowH={rowH}
         height={h}
-        label={`${fix ?? "Ohne Fix-Version"}, Liste`}
+        label={t("hosts.cves.listLabel", { title: fix ?? t("hosts.cves.noFixVersion") })}
         render={(c, style) => <Row key={c.cve_id} c={c} h={rowH} narrow={narrow} variant="group" proxmox={proxmox} onOpen={onOpen} style={style} />}
       />
       {rest > 0 ? (
         <button type="button" className="mt-1 text-xs underline max-md:min-h-11 max-md:min-w-11" onClick={() => setLimit((l) => l + GROUP_PAGE)}>
-          {rest} weitere anzeigen
+          {t("hosts.cves.showMore", { n: rest })}
         </button>
       ) : null}
     </div>
@@ -550,19 +560,20 @@ function GroupItems({ hostId, kind, fix, count, q, lvl, proxmox, onOpen }: { hos
 }
 
 function Row({ c, h, narrow, variant, proxmox, onOpen, style }: { c: HostCve; h: number; narrow: boolean; variant: "open" | "plain" | "group"; proxmox: boolean; onOpen: (c: HostCve) => void; style?: React.CSSProperties }) {
+  const t = useT();
   const full = c.description ?? c.reason;
   const text = shortText(full) || c.reason;
   const st = CVE_STATUS[c.status];
-  const statusLabel = proxmox && c.status === "unknown" ? (c.reviewed_at ? "Manuell geprüft" : "Manuell prüfen") : c.status === "vulnerable" || c.status === "fix_pending" ? openStatusWord(c) : shortLabel(c.status);
+  const statusLabel = proxmox && c.status === "unknown" ? (c.reviewed_at ? t("hosts.cves.reviewed") : t("hosts.cves.tile.unknown")) : c.status === "vulnerable" || c.status === "fix_pending" ? openStatusWord(c) : shortLabel(c.status);
   const lvlTone = c.level >= 8 ? "text-crit" : c.level >= 5 ? "text-warn" : "text-fg2";
   const link = (
     <Link href={`/cves/${c.cve_id}`} className="mono inline-flex items-center gap-1 font-medium max-md:min-h-11" onPointerEnter={() => prefetchApi(`/cves/${c.cve_id}`)} onFocus={() => prefetchApi(`/cves/${c.cve_id}`)}>
       {c.cve_id}
-      {c.watched ? <Marker>Watchlist</Marker> : null}
+      {c.watched ? <Marker>{t("cves.detail.watchlist")}</Marker> : null}
     </Link>
   );
   const more = (
-    <button type="button" onClick={() => onOpen(c)} aria-label={`Details zu ${c.cve_id}`} className="inline-flex size-6 shrink-0 items-center justify-center rounded-xs border border-control text-fg2 hover:bg-sunk max-md:size-11">
+    <button type="button" onClick={() => onOpen(c)} aria-label={t("hosts.cves.detailsOf", { id: c.cve_id })} className="inline-flex size-6 shrink-0 items-center justify-center rounded-xs border border-control text-fg2 hover:bg-sunk max-md:size-11">
       <span aria-hidden="true">⋯</span>
     </button>
   );
@@ -572,8 +583,8 @@ function Row({ c, h, narrow, variant, proxmox, onOpen, style }: { c: HostCve; h:
   const fixCell = !c.fix_version ? (
     <span className="text-fg3">–</span>
   ) : fk.kind === "announced" ? (
-    <span className="text-fg3" title="Angekündigt, noch nicht als veröffentlicht bestätigt">
-      <Mono>{c.fix_version}</Mono> (angekündigt)
+    <span className="text-fg3" title={t("hosts.cves.announcedTitle")}>
+      <Mono>{c.fix_version}</Mono> {t("hosts.cves.announcedParen")}
     </span>
   ) : (
     <Mono>{c.fix_version}</Mono>
@@ -586,7 +597,7 @@ function Row({ c, h, narrow, variant, proxmox, onOpen, style }: { c: HostCve; h:
         <span className={`font-medium ${lvlTone}`}>{levelWord(c.level)}</span>
         <span className="ml-auto">{more}</span>
         <span className="basis-full truncate text-fg3" title={full}>
-          {[variant !== "group" ? statusLabel : null, c.fix_version ? (fk.kind === "announced" ? `${c.fix_version} (angekündigt)` : c.fix_version) : null, `seit ${since(c.published_at)}`].filter(Boolean).join(" · ")}
+          {[variant !== "group" ? statusLabel : null, c.fix_version ? (fk.kind === "announced" ? `${c.fix_version} ${t("hosts.cves.announcedParen")}` : c.fix_version) : null, t("hosts.cves.sinceDate", { d: since(c.published_at) })].filter(Boolean).join(" · ")}
         </span>
       </li>
     );
@@ -594,7 +605,7 @@ function Row({ c, h, narrow, variant, proxmox, onOpen, style }: { c: HostCve; h:
   return (
     <li style={{ height: h, ...gridStyle(variant), ...style }} className="grid items-center gap-2 border-b border-line px-2 text-xs [grid-template-columns:var(--cols)] last:border-b-0 wide:[grid-template-columns:var(--cols-wide)]">
       {link}
-      <span className={`font-medium ${lvlTone}`} title={c.level ? `Level ${c.level}/10` : undefined}>
+      <span className={`font-medium ${lvlTone}`} title={c.level ? t("cves.list.levelOf", { n: c.level }) : undefined}>
         {levelWord(c.level)}
         {c.level ? <span className="ml-1 tabular-nums text-fg3">{c.level}</span> : null}
       </span>
@@ -602,7 +613,7 @@ function Row({ c, h, narrow, variant, proxmox, onOpen, style }: { c: HostCve; h:
         {text}
       </span>
       {variant !== "group" ? (
-        <span className="min-w-0" title={c.status === "vulnerable" && fk.kind === "released" ? UPDATE_HINT : undefined}>
+        <span className="min-w-0" title={c.status === "vulnerable" && fk.kind === "released" ? updateHint() : undefined}>
           <StatusBadge info={st} label={statusLabel} />
         </span>
       ) : null}
@@ -620,10 +631,11 @@ function Row({ c, h, narrow, variant, proxmox, onOpen, style }: { c: HostCve; h:
 
 /** Kurze Chip-Beschriftungen für die dichte Zeile; Icon + Text, nie nur Farbe. */
 function shortLabel(s: CveStatus): string {
-  return s === "fixed_installed_reboot_required" ? "Neustart nötig" : CVE_STATUS[s].label;
+  return s === "fixed_installed_reboot_required" ? tr("hosts.list.rebootNeeded") : CVE_STATUS[s].label;
 }
 
 function Detail({ c, host, running, busy, onReview }: { c: HostCve; host: Host; running: string | null; busy: boolean; onReview: (v: boolean) => void }) {
+  const t = useT();
   const fix = fixInfo(c);
   // Zweite Quelle neben dem Tracker: die Paketliste des letzten Reports (apt-Kandidaten des Hosts); nur bei angekündigtem Fix nötig.
   const updates = useApi<{ items: UpdateItem[] | null }>(fix.kind === "announced" ? `/hosts/${host.id}/updates` : null, 0);
@@ -631,33 +643,33 @@ function Detail({ c, host, running, busy, onReview }: { c: HostCve; host: Host; 
   return (
     <div className="space-y-3 text-sm">
       <p className="flex flex-wrap items-center gap-2">
-        <StatusBadge info={CVE_STATUS[c.status]} label={host.is_proxmox && c.status === "unknown" ? "Manuell prüfen" : undefined} />
+        <StatusBadge info={CVE_STATUS[c.status]} label={host.is_proxmox && c.status === "unknown" ? t("hosts.cves.tile.unknown") : undefined} />
         <Link href={`/cves/${c.cve_id}`} className="mono">
-          Zur CVE-Seite
+          {t("hosts.cves.toCve")}
         </Link>
-        {c.level ? <span className="text-xs text-fg3">Level {c.level}/10</span> : null}
+        {c.level ? <span className="text-xs text-fg3">{t("cves.list.levelOf", { n: c.level })}</span> : null}
       </p>
       <p className="text-fg2">{hostState(c, running, host.is_proxmox)}</p>
       {c.status === "vulnerable" && fix.kind === "released" ? (
         <p role="note" className="border-l-4 border-accent bg-sunk px-3 py-1.5">
-          <strong className="font-semibold">Fix im Archiv{c.sources.length ? ` (Paket ${[...new Set(c.sources.map((x) => x.package))].join(", ")}, ab ${fix.version})` : ` ab ${fix.version}`}.</strong> Update einspielen:
-          <CodeField className="my-1" text={UPDATE_CMD} label="Befehl kopieren" />
-          Danach Neustart, falls ein Kernel betroffen ist. Patchwatch führt nichts aus.
+          <strong className="font-semibold">{c.sources.length ? t("hosts.cves.archivePkg", { pkg: [...new Set(c.sources.map((x) => x.package))].join(", "), v: fix.version ?? "" }) : t("hosts.cves.archiveFrom", { v: fix.version ?? "" })}</strong> {t("hosts.cves.applyUpdate")}
+          <CodeField className="my-1" text={UPDATE_CMD} label={t("common.copyCommand")} />
+          {t("hosts.cves.afterReboot")}
         </p>
       ) : null}
       {c.status === "vulnerable" && fix.kind === "announced" ? (
         <div role="note" className="space-y-1 border-l-4 border-warn bg-sunk px-3 py-1.5">
           <p>
-            <strong className="font-semibold">Fix angekündigt, noch nicht bestätigt.</strong>
+            <strong className="font-semibold">{t("hosts.cves.announcedUnconfirmed")}</strong>
           </p>
           {announced.lines.map((l) => (
             <p key={l}>{l}</p>
           ))}
           {announced.aptAvailable ? (
             <>
-              <p>Update einspielen:</p>
-              <CodeField text={UPDATE_CMD} label="Befehl kopieren" />
-              <p>Danach Neustart, falls ein Kernel betroffen ist. Patchwatch führt nichts aus.</p>
+              <p>{t("hosts.cves.applyUpdate")}</p>
+              <CodeField text={UPDATE_CMD} label={t("common.copyCommand")} />
+              <p>{t("hosts.cves.afterReboot")}</p>
             </>
           ) : null}
         </div>
@@ -671,11 +683,11 @@ function Detail({ c, host, running, busy, onReview }: { c: HostCve; host: Host; 
           <table className="w-full text-xs">
             <thead>
               <tr className="text-left text-fg3">
-                <th className="pr-3 font-semibold">Quelle</th>
-                <th className="pr-3 font-semibold">Release</th>
-                <th className="pr-3 font-semibold">Paket</th>
-                <th className="pr-3 font-semibold">Status</th>
-                <th className="font-semibold">Fix-Version</th>
+                <th className="pr-3 font-semibold">{t("cves.src.colSource")}</th>
+                <th className="pr-3 font-semibold">{t("cves.detail.colRelease")}</th>
+                <th className="pr-3 font-semibold">{t("cves.detail.colPackage")}</th>
+                <th className="pr-3 font-semibold">{t("hosts.list.colStatus")}</th>
+                <th className="font-semibold">{t("cves.detail.colFix")}</th>
               </tr>
             </thead>
             <tbody>
@@ -697,8 +709,8 @@ function Detail({ c, host, running, busy, onReview }: { c: HostCve; host: Host; 
         </div>
       ) : null}
       <p className="text-xs text-fg3">
-        Letzte Änderung {absTime(c.computed_at)}
-        {c.source ? <> · Quelle {c.source}</> : null}
+        {t("cves.detail.lastChange")} {absTime(c.computed_at)}
+        {c.source ? <> · {t("cves.src.colSource")} {c.source}</> : null}
       </p>
       <label className="flex min-h-8 items-start gap-2 py-1 max-md:min-h-11 max-md:items-center">
         <input
@@ -707,18 +719,18 @@ function Detail({ c, host, running, busy, onReview }: { c: HostCve; host: Host; 
           checked={Boolean(c.reviewed_at)}
           disabled={busy}
           onChange={(e) => onReview(e.target.checked)}
-          aria-label={`${c.cve_id} manuell geprüft`}
+          aria-label={t("hosts.cves.reviewedAria", { id: c.cve_id })}
         />
         <span>
           {c.reviewed_at ? (
             <>
-              geprüft am {absTime(c.reviewed_at)}
-              {c.reviewed_by ? <span className="text-fg3"> von {c.reviewed_by}</span> : null}
+              {t("hosts.cves.reviewedOn", { t: absTime(c.reviewed_at) })}
+              {c.reviewed_by ? <span className="text-fg3"> {t("hosts.cves.by", { user: c.reviewed_by })}</span> : null}
             </>
           ) : (
-            "Manuell geprüft"
+            t("hosts.cves.reviewed")
           )}
-          <span className="block text-xs text-fg3">Gilt nur für den aktuellen Kernel; der Status ändert sich dadurch nicht.</span>
+          <span className="block text-xs text-fg3">{t("hosts.cves.reviewNote")}</span>
         </span>
       </label>
     </div>

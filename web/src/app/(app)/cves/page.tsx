@@ -21,6 +21,7 @@ import { Dialog } from "@/components/Dialog";
 import { DistroChip } from "@/components/DistroChip";
 import { Popover } from "@/components/Popover";
 import { FeedSources } from "@/components/FeedSources";
+import { num, useT } from "@/i18n";
 
 const PAGE = 100;
 const CVE_RE = /^CVE-\d{4}-\d{4,7}$/;
@@ -33,7 +34,6 @@ function dropFromCache(path: string, id: string) {
   if (cur) cacheSet(path, cur.filter((x) => x.id !== id));
 }
 
-const FIX_LABEL: Record<string, string> = { fixed: "gefixt", open: "offen" };
 const LEGACY_SPLIT: Record<string, { debian: string; ubuntu: string }> = {
   debian_fixed_ubuntu_open: { debian: "fixed", ubuntu: "open" },
   ubuntu_fixed_debian_open: { debian: "open", ubuntu: "fixed" },
@@ -43,13 +43,14 @@ const fixParam = (v: string | null) => (v === "fixed" || v === "open" ? v : "");
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
   useEffect(() => {
-    const t = setTimeout(() => setV(value), ms);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setV(value), ms);
+    return () => clearTimeout(timer);
   }, [value, ms]);
   return v;
 }
 
 function CveView() {
+  const t = useT();
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -121,8 +122,8 @@ function CveView() {
   const [rendered, setRendered] = useState(30);
   useEffect(() => {
     if (rendered >= total) return;
-    const t = setTimeout(() => setRendered((n) => n + 35), 0);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setRendered((n) => n + 35), 0);
+    return () => clearTimeout(timer);
   }, [rendered, total]);
 
   // Zeilen, die in der Watchlist-Ansicht gerade entfernt wurden: "wait" = Hinweis sichtbar, "fade" = blendet aus.
@@ -230,12 +231,12 @@ function CveView() {
     cves.mutate((list) => list.map((x) => (x.id === c.id ? { ...x, watched: want } : x)));
     if (onlyWatch && !want) {
       startHide(c.id, { ...c, watched: false });
-      setAnnounce(`${c.id} von der Watchlist entfernt, Rückgängig möglich`);
+      setAnnounce(t("cves.list.removedAnnounce", { id: c.id }));
     } else if (want && hadHide) {
-      setAnnounce(`${c.id} bleibt auf der Watchlist`);
+      setAnnounce(t("cves.list.keptAnnounce", { id: c.id }));
     }
     try {
-      const what = `${c.id}: Die Watchlist konnte nicht geändert werden. Der Stand wurde zurückgesetzt`;
+      const what = t("cves.list.watchFailed", { id: c.id });
       if (want) await api.put(`/watchlist/${c.id}`, undefined, { what });
       else await api.del(`/watchlist/${c.id}`, { what });
       if (!(onlyWatch && !want)) await refreshRow(c.id).catch(() => undefined);
@@ -261,8 +262,8 @@ function CveView() {
   /** Setzt eine CVE auf die Watchlist. Fehler meldet der API-Client als Toast; Rückgabe: ob es geklappt hat. */
   async function watchId(id: string, note?: string): Promise<boolean> {
     try {
-      await api.put(`/watchlist/${id}`, note ? { note } : {}, { what: "CVE konnte nicht zur Watchlist hinzugefügt werden" });
-      toast.success(`${id} zur Watchlist hinzugefügt.`);
+      await api.put(`/watchlist/${id}`, note ? { note } : {}, { what: t("cves.list.addFailed") });
+      toast.success(t("cves.list.added", { id }));
       await cves.reload();
       return true;
     } catch {
@@ -274,8 +275,8 @@ function CveView() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.closest("input, textarea, select, [contenteditable=true]") || t.closest("dialog"))) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.closest("input, textarea, select, [contenteditable=true]") || el.closest("dialog"))) return;
       e.preventDefault();
       searchRef.current?.focus();
     };
@@ -291,10 +292,10 @@ function CveView() {
   const onlyMineEmpty = cves.data?.length === 0 && !affectsAll && noOtherFilter;
   // „Alle“ ohne weitere Filter und trotzdem leer: es gibt noch gar keine CVE-Daten.
   const noDataAtAll = cves.data?.length === 0 && affectsAll && noOtherFilter;
-  if (distro) chips.push({ key: "distro", label: `Distribution: ${distro === "debian" ? "Debian" : "Ubuntu"}`, remove: () => setParam("distro", null) });
-  if (debianFix) chips.push({ key: "debian", label: `Debian: ${FIX_LABEL[debianFix]}`, remove: () => setParam("debian", null) });
-  if (ubuntuFix) chips.push({ key: "ubuntu", label: `Ubuntu: ${FIX_LABEL[ubuntuFix]}`, remove: () => setParam("ubuntu", null) });
-  if (affectsAll) chips.push({ key: "affects", label: "Betrifft: Alle", remove: () => setParam("affects", null) });
+  if (distro) chips.push({ key: "distro", label: t("cves.list.chipDistro", { name: distro === "debian" ? "Debian" : "Ubuntu" }), remove: () => setParam("distro", null) });
+  if (debianFix) chips.push({ key: "debian", label: `Debian: ${t(debianFix === "fixed" ? "cves.list.fixed" : "cves.list.open")}`, remove: () => setParam("debian", null) });
+  if (ubuntuFix) chips.push({ key: "ubuntu", label: `Ubuntu: ${t(ubuntuFix === "fixed" ? "cves.list.fixed" : "cves.list.open")}`, remove: () => setParam("ubuntu", null) });
+  if (affectsAll) chips.push({ key: "affects", label: t("cves.list.chipAffects"), remove: () => setParam("affects", null) });
   const resetAll = () => {
     setQInput("");
     router.replace(pathname, { scroll: false });
@@ -310,16 +311,16 @@ function CveView() {
   return (
     <>
       <PageHeader
-        title="CVEs"
+        title={t("cves.list.title")}
         count={
           <span data-testid="affects-count">
             {scopeCount.data ? (
               <>
                 {affectingShort(scopeCount.data.affecting)}
-                {totalLabel !== null ? ` · ${totalLabel.toLocaleString("de-DE")} insgesamt` : ""}
+                {totalLabel !== null ? ` · ${t("cves.list.total", { n: num(totalLabel) })}` : ""}
               </>
             ) : (
-              "CVEs werden gezählt …"
+              t("cves.list.counting")
             )}
           </span>
         }
@@ -327,7 +328,7 @@ function CveView() {
           parts.length > 0 ? (
             <p className="m-0" aria-live="polite" data-testid="cve-stats">
               {parts.join(" · ")}
-              {truncated ? <span className="text-fg3"> (in den ersten {cves.data?.length} der Liste)</span> : null}
+              {truncated ? <span className="text-fg3"> {t("cves.list.firstN", { n: cves.data?.length ?? 0 })}</span> : null}
             </p>
           ) : (
             <span data-testid="cve-stats" className="hidden" />
@@ -338,36 +339,36 @@ function CveView() {
 
       <section aria-labelledby="wl-h">
         <h2 id="wl-h" className="sr-only">
-          CVE-Liste
+          {t("cves.list.listH")}
         </h2>
         <div className="sr-only" role="status" aria-live="polite">{announce}</div>
 
         {/* Werkzeugleiste: Suche, Filter, Watchlist-Stern, „+ CVE beobachten“; alle gleich hoch (32 px, mobil 44 px). */}
-        <div id="cve-filters" role="search" aria-label="CVEs suchen und filtern" className="mb-2 flex flex-wrap items-center gap-2">
+        <div id="cve-filters" role="search" aria-label={t("cves.list.searchFilter")} className="mb-2 flex flex-wrap items-center gap-2">
           <TextInput
             ref={searchRef}
             type="search"
-            aria-label="Suche nach CVE-ID oder Text"
-            title="Tastenkürzel: /"
+            aria-label={t("cves.list.searchAria")}
+            title={t("cves.list.shortcut")}
             value={qInput}
             onChange={(e) => setQInput(e.target.value)}
-            placeholder="CVE-ID oder Text (Taste /)"
+            placeholder={t("cves.list.searchPlaceholder")}
             className={`${SEARCH_H} min-w-0 basis-full md:basis-64 md:flex-1 md:max-w-xl`}
           />
           <Popover
-            label="Filter"
+            label={t("cves.list.filter")}
             width={300}
-            trigger={(t) => (
+            trigger={(tg) => (
               <Button
-                ref={t.ref}
+                ref={tg.ref}
                 className="min-w-0"
-                aria-haspopup={t["aria-haspopup"]}
-                aria-expanded={t["aria-expanded"]}
-                aria-controls={t["aria-controls"]}
-                onClick={t.toggle}
+                aria-haspopup={tg["aria-haspopup"]}
+                aria-expanded={tg["aria-expanded"]}
+                aria-controls={tg["aria-controls"]}
+                onClick={tg.toggle}
               >
                 <NavIcon name="filter" />
-                Filter{deviations > 0 ? <span className="tabular-nums" aria-label={`, ${deviations} aktiv`}> {deviations}</span> : null}
+                {t("cves.list.filter")}{deviations > 0 ? <span className="tabular-nums" aria-label={t("cves.list.activeAria", { n: deviations })}> {deviations}</span> : null}
               </Button>
             )}
           >
@@ -391,23 +392,23 @@ function CveView() {
             size="icon"
             variant={onlyWatch ? "active" : "default"}
             aria-pressed={onlyWatch}
-            aria-label="Nur Watchlist"
-            title={onlyWatch ? "Nur Watchlist: an (alle CVEs anzeigen)" : "Nur Watchlist anzeigen"}
+            aria-label={t("cves.list.onlyWatch")}
+            title={onlyWatch ? t("cves.list.onlyWatchOn") : t("cves.list.onlyWatchShow")}
             onClick={() => setWatchFilter(!onlyWatch)}
           >
             <NavIcon name={onlyWatch ? "star-fill" : "star"} />
           </Button>
           <Button className="ml-auto min-w-0" onClick={() => { setWatchKey((k) => k + 1); setWatching(true); }}>
             <NavIcon name="plus" />
-            CVE beobachten
+            {t("cves.list.watch")}
           </Button>
         </div>
 
         {chips.length > 0 ? (
-          <ul aria-label="Aktive Filter" className="mb-2 flex flex-wrap items-center gap-2">
+          <ul aria-label={t("cves.list.activeFilters")} className="mb-2 flex flex-wrap items-center gap-2">
             {chips.map((c) => (
               <li key={c.key}>
-                <button type="button" onClick={c.remove} aria-label={`${c.label} entfernen`} className="inline-flex min-h-7 items-center gap-1.5 rounded-sm border border-line bg-sunk px-2 text-xs text-fg hover:border-control max-md:min-h-11">
+                <button type="button" onClick={c.remove} aria-label={t("cves.list.removeChip", { label: c.label })} className="inline-flex min-h-7 items-center gap-1.5 rounded-sm border border-line bg-sunk px-2 text-xs text-fg hover:border-control max-md:min-h-11">
                   {c.label}
                   <NavIcon name="close" size={12} />
                 </button>
@@ -416,7 +417,7 @@ function CveView() {
             {chips.length > 1 ? (
               <li>
                 <button type="button" onClick={resetAll} className="inline-flex min-h-7 items-center px-1 text-xs text-accent underline max-md:min-h-11">
-                  Alle zurücksetzen
+                  {t("cves.list.resetAll")}
                 </button>
               </li>
             ) : null}
@@ -424,10 +425,10 @@ function CveView() {
         ) : null}
         {suggest ? (
           <p className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg2" data-testid="watch-suggest">
-            {suggest} steht nicht in der Liste.
+            {t("cves.list.notInList", { id: suggest })}
             <Button className="min-h-8 min-w-0" onClick={() => void watchId(suggest)}>
               <NavIcon name="star" />
-              {suggest} beobachten
+              {t("cves.list.watchId", { id: suggest })}
             </Button>
           </p>
         ) : null}
@@ -438,31 +439,30 @@ function CveView() {
         {!cves.data || (cves.stale && cves.data.length === 0) ? (
           <TableSkeleton what="CVEs" />
         ) : cves.data.length === 0 ? (
-          <Empty title={onlyMineEmpty ? "Keine CVE betrifft deine Hosts" : noDataAtAll ? "Noch keine CVE-Daten" : filtered ? "Keine passenden CVEs" : "Noch keine CVE-Daten"}>
+          <Empty title={onlyMineEmpty ? t("cves.list.emptyMine") : noDataAtAll ? t("cves.list.emptyNoData") : filtered ? t("cves.list.emptyNoMatch") : t("cves.list.emptyNoData")}>
             {onlyMineEmpty ? (
               <>
-                <span className="block">Gut so: Zu deinen Hosts gibt es zurzeit keine CVE mit verwundbarem Zustand, angekündigtem Fix oder nötigem Neustart.</span>
+                <span className="block">{t("cves.list.emptyMineText")}</span>
                 <span className="mt-2 flex flex-wrap justify-center gap-3">
                   <button type="button" onClick={() => setParam("affects", "all")} className="text-accent underline max-md:min-h-11">
-                    Alle CVEs anzeigen
+                    {t("cves.list.showAll")}
                   </button>
                 </span>
               </>
             ) : filtered && !noDataAtAll ? (
               <>
                 <span className="block">
-                  Aktive Filter: {chips.length > 0 ? chips.map((c) => c.label).join(", ") : "keine"}.
+                  {t("cves.list.activeList", { list: chips.length > 0 ? chips.map((c) => c.label).join(", ") : t("cves.list.none") })}
                 </span>
                 <span className="mt-2 flex flex-wrap justify-center gap-3">
                   <button type="button" onClick={resetAll} className="text-accent underline max-md:min-h-11">
-                    Filter zurücksetzen
+                    {t("cves.list.resetFilter")}
                   </button>
                 </span>
               </>
             ) : (
               <>
-                Sobald ein Feed erfolgreich abgerufen wurde, erscheinen die CVEs hier. Prüfe den Feed-Zustand oben oder rufe die Feeds mit „Jetzt
-                abrufen“ ab.
+                {t("cves.list.noDataText")}
               </>
             )}
           </Empty>
@@ -470,17 +470,17 @@ function CveView() {
           <>
             <div className="updatable @container/tbl max-xl:overflow-x-auto" data-updating={updating ? "" : undefined} aria-busy={updating || undefined}>
               <table className="tbl stack dist md:[--tbl-min:44.5rem] xl:[--tbl-min:52.5rem] wide:[--tbl-min:63.5rem]">
-                <caption>CVEs mit Distributionen, betroffenen Hosts und Watchlist-Status</caption>
+                <caption>{t("cves.list.caption")}</caption>
                 <thead>
                   <tr>
-                    <th scope="col" className="w-[3%] min-w-10"><span className="th-pad"><span className="sr-only">Beobachten</span></span></th>
-                    <SortTh className="w-[10%] min-w-36" label="CVE" hint={sort === "latest" ? (dir === "desc" ? "neueste zuerst" : "älteste zuerst") : "nach Datum sortieren"} active={sort === "latest"} dir={dir} onClick={() => sortBy("latest")} />
-                    <th scope="col" className="w-[24%] min-w-40"><span className="th-pad">Beschreibung</span></th>
-                    <th scope="col" className="w-[15%] min-w-40"><span className="th-pad">Distributionen</span></th>
-                    <SortTh className="w-[22%] min-w-52" label="Hosts" hint="nach Anzahl betroffener Hosts sortieren" active={sort === "hosts"} dir={dir} onClick={() => sortBy("hosts")} />
-                    <th scope="col" className="w-[8%] min-w-24 max-wide:hidden"><span className="th-pad">Pakete</span></th>
-                    <SortTh label="Level" className="w-[6%] min-w-20 max-wide:hidden" active={sort === "level"} dir={dir} onClick={() => sortBy("level")} />
-                    <SortTh label="Aktualisiert" className="w-[12%] min-w-28 md:max-xl:hidden" active={sort === "updated"} dir={dir} onClick={() => sortBy("updated")} />
+                    <th scope="col" className="w-[3%] min-w-10"><span className="th-pad"><span className="sr-only">{t("cves.list.watchSr")}</span></span></th>
+                    <SortTh className="w-[10%] min-w-36" label="CVE" hint={sort === "latest" ? (dir === "desc" ? t("cves.list.newestFirst") : t("cves.list.oldestFirst")) : t("cves.list.sortDate")} active={sort === "latest"} dir={dir} onClick={() => sortBy("latest")} />
+                    <th scope="col" className="w-[24%] min-w-40"><span className="th-pad">{t("cves.list.colDesc")}</span></th>
+                    <th scope="col" className="w-[15%] min-w-40"><span className="th-pad">{t("cves.list.colDistros")}</span></th>
+                    <SortTh className="w-[22%] min-w-52" label={t("cves.list.colHosts")} hint={t("cves.list.sortHosts")} active={sort === "hosts"} dir={dir} onClick={() => sortBy("hosts")} />
+                    <th scope="col" className="w-[8%] min-w-24 max-wide:hidden"><span className="th-pad">{t("cves.list.colPackages")}</span></th>
+                    <SortTh label={t("cves.list.colLevel")} className="w-[6%] min-w-20 max-wide:hidden" active={sort === "level"} dir={dir} onClick={() => sortBy("level")} />
+                    <SortTh label={t("cves.list.colUpdated")} className="w-[12%] min-w-28 md:max-xl:hidden" active={sort === "updated"} dir={dir} onClick={() => sortBy("updated")} />
                   </tr>
                 </thead>
                 <tbody>
@@ -499,13 +499,13 @@ function CveView() {
             </div>
             {cves.data.length >= limit ? (
               <p className="mt-2">
-                <Button onClick={() => setLimit(limit + PAGE)}>Weitere laden</Button>
+                <Button onClick={() => setLimit(limit + PAGE)}>{t("cves.list.loadMore")}</Button>
               </p>
             ) : null}
           </>
         )}
         <p className="mt-4 text-xs text-fg3">
-          Details zur Bewertung je Host stehen in der Host-Ansicht (<Link href="/">Hosts</Link>). 
+          {t("cves.list.footer")} (<Link href="/">{t("hosts.list.title")}</Link>).
         </p>
       </section>
     </>
@@ -526,6 +526,7 @@ const CveRow = memo(function CveRow({
   hostIds: ReadonlyMap<string, number>;
   onToggle: (c: CveListItem) => void;
 }) {
+  const t = useT();
   const [pop, setPop] = useState(false);
   const rowLink = useRowLink(`/cves/${c.id}`);
   return (
@@ -541,8 +542,8 @@ const CveRow = memo(function CveRow({
               onToggle(c);
             }}
             onAnimationEnd={() => setPop(false)}
-            aria-label={c.watched ? "Nicht mehr beobachten" : "Beobachten"}
-            title={c.watched ? "Nicht mehr beobachten" : "Beobachten"}
+            aria-label={c.watched ? t("cves.list.unwatch") : t("cves.list.watchSr")}
+            title={c.watched ? t("cves.list.unwatch") : t("cves.list.watchSr")}
           >
             <NavIcon name={c.watched ? "star-fill" : "star"} />
           </button>
@@ -553,37 +554,37 @@ const CveRow = memo(function CveRow({
           </Link>
           {hide !== undefined ? (
             <div className="text-xs text-fg2">
-              Entfernt.{" "}
+              {t("cves.list.removed")}{" "}
               <button type="button" className="underline" onClick={() => onToggle(c)}>
-                Rückgängig
+                {t("cves.src.undo")}
               </button>
             </div>
           ) : null}
-          {c.exploited ? <div className="text-xs font-semibold text-crit">Aktiv ausgenutzt (CISA KEV)</div> : null}
-          {c.level ? <div className="text-xs text-fg3 wide:hidden">Level {c.level}/10</div> : null}
+          {c.exploited ? <div className="text-xs font-semibold text-crit">{t("cves.list.exploited")}</div> : null}
+          {c.level ? <div className="text-xs text-fg3 wide:hidden">{t("cves.list.levelOf", { n: c.level })}</div> : null}
         </td>
         <td className="stacked:order-0 stacked:flex-[1_0_100%]">
-          {c.description ? <span className="line-clamp-2 max-w-[64rem] [contain:inline-size] stacked:[contain:none]">{c.description}</span> : <span className="text-fg3">Noch nicht in den Feeds</span>}
-          {c.note ? <div className="text-xs text-accent">Notiz: {c.note}</div> : null}
+          {c.description ? <span className="line-clamp-2 max-w-[64rem] [contain:inline-size] stacked:[contain:none]">{c.description}</span> : <span className="text-fg3">{t("cves.list.notInFeeds")}</span>}
+          {c.note ? <div className="text-xs text-accent">{t("cves.list.noteLabel", { note: c.note })}</div> : null}
         </td>
         <td className="cell-status tabular:max-w-0 stacked:flex-[1_0_100%]">
           <Distros c={c} />
         </td>
-        <td data-label="Hosts" className="tabular:max-w-0">
+        <td data-label={t("cves.list.colHosts")} className="tabular:max-w-0">
           <HostChips c={c} ids={hostIds} />
         </td>
         <td className="max-wide:hidden">
           <PackagesCell c={c} />
         </td>
         <td className="mono max-wide:hidden" title={c.priority ?? undefined}>{c.level ? `${c.level}/10` : "–"}</td>
-        <td data-label="Aktualisiert" className="md:max-xl:hidden">
+        <td data-label={t("cves.list.colUpdated")} className="md:max-xl:hidden">
           {c.updated_at ? (
             <time dateTime={c.updated_at} title={updatedTitle(c.updated_at, c.last_synced_at, absTime)}>
               {relTime(c.updated_at)}
             </time>
           ) : (
             <span className="text-fg3" title={updatedTitle(null, c.last_synced_at, absTime)}>
-              unbekannt
+              {t("cves.list.unknown")}
             </span>
           )}
         </td>
@@ -593,19 +594,20 @@ const CveRow = memo(function CveRow({
 
 /** Chips der Releases, die auf Hosts laufen; weitere Releases lädt „+ n weitere“ bei Bedarf nach. */
 function Distros({ c }: { c: CveListItem }) {
+  const t = useT();
   const [more, setMore] = useState(false);
-  if (c.distros.length === 0 && c.hidden_releases === 0) return <span className="text-fg3">keine Quellendaten</span>;
+  if (c.distros.length === 0 && c.hidden_releases === 0) return <span className="text-fg3">{t("cves.list.noSourceData")}</span>;
   return (
     <div className="flex flex-col items-start gap-1 max-md:flex-row max-md:flex-wrap">
-      {c.distros.length === 0 ? <span className="text-fg3">Kein Release auf deinen Hosts</span> : null}
+      {c.distros.length === 0 ? <span className="text-fg3">{t("cves.list.noRelease")}</span> : null}
       {c.distros.map((d) => (
         <DistroChip key={`${d.source}/${d.release}`} d={d} />
       ))}
       {more ? <OtherReleases id={c.id} /> : null}
       {c.hidden_releases > 0 ? (
         <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="inline-flex h-(--chip-h) items-center justify-center gap-1.5 whitespace-nowrap rounded-xs border border-line bg-surface px-1.5 text-xs text-fg2 transition-[background-color] duration-(--dur-1) hover:bg-sunk active:bg-sunk max-md:h-auto max-md:min-h-11">
-          {more ? "Weniger anzeigen" : `+ ${c.hidden_releases} weitere Releases`}
-          <span className="sr-only"> für {c.id}</span>
+          {more ? t("cves.list.showLess") : t("cves.list.moreReleases", { n: c.hidden_releases })}
+          <span className="sr-only"> {t("cves.list.forId", { id: c.id })}</span>
         </button>
       ) : null}
     </div>
@@ -639,15 +641,16 @@ function PackagesCell({ c }: { c: CveListItem }) {
  * Die Namen kommen aus der CVE-Liste, die Adresse aus der Hostliste.
  */
 function HostChips({ c, ids }: { c: CveListItem; ids: ReadonlyMap<string, number> }) {
+  const t = useT();
   const { names, more } = hostChips(c, 3);
   const all = c.affected_hosts ?? [];
   const state = hostState(c);
   if (names.length === 0 && more === 0) {
     // Keine Namen (nur „unbekannt“ oder gar nichts): Symbol mit Zahl statt Text, zugänglich benannt.
-    if (c.hosts_unknown === 0) return <span className="text-fg3" aria-label="keine betroffenen Hosts">–</span>;
-    const t = `${c.hosts_unknown} ${c.hosts_unknown === 1 ? "Host" : "Hosts"}: Lage unbekannt`;
+    if (c.hosts_unknown === 0) return <span className="text-fg3" aria-label={t("cves.list.noAffected")}>–</span>;
+    const text = t(c.hosts_unknown === 1 ? "cves.list.unknownOne" : "cves.list.unknownMany", { n: c.hosts_unknown });
     return (
-      <span className="inline-flex items-center gap-1 text-unknown" title={t} aria-label={t}>
+      <span className="inline-flex items-center gap-1 text-unknown" title={text} aria-label={text}>
         <Icon name="unknown" size={12} />
         <span className="text-xs tabular-nums">{c.hosts_unknown}</span>
       </span>
@@ -656,7 +659,7 @@ function HostChips({ c, ids }: { c: CveListItem; ids: ReadonlyMap<string, number
   const chip = "inline-flex h-(--chip-h) max-w-[min(8rem,100%)] items-center gap-1 rounded-xs border border-line bg-sunk px-1.5 text-xs no-underline hover:border-accent hover:text-accent max-md:min-h-11 max-md:max-w-[min(7rem,100%)] max-md:px-2";
   const hostLink = (n: string, cls: string) => {
     const id = ids.get(n);
-    const label = `${n}: ${state ? state.text : "betroffen"}`;
+    const label = `${n}: ${state ? state.text : t("cves.list.affected")}`;
     const inner = (
       <>
         {state ? (
@@ -679,29 +682,29 @@ function HostChips({ c, ids }: { c: CveListItem; ids: ReadonlyMap<string, number
   };
   const rest = affectedHosts(c) - all.length;
   return (
-    <ul className="m-0 flex min-w-0 list-none flex-nowrap items-center gap-1 p-0" aria-label="Betroffene Hosts">
+    <ul className="m-0 flex min-w-0 list-none flex-nowrap items-center gap-1 p-0" aria-label={t("cves.list.affectedHosts")}>
       {names.map((n) => (
         <li key={n} className="min-w-0">{hostLink(n, chip)}</li>
       ))}
       {all.length > names.length || more > 0 ? (
         <li>
           <Popover
-            label={`Alle betroffenen Hosts von ${c.id}`}
+            label={t("cves.list.allAffected", { id: c.id })}
             width={240}
-            trigger={(t) => (
+            trigger={(tg) => (
               <button
                 type="button"
                 data-hit="none"
-                ref={t.ref}
-                aria-haspopup={t["aria-haspopup"]}
-                aria-expanded={t["aria-expanded"]}
-                aria-controls={t["aria-controls"]}
-                title={`${more} weitere Hosts anzeigen`}
-                onClick={t.toggle}
+                ref={tg.ref}
+                aria-haspopup={tg["aria-haspopup"]}
+                aria-expanded={tg["aria-expanded"]}
+                aria-controls={tg["aria-controls"]}
+                title={t("cves.list.showMoreHosts", { n: more })}
+                onClick={tg.toggle}
                 className="inline-flex h-(--chip-h) min-h-6 min-w-6 shrink-0 whitespace-nowrap items-center justify-center rounded-xs px-1.5 text-xs text-fg2 hover:text-fg max-md:min-h-11 max-md:min-w-11 max-md:px-3"
               >
                 +{more}
-                <span className="sr-only"> weitere Hosts</span>
+                <span className="sr-only"> {t("cves.list.moreHosts")}</span>
               </button>
             )}
           >
@@ -709,7 +712,7 @@ function HostChips({ c, ids }: { c: CveListItem; ids: ReadonlyMap<string, number
               {all.map((n) => (
                 <li key={n}>{hostLink(n, "inline-flex min-h-7 items-center gap-1.5 text-sm no-underline hover:underline max-md:min-h-11")}</li>
               ))}
-              {rest > 0 ? <li className="text-fg3">und {rest} weitere (siehe Host-Liste)</li> : null}
+              {rest > 0 ? <li className="text-fg3">{t("cves.list.andMore", { n: rest })}</li> : null}
             </ul>
           </Popover>
         </li>
@@ -788,28 +791,29 @@ function FilterPanel({
   onReset: () => void;
   onClose: () => void;
 }) {
+  const t = useT();
   const fix: Choice[] = [
-    { value: "", label: "Egal" },
-    { value: "fixed", label: "gefixt" },
-    { value: "open", label: "offen" },
+    { value: "", label: t("cves.list.any") },
+    { value: "fixed", label: t("cves.list.fixed") },
+    { value: "open", label: t("cves.list.open") },
   ];
   return (
     <div className="flex flex-col gap-3 p-3">
       <Segmented
-        label="Betrifft"
+        label={t("cves.list.affects")}
         value={affectsAll ? "all" : ""}
-        options={[{ value: "", label: "Meine Hosts" }, { value: "all", label: "Alle" }]}
+        options={[{ value: "", label: t("cves.list.myHosts") }, { value: "all", label: t("cves.list.all") }]}
         onPick={(v) => onChange("affects", v || null)}
       />
       <Segmented label="Debian" value={debianFix} options={fix} onPick={(v) => onChange("debian", v || null)} />
       <Segmented label="Ubuntu" value={ubuntuFix} options={fix} onPick={(v) => onChange("ubuntu", v || null)} />
-      <p className="m-0 text-xs text-fg3">Filter berücksichtigen nur Releases deiner Hosts.</p>
+      <p className="m-0 text-xs text-fg3">{t("cves.list.filterNote")}</p>
       <div className="flex justify-end gap-2">
         <Button className="min-w-0" onClick={onReset} disabled={deviations === 0}>
-          Zurücksetzen
+          {t("cves.list.reset")}
         </Button>
         <Button variant="primary" className="min-w-0" onClick={onClose}>
-          Fertig
+          {t("cves.list.done")}
         </Button>
       </div>
     </div>
@@ -818,6 +822,7 @@ function FilterPanel({
 
 /** Kleiner Dialog „CVE beobachten“: Formatprüfung, Duplikat-Hinweis, Fehler am Feld, Erfolg als Toast. */
 function WatchDialog({ open, onClose, onWatch }: { open: boolean; onClose: () => void; onWatch: (id: string, note?: string) => Promise<boolean> }) {
+  const t = useT();
   const [id, setId] = useState("");
   const [note, setNote] = useState("");
   const [err, setErr] = useState<string | null>(null);
@@ -827,7 +832,7 @@ function WatchDialog({ open, onClose, onWatch }: { open: boolean; onClose: () =>
     e.preventDefault();
     const v = id.trim().toUpperCase();
     if (!CVE_RE.test(v)) {
-      setErr("Bitte eine CVE-ID im Format CVE-2024-1086 eingeben.");
+      setErr(t("cves.list.formatErr"));
       return;
     }
     setBusy(true);
@@ -835,22 +840,22 @@ function WatchDialog({ open, onClose, onWatch }: { open: boolean; onClose: () =>
     try {
       const rows = await api.get<CveListItem[]>(`/cves?${new URLSearchParams({ q: v, affects: "all", limit: "20" })}`);
       if (rows.find((r) => r.id === v)?.watched) {
-        setErr(`${v} wird bereits beobachtet.`);
+        setErr(t("cves.list.already", { id: v }));
         return;
       }
       if (await onWatch(v, note.trim() || undefined)) onClose();
-      else setErr(`${v} konnte nicht hinzugefügt werden (ID unbekannt oder Server nicht erreichbar).`);
+      else setErr(t("cves.list.notAdded", { id: v }));
     } catch {
-      setErr("Die Prüfung ist fehlgeschlagen. Bitte später erneut versuchen.");
+      setErr(t("cves.list.checkFailed"));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <Dialog open={open} title="CVE beobachten" onClose={onClose}>
+    <Dialog open={open} title={t("cves.list.watch")} onClose={onClose}>
       <form onSubmit={submit} noValidate className="flex flex-col gap-3">
-        <Field label="CVE-ID">
+        <Field label={t("cves.list.cveId")}>
           <TextInput
             value={id}
             onChange={(e) => {
@@ -870,15 +875,15 @@ function WatchDialog({ open, onClose, onWatch }: { open: boolean; onClose: () =>
             {err}
           </p>
         ) : null}
-        <Field label="Notiz (optional)">
+        <Field label={t("cves.list.noteOptional")}>
           <TextInput value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
         </Field>
         <div className="flex justify-end gap-2">
           <Button type="button" onClick={onClose}>
-            Abbrechen
+            {t("common.cancel")}
           </Button>
           <Button type="submit" variant="primary" busy={busy}>
-            Beobachten
+            {t("cves.list.watchBtn")}
           </Button>
         </div>
       </form>

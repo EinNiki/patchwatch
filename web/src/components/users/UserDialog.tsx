@@ -10,6 +10,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { createSummary, sameSet, sensitiveChange, templateOf, togglePerm, type RolesResponse } from "@/lib/roles";
 import type { UserRow } from "@/lib/types";
 import { PermissionSwitches } from "./PermissionSwitches";
+import { useT } from "@/i18n";
 
 export type DialogMode = { kind: "create" } | { kind: "edit"; user: UserRow } | { kind: "approve"; user: UserRow };
 
@@ -29,11 +30,12 @@ export function UserDialog({
   onClose: () => void;
   onDone: (r: { password?: string; name: string }) => void;
 }) {
+  const t = useT();
   const [footer, setFooter] = useState<HTMLDivElement | null>(null);
   return (
     <Dialog
       open={mode !== null}
-      title={mode?.kind === "create" ? "Benutzer anlegen" : mode?.kind === "approve" ? `${mode.user.display_name} freigeben` : `${mode?.user.display_name ?? ""} bearbeiten`}
+      title={mode?.kind === "create" ? t("auth.ud.create") : mode?.kind === "approve" ? t("auth.ud.approveTitle", { name: mode.user.display_name }) : t("auth.ud.editTitle", { name: mode?.user.display_name ?? "" })}
       onClose={onClose}
       footerRef={setFooter}
     >
@@ -43,6 +45,7 @@ export function UserDialog({
 }
 
 function Form({ mode, roles, footer, onClose, onDone, onReset }: { onReset?: (u: UserRow) => void; mode: DialogMode; roles: RolesResponse; footer: HTMLElement | null; onClose: () => void; onDone: (r: { password?: string; name: string }) => void }) {
+  const t = useT();
   const { me } = useAuth();
   const user = mode.kind === "create" ? null : mode.user;
   const startRole = mode.kind === "approve" ? (user?.requested_role ?? "viewer") : (user?.role ?? "viewer");
@@ -61,7 +64,7 @@ function Form({ mode, roles, footer, onClose, onDone, onReset }: { onReset?: (u:
   const [busy, setBusy] = useState(false);
 
   const selected = custom ? "custom" : templateOf(perms, roles.roles);
-  const templateTitle = selected === "custom" ? "Eigene" : (roles.roles.find((r) => r.key === selected)?.title ?? "Eigene");
+  const templateTitle = selected === "custom" ? t("auth.roles.template.custom") : (roles.roles.find((r) => r.key === selected)?.title ?? t("auth.roles.template.custom"));
   const self = user?.is_self === true;
   const oidcMe = me.auth_kind === "oidc" || me.auth_kind === "ldap";
   const grantable = me.permissions ?? [];
@@ -88,9 +91,9 @@ function Form({ mode, roles, footer, onClose, onDone, onReset }: { onReset?: (u:
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (mode.kind !== "approve" && !name.trim()) return setError("Bitte einen Namen angeben.");
-    if (needsName && confirmName.trim() !== user?.display_name) return setError("Zur Bestätigung der Rechteänderung den Namen des Benutzers eingeben.");
-    if (needsPw && !oidcMe && !pw) return setError("Zur Bestätigung dein Passwort eingeben.");
+    if (mode.kind !== "approve" && !name.trim()) return setError(t("auth.ud.err.name"));
+    if (needsName && confirmName.trim() !== user?.display_name) return setError(t("auth.ud.err.confirmName"));
+    if (needsPw && !oidcMe && !pw) return setError(t("auth.ud.err.password"));
     setBusy(true);
     const confirm_password = needsPw && !oidcMe ? pw : undefined;
     // Entspricht die Auswahl genau der Vorlage, folgt der Benutzer der Rolle; sonst werden die Rechte einzeln gespeichert.
@@ -121,7 +124,7 @@ function Form({ mode, roles, footer, onClose, onDone, onReset }: { onReset?: (u:
         onDone({ name: name.trim() });
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Speichern fehlgeschlagen.");
+      setError(err instanceof ApiError ? err.message : t("auth.saveFailed"));
     } finally {
       setBusy(false);
     }
@@ -133,55 +136,55 @@ function Form({ mode, roles, footer, onClose, onDone, onReset }: { onReset?: (u:
     <>
       <form id={FORM_ID} onSubmit={(e) => void submit(e)} className="flex flex-col gap-3 pb-1">
         {mode.kind !== "approve" ? (
-          <Field label="Name">
+          <Field label={t("auth.ud.name")}>
             <TextInput value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoComplete="off" autoFocus />
           </Field>
         ) : null}
         {mode.kind === "create" ? (
-          <Field label="Anmeldeart">
+          <Field label={t("auth.ud.kind")}>
             <Select value={kind} onChange={(e) => setKind(e.target.value as "local" | "oidc")}>
-              <option value="local">Lokal (Einmalpasswort)</option>
-              <option value="oidc">OIDC (Anbieter, Subject bekannt)</option>
+              <option value="local">{t("auth.ud.kind.local")}</option>
+              <option value="oidc">{t("auth.ud.kind.oidc")}</option>
             </Select>
           </Field>
         ) : null}
         {mode.kind === "create" && kind === "oidc" ? (
-          <Field label="Subject (sub) beim Anbieter">
+          <Field label={t("auth.ud.subject")}>
             <TextInput value={sub} onChange={(e) => setSub(e.target.value)} maxLength={255} autoComplete="off" />
           </Field>
         ) : null}
         {mode.kind !== "approve" ? (
-          <Field label="E-Mail (optional, nur Anzeige)">
+          <Field label={t("auth.ud.email")}>
             <TextInput type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} autoComplete="off" />
           </Field>
         ) : null}
-        <Field label="Vorlage">
+        <Field label={t("auth.ud.template")}>
           <Select value={selected} onChange={(e) => pick(e.target.value)} disabled={self}>
             {roles.roles.map((r) => (
               <option key={r.key} value={r.key}>
                 {r.title}
               </option>
             ))}
-            <option value="custom">Eigene</option>
+            <option value="custom">{t("auth.roles.template.custom")}</option>
           </Select>
         </Field>
-        <p className="m-0 text-xs text-fg3">{self ? "Die eigenen Rechte ändert ein anderer Benutzer." : "Die Vorlage setzt die Schalter; danach kannst du jedes Recht einzeln ändern."}</p>
-        <PermissionSwitches groups={roles.groups} value={perms} grantable={grantable} locked={self} lockedReason="Die eigenen Rechte ändert ein anderer Benutzer." onToggle={toggle} />
+        <p className="m-0 text-xs text-fg3">{self ? t("auth.ud.selfRights") : t("auth.ud.templateHint")}</p>
+        <PermissionSwitches groups={roles.groups} value={perms} grantable={grantable} locked={self} lockedReason={t("auth.ud.selfRights")} onToggle={toggle} />
         {sens.length > 0 ? (
           <p role="note" className="m-0 border-l-4 border-warn bg-warn-soft px-3 py-2 text-warn">
-            Diese Auswahl enthält Rechte zur Benutzerverwaltung, zu OIDC oder zum Aktivitätsprotokoll. Vergib sie sparsam.
+            {t("auth.ud.sensitiveNote")}
           </p>
         ) : null}
         {needsName ? (
-          <Field label={`Zur Bestätigung den Namen „${user?.display_name}“ eingeben`}>
+          <Field label={t("auth.ud.confirmName", { name: user?.display_name ?? "" })}>
             <TextInput value={confirmName} onChange={(e) => setConfirmName(e.target.value)} autoComplete="off" />
           </Field>
         ) : null}
         {needsPw ? (
           oidcMe ? (
-            <p className="m-0 text-xs text-fg2">Dafür muss deine OIDC-Anmeldung höchstens 5 Minuten her sein. Melde dich sonst neu an.</p>
+            <p className="m-0 text-xs text-fg2">{t("auth.ud.freshLogin")}</p>
           ) : (
-            <Field label="Dein Passwort (zur Bestätigung)">
+            <Field label={t("auth.ud.yourPassword")}>
               <TextInput type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
             </Field>
           )
@@ -195,12 +198,12 @@ function Form({ mode, roles, footer, onClose, onDone, onReset }: { onReset?: (u:
               <div className="flex flex-wrap justify-end gap-2">
                 {mode.kind === "edit" && onReset && user && user.auth_kind === "local" && !user.is_self ? (
                   <Button className="mr-auto" onClick={() => onReset(user)}>
-                    Passwort zurücksetzen
+                    {t("auth.ud.resetPassword")}
                   </Button>
                 ) : null}
-                <Button onClick={onClose}>Abbrechen</Button>
+                <Button onClick={onClose}>{t("auth.cancel")}</Button>
                 <Button type="submit" form={FORM_ID} variant="primary" busy={busy}>
-                  {mode.kind === "create" ? "Benutzer anlegen" : mode.kind === "approve" ? "Freigeben" : "Speichern"}
+                  {mode.kind === "create" ? t("auth.ud.create") : mode.kind === "approve" ? t("auth.ud.approve") : t("auth.save")}
                 </Button>
               </div>
             </div>,

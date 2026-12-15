@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { browserEnv, copyText } from "@/lib/clipboard";
 import { toast } from "@/lib/toastStore";
+import { useT } from "@/i18n";
 
 /** Zwischenablage-Symbol und Haken (Inline-SVG, 16 px, Linienstärke 1.5, currentColor). */
 function CopyIcon({ done }: { done: boolean }) {
@@ -25,7 +26,9 @@ function CopyIcon({ done }: { done: boolean }) {
  * Nach dem Klick 1,5 s ein Haken und ein Erfolgs-Toast. Ohne Clipboard-API greift der Rückfall; klappt auch der nicht,
  * wird der Text über `onSelect` markiert und ein Warn-Toast zeigt den Weg (Strg+C).
  */
-export function CopyButton({ text, label = "Kopieren", onSelect }: { text: string; label?: string; onSelect?: () => void }) {
+export function CopyButton({ text, label, onSelect }: { text: string; label?: string; onSelect?: () => void }) {
+  const t = useT();
+  const name = label ?? t("common.copy");
   const [done, setDone] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -39,10 +42,10 @@ export function CopyButton({ text, label = "Kopieren", onSelect }: { text: strin
     const result = await copyText(text, browserEnv(host as HTMLElement | undefined));
     if (result === "failed") {
       onSelect?.();
-      toast.warning("Kopieren nicht möglich. Text markiert, mit Strg+C kopieren.");
+      toast.warning(t("common.copyFailed"));
       return;
     }
-    toast.success("In die Zwischenablage kopiert");
+    toast.success(t("common.copied"));
     setDone(true);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => setDone(false), 1500);
@@ -51,13 +54,13 @@ export function CopyButton({ text, label = "Kopieren", onSelect }: { text: strin
     <button
       type="button"
       onClick={(e) => void copy(e)}
-      aria-label={label}
-      title={label}
+      aria-label={name}
+      title={name}
       className="inline-flex size-6 max-md:size-11 shrink-0 items-center justify-center rounded-xs text-fg2 hover:bg-sunk hover:text-fg"
     >
       <CopyIcon done={done} />
       <span role="status" aria-live="polite" className="sr-only">
-        {done ? "In die Zwischenablage kopiert" : ""}
+        {done ? t("common.copied") : ""}
       </span>
     </button>
   );
@@ -67,7 +70,8 @@ export function CopyButton({ text, label = "Kopieren", onSelect }: { text: strin
  * Befehl oder Token im eigenen Codefeld (Monospace, eigener Hintergrund, 1 px Rand, Radius wie Controls) mit dem Kopier-Symbol
  * am rechten Ende innerhalb des Feldes. Lange Werte brechen um; die Seite scrollt nie seitwärts.
  */
-export function CodeField({ text, label = "Befehl kopieren", inline = false, className = "" }: { text: string; label?: string; inline?: boolean; className?: string }) {
+export function CodeField({ text, label, inline = false, className = "" }: { text: string; label?: string; inline?: boolean; className?: string }) {
+  const t = useT();
   const code = useRef<HTMLElement>(null);
   function select() {
     const el = code.current;
@@ -83,7 +87,7 @@ export function CodeField({ text, label = "Befehl kopieren", inline = false, cla
       <code ref={code} data-selectable className="mono min-w-0 flex-1 break-all py-px leading-5 text-fg">
         {text}
       </code>
-      <CopyButton text={text} label={label} onSelect={select} />
+      <CopyButton text={text} label={label ?? t("common.copyCommand")} onSelect={select} />
     </span>
   );
 }

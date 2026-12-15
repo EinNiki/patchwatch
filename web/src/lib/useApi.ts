@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { tr } from "@/i18n/dict";
 import { api, ApiError } from "./api";
 import { cacheAge, cacheGeneration, cacheGet, cacheSet, cacheSetIfCurrent, cacheSubscribe } from "./apiCache";
 import { useLiveEvents, type LiveEvent } from "./live";
@@ -31,7 +32,7 @@ function fetchResult<T>(path: string): Promise<Result<T>> {
   if (running) return running as Promise<Result<T>>;
   const p = api.get<T>(path).then(
     (data): Result<T> => ({ data, gen }),
-    (e: unknown): Result<T> => ({ error: e instanceof ApiError ? e.message : "Server nicht erreichbar", gen }),
+    (e: unknown): Result<T> => ({ error: e instanceof ApiError ? e.message : tr("err.unreachable"), gen }),
   );
   inflight.set(key, p);
   void p.finally(() => inflight.delete(key));

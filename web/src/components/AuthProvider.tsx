@@ -1,6 +1,7 @@
 "use client";
 
 import { markLogoutDone, startLogoutTransition } from "@/lib/loginTransition";
+import { useT } from "@/i18n";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, setCsrf } from "@/lib/api";
@@ -33,6 +34,7 @@ export function useAuth(): AuthValue {
  * erscheint ein Fehlerzustand mit „Erneut versuchen“ (die Sitzung kann weiter gelten).
  */
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const t = useT();
   const router = useRouter();
   const [me, setMe] = useState<Me | null>(null);
   const [checked, setChecked] = useState(false);
@@ -73,11 +75,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   if (!checked) {
     return (
       <p role="status" className="p-6 text-fg3">
-        Sitzung wird geprüft …
+        {t("auth.checking")}
       </p>
     );
   }
-  if (failure) return <ErrorScreen page title="Anmeldung kann gerade nicht geprüft werden" message={failure} onRetry={retry} />;
+  if (failure) return <ErrorScreen page title={t("auth.checkFailed")} message={failure} onRetry={retry} />;
   if (!me) return null;
 
   const logout = async (at?: { x: number; y: number }) => {

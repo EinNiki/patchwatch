@@ -9,6 +9,9 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { LOGIN_BG } from "@/lib/loginBg";
 import { getLoginPhase, setLoginPhase } from "@/lib/loginTransition";
 import { DISTRO_ICONS } from "@/lib/distroIcons";
+import { useT } from "@/i18n";
+import type { Key } from "@/i18n/de";
+import { LanguageSelect } from "@/components/ThemeSelect";
 import { getPasskey, passkeyErrorText, webauthnSupported } from "@/lib/webauthn";
 
 // true erst nach der Hydration: vorher darf nichts abgeschickt werden.
@@ -414,12 +417,13 @@ function Orbits({ converge }: { converge: boolean }) {
 }
 
 export default function LoginPage() {
+  const t = useT();
   const router = useRouter();
   const hydrated = useSyncExternalStore(subscribe, () => true, () => false);
   const [formError, setError] = useState<string | null>(null);
   // Rückkehr von einer abgelehnten SSO-Anmeldung (?error=oidc).
   const ssoDenied = useSyncExternalStore(subscribe, () => window.location.search.includes("error=oidc"), () => false);
-  const error = formError ?? (ssoDenied ? "Anmeldung per Single Sign-On abgelehnt. Ist dein Konto freigegeben?" : null);
+  const error = formError ?? (ssoDenied ? t("auth.login.ssoDenied") : null);
   const [busy, setBusy] = useState(false);
   // Meldung blendet nach ein paar Sekunden nach oben aus (`closing` merkt sich, für welchen Text).
   const [closing, setClosing] = useState<string | null>(null);
@@ -433,28 +437,29 @@ export default function LoginPage() {
   const [show, setShow] = useState(false);
   const [oidc, setOidc] = useState<{ enabled: boolean; name: string } | null>(null);
   const [passkey, setPasskey] = useState(false);
-  const hints = useMemo<[string, string][]>(
-    () => [
-      ["Die Verbindung sollte über HTTPS laufen.", "Mehrere Fehlversuche sperren die Anmeldung kurz."],
-      ["Es läuft nur, bis es nicht mehr läuft.", "Patch rechtzeitig."],
-      ["Kein Update ist auch ein Update.", "Es heißt nur Risiko."],
-      ["Hast du es schon", "aus- und wieder eingeschaltet?"],
-      ["sudo make me a coffee.", "Fertig. Mit Milch?"],
-      ["Ein guter Admin ist faul:", "Er automatisiert."],
-      ["Zero-Day klingt cool.", "Ist es nicht."],
-      ["Rot ist nur eine Farbe.", "Bis es CVE heißt."],
-      ["Auf meinem Server läuft es.", "Auf deinem auch. Noch."],
-      ["Backups sind wie Fallschirme:", "Man merkt es zu spät."],
-      ["Freitag, 17 Uhr:", "Bitte keine Updates einspielen."],
-      ["Update now,", "cry later. Oder umgekehrt."],
-      ["Es gibt keine Cloud,", "nur den Server von jemand anderem."],
-      ["Dein Kernel hat Geburtstag.", "Gib ihm ein Update."],
-      ["Uptime ist schön.", "Gepatchte Uptime ist schöner."],
-      ["Ein Neustart löst nicht alles,", "aber vieles."],
-      ...(passkey ? ([["Mit einem Passkey meldest du dich", "ohne Passwort an."]] as [string, string][]) : []),
-    ],
-    [passkey],
-  );
+  const hints = useMemo<[string, string][]>(() => {
+    // Schlüsselpaare (oben klein, unten größer); beim Sprachwechsel werden sie neu aufgelöst.
+    const keys: [Key, Key][] = [
+      ["auth.login.hint.1.a", "auth.login.hint.1.b"],
+      ["auth.login.hint.2.a", "auth.login.hint.2.b"],
+      ["auth.login.hint.3.a", "auth.login.hint.3.b"],
+      ["auth.login.hint.4.a", "auth.login.hint.4.b"],
+      ["auth.login.hint.5.a", "auth.login.hint.5.b"],
+      ["auth.login.hint.6.a", "auth.login.hint.6.b"],
+      ["auth.login.hint.7.a", "auth.login.hint.7.b"],
+      ["auth.login.hint.8.a", "auth.login.hint.8.b"],
+      ["auth.login.hint.9.a", "auth.login.hint.9.b"],
+      ["auth.login.hint.10.a", "auth.login.hint.10.b"],
+      ["auth.login.hint.11.a", "auth.login.hint.11.b"],
+      ["auth.login.hint.12.a", "auth.login.hint.12.b"],
+      ["auth.login.hint.13.a", "auth.login.hint.13.b"],
+      ["auth.login.hint.14.a", "auth.login.hint.14.b"],
+      ["auth.login.hint.15.a", "auth.login.hint.15.b"],
+      ["auth.login.hint.16.a", "auth.login.hint.16.b"],
+      ...(passkey ? ([["auth.login.hint.pk.a", "auth.login.hint.pk.b"]] as [Key, Key][]) : []),
+    ];
+    return keys.map(([a, b]) => [t(a), t(b)]);
+  }, [passkey, t]);
 
   useEffect(() => {
     if (!error) return;
@@ -518,9 +523,9 @@ export default function LoginPage() {
       setCsrf(me.csrf_token);
       await enter();
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) setError("Code ungültig oder abgelaufen. Bei zu vielen Fehlversuchen bitte neu anmelden.");
-      else if (err instanceof ApiError && err.status === 429) setError("Zu viele Versuche. Bitte in einigen Minuten erneut versuchen.");
-      else setError("Server nicht erreichbar. Läuft die API?");
+      if (err instanceof ApiError && err.status === 401) setError(t("auth.login.badCode"));
+      else if (err instanceof ApiError && err.status === 429) setError(t("auth.login.tooMany"));
+      else setError(t("auth.login.unreachable"));
     } finally {
       setBusy(false);
     }
@@ -548,9 +553,9 @@ export default function LoginPage() {
       // Die Seitenleiste startet danach mit eingeklappten Benachrichtigungen (siehe enter).
       await enter();
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) setError("Benutzername oder Passwort falsch.");
-      else if (err instanceof ApiError && err.status === 429) setError("Zu viele Anmeldeversuche. Bitte in einigen Minuten erneut versuchen.");
-      else setError("Server nicht erreichbar. Läuft die API?");
+      if (err instanceof ApiError && err.status === 401) setError(t("auth.login.wrong"));
+      else if (err instanceof ApiError && err.status === 429) setError(t("auth.login.tooManyLogin"));
+      else setError(t("auth.login.unreachable"));
     } finally {
       setBusy(false);
     }
@@ -568,8 +573,8 @@ export default function LoginPage() {
       setCsrf(me.csrf_token);
       await enter();
     } catch (err) {
-      if (err instanceof ApiError && err.status === 429) setError("Zu viele Versuche. Bitte in einigen Minuten erneut versuchen.");
-      else if (err instanceof ApiError && err.status === 401) setError("Passkey abgelehnt. Ist für dieses Konto ein Passkey eingerichtet?");
+      if (err instanceof ApiError && err.status === 429) setError(t("auth.login.tooMany"));
+      else if (err instanceof ApiError && err.status === 401) setError(t("auth.login.passkeyDenied"));
       else setError(passkeyErrorText(err));
     } finally {
       setBusy(false);
@@ -599,7 +604,7 @@ export default function LoginPage() {
           <Button
             variant="ghost"
             data-hit="none"
-            aria-label="Meldung schließen"
+            aria-label={t("auth.login.closeMsg")}
             onClick={() => setError(null)}
             className="h-11! min-h-0! w-11! min-w-0! shrink-0 border-0! px-0! text-fg3 hover:text-fg"
           >
@@ -619,15 +624,15 @@ export default function LoginPage() {
               <rect width="32" height="32" rx="6" fill="var(--accent)" />
               <path d="M16 7l8 3v6c0 5-3.4 8.3-8 9.5C11.4 24.3 8 21 8 16v-6l8-3z" fill="none" stroke="var(--bg)" strokeWidth="2.4" strokeLinejoin="round" />
             </svg>
-            <h1 aria-label="Zwei-Faktor-Code" className="wave m-0 text-3xl font-semibold tracking-tight max-sm:text-2xl">
-              <WaveText text="Zwei-Faktor-Code" />
+            <h1 aria-label={t("auth.login.mfaTitle")} className="wave m-0 text-3xl font-semibold tracking-tight max-sm:text-2xl">
+              <WaveText text={t("auth.login.mfaTitle")} />
             </h1>
             <p className="m-0 mt-2 text-base text-fg2">
-              <Tw text={recovery ? "Gib einen deiner Wiederherstellungscodes ein." : "Gib den Code aus deiner Authenticator-App ein."} at={450} />
+              <Tw text={recovery ? t("auth.login.mfaRecoveryPrompt") : t("auth.login.mfaPrompt")} at={450} />
             </p>
           </div>
           <form method="post" action="/login" onSubmit={(e) => void submitMfa(e)} className="login-form flex flex-col gap-6 [&_label]:gap-2 [&_label]:text-sm">
-            <Field label={<Tw text={recovery ? "Wiederherstellungscode" : "6-stelliger Code"} at={380} />}>
+            <Field label={<Tw text={recovery ? t("auth.login.recoveryCode") : t("auth.tf.sixDigit")} at={380} />}>
               <TextInput
                 key={recovery ? "r" : "c"}
                 name="code"
@@ -644,14 +649,14 @@ export default function LoginPage() {
               />
             </Field>
             <Button type="submit" variant="primary" busy={busy} disabled={!hydrated} className="h-12! w-full rounded-xl! text-base!">
-              <Tw text="Bestätigen" at={560} />
+              <Tw text={t("auth.login.confirm")} at={560} />
             </Button>
             <div className="flex flex-col gap-3">
               <Button onClick={() => setRecovery(!recovery)} className="h-auto! min-h-12 w-full rounded-xl! whitespace-normal! border-accent! py-2 text-base! leading-tight text-accent!">
-                <Tw text={recovery ? "Authenticator-Code verwenden" : "Wiederherstellungscode verwenden"} at={650} />
+                <Tw text={recovery ? t("auth.login.useAuthenticator") : t("auth.login.useRecovery")} at={650} />
               </Button>
               <Button onClick={() => void swapCard(() => { setError(null); setMfa(null); })} className="h-12! w-full rounded-xl! border-line! text-base! text-fg2!">
-                <Tw text="Zurück" at={740} />
+                <Tw text={t("auth.audit.prev")} at={740} />
               </Button>
             </div>
           </form>
@@ -663,11 +668,11 @@ export default function LoginPage() {
               <rect width="32" height="32" rx="6" fill="var(--accent)" />
               <path d="M9 16.5l4.5 4.5L23 11" fill="none" stroke="var(--bg)" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
-            <h1 aria-label="Willkommen zurück" className="wave m-0 text-3xl font-semibold tracking-tight max-sm:text-2xl">
-              <WaveText text="Willkommen zurück" />
+            <h1 aria-label={t("auth.login.title")} className="wave m-0 text-3xl font-semibold tracking-tight max-sm:text-2xl">
+              <WaveText text={t("auth.login.title")} />
             </h1>
             <p className="m-0 mt-2 text-base text-fg2">
-              <Tw text="Melde dich bei" at={450} /> <span className="font-mono"><Tw text="patchwatch" at={870} /></span> <Tw text="an." at={1170} />
+              <Tw text={t("auth.login.intro.a")} at={450} /> <span className="font-mono"><Tw text="patchwatch" at={870} /></span> <Tw text={t("auth.login.intro.b")} at={1170} />
             </p>
           </div>
           {/* method="post": Selbst wenn JavaScript fehlt, landen Zugangsdaten nie in der URL. */}
@@ -677,19 +682,19 @@ export default function LoginPage() {
             onSubmit={(e) => void submit(e)}
             className="login-form flex flex-col gap-6 [&_label]:gap-2 [&_label]:text-sm"
           >
-            <Field label={<Tw text="Benutzername" at={380} />}>
+            <Field label={<Tw text={t("auth.login.username")} at={380} />}>
               <TextInput name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required maxLength={64} className="h-12 rounded-xl! border-line! px-4 text-base!" />
             </Field>
             {/* Der Umschalter liegt außerhalb des <label>, damit der Name des Feldes „Passwort“ bleibt. */}
             <div className="relative">
-              <Field label={<Tw text="Passwort" at={470} />}>
+              <Field label={<Tw text={t("auth.tf.password")} at={470} />}>
                 <TextInput name="password" type={show ? "text" : "password"} autoComplete="current-password" required maxLength={256} className="h-12 w-full rounded-xl! border-line! px-4 pr-14 text-base!" />
               </Field>
               <Button
                 variant="ghost"
                 data-hit="none"
                 aria-pressed={show}
-                aria-label={show ? "Eingabe verbergen" : "Eingabe anzeigen"}
+                aria-label={show ? t("auth.login.hide") : t("auth.login.show")}
                 onClick={() => setShow(!show)}
                 className="absolute bottom-0.5 right-0.5 h-11! min-h-0! w-11! min-w-0! border-0! px-0! text-fg3 hover:text-fg"
               >
@@ -701,24 +706,24 @@ export default function LoginPage() {
               </Button>
             </div>
             <Button type="submit" variant="primary" busy={busy} disabled={!hydrated} className="h-12! w-full rounded-xl! text-base!">
-              <Tw text="Anmelden" at={560} />
+              <Tw text={t("auth.login.submit")} at={560} />
             </Button>
             {passkey || oidc?.enabled ? (
               <>
                 <div className="flex items-center gap-4 text-sm text-fg3" role="separator">
                   <span className="h-px flex-1 bg-line" />
-                  <Tw text="oder" at={650} />
+                  <Tw text={t("auth.login.or")} at={650} />
                   <span className="h-px flex-1 bg-line" />
                 </div>
                 {passkey ? (
                   <Button
                     disabled={!hydrated || !webauthnSupported()}
                     onClick={() => void passkeyLogin()}
-                    title={webauthnSupported() ? undefined : "Dieser Browser unterstützt keine Passkeys (oder die Seite läuft nicht über HTTPS)."}
+                    title={webauthnSupported() ? undefined : t("auth.pk.unsupported")}
                     // Bei großer Schrift darf der Text umbrechen statt abgeschnitten zu werden.
                     className="h-auto! min-h-12 w-full rounded-xl! whitespace-normal! py-2 text-base! leading-tight"
                   >
-                    <Tw text="Mit Passkey anmelden" at={740} />
+                    <Tw text={t("auth.login.passkey")} at={740} />
                   </Button>
                 ) : null}
                 {oidc?.enabled ? (
@@ -726,7 +731,7 @@ export default function LoginPage() {
                     href="/api/v1/auth/oidc/login"
                     className="inline-flex min-h-12 items-center justify-center rounded-xl border border-control bg-surface px-4 py-2 text-center text-base font-semibold no-underline hover:border-accent"
                   >
-                    <Tw text={`Mit ${oidc.name} anmelden`} at={830} />
+                    <Tw text={t("auth.login.sso", { name: oidc.name })} at={830} />
                   </a>
                 ) : null}
               </>
@@ -744,6 +749,9 @@ export default function LoginPage() {
             <span className="block text-xs">{hints[0]![0]}</span>
             <span className="mt-1 block text-lg text-fg2">{hints[0]![1]}</span>          </span>
         </p>
+        <div className="mt-4 flex justify-center">
+          <LanguageSelect />
+        </div>
       </div>
     </main>
   );

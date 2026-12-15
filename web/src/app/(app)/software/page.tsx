@@ -12,10 +12,12 @@ import { useApi } from "@/lib/useApi";
 import { softwareStatus, type SoftwareItem, type SoftwareResponse } from "@/lib/software";
 import { FindingsDialog } from "@/components/FindingsDialog";
 import { SoftwareInventories } from "@/components/SoftwareInventories";
+import { useT } from "@/i18n";
 
 const LIVE = ["report_received", "host_cve_status", "feed_run", "software_inventory"] as const;
 
 export default function SoftwarePage() {
+  const t = useT();
   const params = useSearchParams();
   const router = useRouter();
   // Pop-out-Fenster (Knopf „+N“): alle CVEs einer Software.
@@ -40,7 +42,7 @@ export default function SoftwarePage() {
 
   return (
     <>
-      <PageHeader title="Software" count={c ? `${c.vulnerable} verwundbar auf ${c.hosts_vulnerable} ${c.hosts_vulnerable === 1 ? "Host" : "Hosts"} · ${c.unknown} unklar · ${c.all} ${c.all === 1 ? "Komponente" : "Komponenten"}${data?.capped ? " (Auswahl begrenzt)" : ""}` : undefined} />
+      <PageHeader title={t("containers.sw.title")} count={c ? `${t(c.hosts_vulnerable === 1 ? "containers.sw.countOne" : "containers.sw.countOther", { vulnerable: c.vulnerable, hosts: c.hosts_vulnerable, unknown: c.unknown, all: c.all, comp: t(c.all === 1 ? "containers.sw.componentOne" : "containers.sw.componentMany") })}${data?.capped ? t("containers.sw.capped") : ""}` : undefined} />
       <FindingsDialog item={popout} onClose={() => setPopout(null)} />
       <div className="mb-4 flex flex-wrap items-end gap-2">
       <form className="contents" onSubmit={(event) => {
@@ -54,73 +56,73 @@ export default function SoftwarePage() {
         router.replace(`/software?${next}`, { scroll: false });
       }}>
         <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm font-semibold max-md:basis-full">
-          Software suchen
-          <TextInput key={params.get("q")} name="q" type="search" maxLength={200} defaultValue={params.get("q") ?? ""} placeholder="Paket, Quellpaket oder Host" />
+          {t("containers.sw.search")}
+          <TextInput key={params.get("q")} name="q" type="search" maxLength={200} defaultValue={params.get("q") ?? ""} placeholder={t("containers.sw.searchPlaceholder")} />
         </label>
         <label className="flex max-w-full flex-col gap-1 text-sm font-semibold">
-          Host
+          {t("containers.sw.host")}
           <select key={`${params.get("host_id")}:${data ? "ready" : "loading"}`} name="host_id" disabled={!data} defaultValue={params.get("host_id") ?? ""} className="min-h-8 max-w-full rounded-[3px] border border-control bg-sunk px-2 py-1 text-sm max-md:min-h-11">
-            <option value="">Alle Hosts</option>
+            <option value="">{t("containers.sw.allHosts")}</option>
             {data?.hosts.map((host) => <option key={host.id} value={host.id}>{host.name}</option>)}
           </select>
         </label>
-        <label className="flex max-w-full flex-col gap-1 text-sm font-semibold">Art
+        <label className="flex max-w-full flex-col gap-1 text-sm font-semibold">{t("containers.sw.kind")}
           <select key={params.get("kind")} name="kind" defaultValue={params.get("kind") ?? ""} className="min-h-8 rounded-[3px] border border-control bg-sunk px-2 py-1 text-sm max-md:min-h-11">
-            <option value="">Alle Arten</option><option value="system">Systempakete</option><option value="application">Anwendungen / Projekte</option><option value="container">Docker-Images (SBOM)</option><option value="manual">Manuelle Installationen</option>
+            <option value="">{t("containers.sw.allKinds")}</option><option value="system">{t("containers.sw.kindSystem")}</option><option value="application">{t("containers.sw.kindApplication")}</option><option value="container">{t("containers.sw.kindContainer")}</option><option value="manual">{t("containers.sw.kindManual")}</option>
           </select>
         </label>
-        <Button type="submit">Anwenden</Button>
-        {query.size > 0 ? <Link className="inline-flex min-h-11 items-center px-2 text-sm" href="/software">Zurücksetzen</Link> : null}
+        <Button type="submit">{t("containers.sw.apply")}</Button>
+        {query.size > 0 ? <Link className="inline-flex min-h-11 items-center px-2 text-sm" href="/software">{t("containers.sw.reset")}</Link> : null}
       </form>
       <SoftwareInventories hosts={data?.hosts ?? []} hostFilter={params.get("host_id")} onChanged={inventory.reload} />
       </div>
       {inventory.error ? <ErrorNote message={inventory.error} /> : null}
-      {!data && !inventory.error ? <Loading what="Softwarekomponenten" /> : null}
+      {!data && !inventory.error ? <Loading what={t("containers.sw.loading")} /> : null}
       {data ? <>
         {missingHosts.length > 0 ? (
           <details className="mb-4 border-l-2 border-unknown bg-sunk px-3 py-2 text-sm">
-            <summary className="min-h-8 cursor-pointer font-semibold max-md:min-h-11">Paketdaten fehlen für mindestens einen Host</summary>
-            <p className="mt-1 max-w-prose text-fg2">Aktiviere <code>include_packages = true</code> in <code>/etc/patchwatch/agent.toml</code> und fordere unter Agents neue Daten an. Ältere Paketlisten sind als veraltet markiert.</p>
+            <summary className="min-h-8 cursor-pointer font-semibold max-md:min-h-11">{t("containers.sw.missingTitle")}</summary>
+            <p className="mt-1 max-w-prose text-fg2">{t("containers.sw.missingPre")} <code>include_packages = true</code> {t("containers.sw.missingMid")} <code>/etc/patchwatch/agent.toml</code> {t("containers.sw.missingPost")}</p>
             <ul className="mt-2 list-inside list-disc">
               {missingHosts.map((h) => <li key={h.id}><Link href={`/hosts/${h.id}`}>{h.name}</Link></li>)}
             </ul>
           </details>
         ) : null}
-        {data.items.length === 0 ? <Empty title={data.total > 0 ? "Keine Pakete auf dieser Seite" : "Keine passenden Softwarepakete"}>
-          {data.total > 0 ? <Button onClick={() => go(0)}>Erste Seite</Button> : "Prüfe die Filter und die Paketmeldung der Agents."}
+        {data.items.length === 0 ? <Empty title={data.total > 0 ? t("containers.sw.emptyPageTitle") : t("containers.sw.emptyTitle")}>
+          {data.total > 0 ? <Button onClick={() => go(0)}>{t("containers.sw.firstPage")}</Button> : t("containers.sw.emptyHint")}
         </Empty> : <div className="@container/tbl overflow-x-auto">
           <table className="tbl stack">
-            <caption>Software-Inventar mit Paketversionen und Sicherheitsbewertungen</caption>
+            <caption>{t("containers.sw.caption")}</caption>
             <thead><tr>
-              <th scope="col"><span className="th-pad">Software</span></th>
-              <th scope="col"><span className="th-pad">Host</span></th>
-              <th scope="col"><span className="th-pad">Version</span></th>
-              <th scope="col"><span className="th-pad">Update</span></th>
-              <th scope="col"><span className="th-pad">Sicherheitslage</span></th>
+              <th scope="col"><span className="th-pad">{t("containers.sw.colSoftware")}</span></th>
+              <th scope="col"><span className="th-pad">{t("containers.sw.colHost")}</span></th>
+              <th scope="col"><span className="th-pad">{t("containers.sw.colVersion")}</span></th>
+              <th scope="col"><span className="th-pad">{t("containers.sw.colUpdate")}</span></th>
+              <th scope="col"><span className="th-pad">{t("containers.sw.colSecurity")}</span></th>
             </tr></thead>
             <tbody>{data.items.map((item) => <tr key={item.id}>
-              <td data-label="Software">
+              <td data-label={t("containers.sw.colSoftware")}>
                 {/* Zwei Zeilen je Zelle, nie mehr: Name und Art; Kennungen (Image, Ort, PURL) stehen als Tooltip am Namen. */}
                 <span className="mono block max-w-[34ch] truncate font-semibold" title={[item.name, item.identity, item.location, item.purl].filter(Boolean).join("\n")}>{item.name}</span>
-                <span className="block max-w-[34ch] truncate text-xs text-fg3">{item.context_label ? `${item.ecosystem === "unknown" ? "Ohne Paketkennung" : item.ecosystem} · ${item.context_label}` : `Systempaket · Quelle: ${item.source_name ?? "nicht ermittelt"}`}</span>
+                <span className="block max-w-[34ch] truncate text-xs text-fg3">{item.context_label ? `${item.ecosystem === "unknown" ? t("containers.sw.noPurl") : item.ecosystem} · ${item.context_label}` : t("containers.sw.systemPackage", { source: item.source_name ?? t("containers.sw.notDetermined") })}</span>
               </td>
-              <td data-label="Host" className="whitespace-nowrap"><Link href={`/hosts/${item.host_id}`}>{item.host_name}</Link><span className="block text-xs text-fg3">{item.stale ? <span className="font-semibold text-warn">Paketliste veraltet</span> : <>Erfasst <RelTime iso={item.last_seen} /></>}</span></td>
-              <td data-label="Version" className="whitespace-nowrap"><span className="mono block max-w-[22ch] truncate" title={item.version ?? undefined}>{item.version ?? "nicht ermittelt"}</span><span className="block text-xs text-fg3">{item.source_version && item.source_version !== item.version ? <>Quelle <span className="mono">{item.source_version}</span></> : "\u00a0"}</span></td>
-              <td data-label="Update" className="whitespace-nowrap">{item.candidate ? <><span className="mono block max-w-[22ch] truncate" title={item.candidate}>{item.candidate}</span><span className={`block text-xs ${item.security_update ? "font-semibold text-crit" : "text-fg3"}`}>{item.security_update ? "Sicherheitsupdate" : "\u00a0"}</span></> : <span className="text-fg3" title="Kein Update-Kandidat gemeldet">–</span>}</td>
-              <td data-label="Sicherheitslage">
+              <td data-label={t("containers.sw.colHost")} className="whitespace-nowrap"><Link href={`/hosts/${item.host_id}`}>{item.host_name}</Link><span className="block text-xs text-fg3">{item.stale ? <span className="font-semibold text-warn">{t("containers.sw.stale")}</span> : <>{t("containers.sw.seen")} <RelTime iso={item.last_seen} /></>}</span></td>
+              <td data-label={t("containers.sw.colVersion")} className="whitespace-nowrap"><span className="mono block max-w-[22ch] truncate" title={item.version ?? undefined}>{item.version ?? t("containers.sw.notDetermined")}</span><span className="block text-xs text-fg3">{item.source_version && item.source_version !== item.version ? <>{t("containers.sw.source")} <span className="mono">{item.source_version}</span></> : "\u00a0"}</span></td>
+              <td data-label={t("containers.sw.colUpdate")} className="whitespace-nowrap">{item.candidate ? <><span className="mono block max-w-[22ch] truncate" title={item.candidate}>{item.candidate}</span><span className={`block text-xs ${item.security_update ? "font-semibold text-crit" : "text-fg3"}`}>{item.security_update ? t("containers.sw.securityUpdate") : "\u00a0"}</span></> : <span className="text-fg3" title={t("containers.sw.noCandidate")}>–</span>}</td>
+              <td data-label={t("containers.sw.colSecurity")}>
                 {/* Genau eine Zeile: Chip und Knopf; die Begründung steht am Chip, die Meldungen im Fenster. */}
                 <div className="flex flex-nowrap items-center gap-2 whitespace-nowrap" title={item.findings.length ? undefined : item.reason}>
                   <StatusBadge info={softwareStatus(item.status)} />
-                  {item.findings.length ? <Button size="icon" className="w-auto! min-w-10 px-2!" aria-haspopup="dialog" aria-label={`${item.findings.length} ${item.findings.length === 1 ? "CVE" : "CVEs"} zu ${item.name} anzeigen`} onClick={() => setPopout(item)}>{item.findings.length} {item.findings.length === 1 ? "CVE" : "CVEs"}</Button> : null}
+                  {item.findings.length ? <Button size="icon" className="w-auto! min-w-10 px-2!" aria-haspopup="dialog" aria-label={t("containers.sw.showCves", { n: item.findings.length, unit: t(item.findings.length === 1 ? "containers.sec.cveOne" : "containers.sec.cveMany"), name: item.name })} onClick={() => setPopout(item)}>{item.findings.length} {t(item.findings.length === 1 ? "containers.sec.cveOne" : "containers.sec.cveMany")}</Button> : null}
                 </div>
               </td>
             </tr>)}</tbody>
           </table>
         </div>}
-        <p className="mt-3 text-xs text-fg3">Bewertet werden gemeldete Paketlisten und importierte SBOMs, keine laufenden Prozesse. Fehlende Meldungen sind kein Nachweis für Sicherheit.</p>
-        <nav aria-label="Software-Seiten" className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-sm text-fg3" aria-live="polite">{data.items.length ? `${data.offset + 1}–${data.offset + data.items.length} von ${data.total}` : `0 von ${data.total}`}</span>
-          <div className="flex gap-2"><Button disabled={data.offset === 0} onClick={() => go(Math.max(0, data.offset - data.limit))}>Zurück</Button><Button disabled={data.offset + data.limit >= data.total} onClick={() => go(data.offset + data.limit)}>Weiter</Button></div>
+        <p className="mt-3 text-xs text-fg3">{t("containers.sw.note")}</p>
+        <nav aria-label={t("containers.sw.pages")} className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm text-fg3" aria-live="polite">{data.items.length ? t("containers.sw.range", { from: data.offset + 1, to: data.offset + data.items.length, total: data.total }) : t("containers.sw.rangeNone", { total: data.total })}</span>
+          <div className="flex gap-2"><Button disabled={data.offset === 0} onClick={() => go(Math.max(0, data.offset - data.limit))}>{t("containers.sw.prev")}</Button><Button disabled={data.offset + data.limit >= data.total} onClick={() => go(data.offset + data.limit)}>{t("containers.sw.next")}</Button></div>
         </nav>
       </> : null}
     </>

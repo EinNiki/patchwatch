@@ -15,7 +15,7 @@ import { Avatar } from "./Avatar";
 import { useAuth } from "./AuthProvider";
 import { feedSummary } from "./FeedStatus";
 import { useAreas, type Areas } from "@/lib/areas";
-import { useT } from "@/i18n";
+import { tr, useT } from "@/i18n";
 import type { Key } from "@/i18n/de";
 import { Icon, Logo, NavIcon, type NavIconName } from "./Icons";
 
@@ -59,9 +59,9 @@ function pageName(pathname: string, t: (k: Key) => string): string {
 /** Zustand eines Kanals für die Seitenleiste: Symbol plus Text, nie nur Farbe. */
 function channelState(ch: ChannelView | undefined): { icon: "ok" | "warn" | "pending"; tone: string; text: string } | null {
   if (!ch) return null;
-  if (ch.last_error) return { icon: "warn", tone: "text-warn", text: `Fehler, ${ch.last_error}` };
-  if (ch.enabled) return { icon: "ok", tone: "text-ok", text: "aktiv" };
-  return { icon: "pending", tone: "text-fg3", text: "aus" };
+  if (ch.last_error) return { icon: "warn", tone: "text-warn", text: tr("shell.channel.error", { msg: ch.last_error }) };
+  if (ch.enabled) return { icon: "ok", tone: "text-ok", text: tr("shell.channel.on") };
+  return { icon: "pending", tone: "text-fg3", text: tr("shell.channel.off") };
 }
 
 /** Beschriftung: blendet beim Einklappen in 120 ms aus (bleibt für Screenreader und Tooltips erhalten). */
@@ -219,7 +219,7 @@ function NavLinks({ pathname }: { pathname: string }) {
   useGlide(nav, surface, `${pathname}|${expanded}`);
 
   return (
-    <nav ref={nav} aria-label="Hauptnavigation" className="relative isolate flex flex-col gap-0.5 px-2">
+    <nav ref={nav} aria-label={t("shell.nav.main")} className="relative isolate flex flex-col gap-0.5 px-2">
       <span
         ref={surface}
         aria-hidden="true"
@@ -251,8 +251,8 @@ function NavLinks({ pathname }: { pathname: string }) {
                 </span>
                 <span className={LABEL}>{t(n.label)}</span>
               </Link>
-              {n.href === "/" ? <Badge count={critical} tone="crit" what="Hosts mit kritischem Stand" /> : null}
-              {isGroup ? <Badge count={failing} tone="warn" what="Kanäle mit Fehler" corner /> : null}
+              {n.href === "/" ? <Badge count={critical} tone="crit" what={t("shell.badge.critical")} /> : null}
+              {isGroup ? <Badge count={failing} tone="warn" what={t("shell.badge.channelErrors")} corner /> : null}
               <RailTip>{t(n.label)}</RailTip>
               {isGroup ? (
                 <button
@@ -260,7 +260,7 @@ function NavLinks({ pathname }: { pathname: string }) {
                   data-hit-overlay=""
                   aria-expanded={expanded}
                   aria-controls={subId}
-                  aria-label={`${t(n.label)}: Kanäle ${expanded ? "ausblenden" : "einblenden"}`}
+                  aria-label={`${t(n.label)}: ${expanded ? t("shell.channels.hide") : t("shell.channels.show")}`}
                   onClick={() => setStored(!expanded)}
                   className="absolute inset-y-0 right-0 inline-flex min-w-9 items-center justify-center rounded-r-sm text-fg3 hover:text-fg max-md:min-w-11 rail:hidden"
                 >
@@ -319,6 +319,7 @@ function NavLinks({ pathname }: { pathname: string }) {
 }
 
 function SidebarBody({ pathname, collapse }: { pathname: string; collapse?: { collapsed: boolean; toggle: () => void } }) {
+  const t = useT();
   const { me, logout } = useAuth();
   const expandBtn = useRef<HTMLButtonElement>(null);
   const hideBtn = useRef<HTMLButtonElement>(null);
@@ -356,9 +357,9 @@ function SidebarBody({ pathname, collapse }: { pathname: string; collapse?: { co
               className="flex h-full w-full items-center pl-[18px] text-fg hover:bg-sunk"
             >
               <Logo />
-              <span className="sr-only">Seitenleiste einblenden</span>
+              <span className="sr-only">{t("shell.sidebar.show")}</span>
             </button>
-            <RailTip>Seitenleiste einblenden</RailTip>
+            <RailTip>{t("shell.sidebar.show")}</RailTip>
           </div>
         ) : null}
         {collapse ? (
@@ -371,7 +372,7 @@ function SidebarBody({ pathname, collapse }: { pathname: string; collapse?: { co
             className="mr-2 hidden size-9 shrink-0 items-center justify-center rounded-sm text-fg3 hover:bg-sunk hover:text-fg lg:inline-flex rail:hidden"
           >
             <NavIcon name="collapse" />
-            <span className="sr-only">Seitenleiste ausblenden</span>
+            <span className="sr-only">{t("shell.sidebar.hide")}</span>
           </button>
         ) : null}
       </div>
@@ -392,7 +393,7 @@ function SidebarBody({ pathname, collapse }: { pathname: string; collapse?: { co
                 <Avatar name={me.display_name || me.username} version={me.avatar} size={20} />
               </span>
               <p className={LABEL}>
-                <span className="sr-only">Angemeldet als </span>
+                <span className="sr-only">{t("shell.signedInAs")} </span>
                 {me.display_name || me.username}
               </p>
             </div>
@@ -409,9 +410,9 @@ function SidebarBody({ pathname, collapse }: { pathname: string; collapse?: { co
               <span className={ICON}>
                 <NavIcon name="logout" />
               </span>
-              <span className={LABEL}>Abmelden</span>
+              <span className={LABEL}>{t("shell.logout")}</span>
             </button>
-            <RailTip>Abmelden</RailTip>
+            <RailTip>{t("shell.logout")}</RailTip>
           </div>
         </div>
       </div>
@@ -509,7 +510,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           className="inline-flex min-h-11 items-center gap-2 rounded-sm border border-control bg-surface px-3 font-semibold text-fg hover:bg-sunk"
         >
           <NavIcon name="menu" />
-          Menü
+          {t("shell.menu.open")}
         </button>
         <span className="min-w-0 truncate font-semibold" title={pageName(pathname, t)}>{pageName(pathname, t)}</span>
       </header>
@@ -530,7 +531,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           ref={drawer}
           role="dialog"
           aria-modal="true"
-          aria-label="Navigation"
+          aria-label={t("shell.nav.mobile")}
           className={`absolute inset-y-0 left-0 w-[272px] max-w-[85vw] border-r border-line bg-surface shadow-(--shadow-float) transition-transform duration-(--dur-2) ease-(--ease-out) ${
             open ? "translate-x-0" : "-translate-x-full"
           }`}
@@ -541,7 +542,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             className="absolute right-2 top-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm text-fg2 hover:bg-sunk hover:text-fg"
           >
             <NavIcon name="close" />
-            <span className="sr-only">Menü schließen</span>
+            <span className="sr-only">{t("shell.menu.close")}</span>
           </button>
           <SidebarBody pathname={pathname} />
         </div>

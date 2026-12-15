@@ -1,5 +1,6 @@
 // Reine Logik der CVE-Liste (URL-Parameter, Zähler); ohne React, damit sie mit node:test prüfbar ist.
 import type { CveListItem } from "./types.ts";
+import { num, tr } from "@/i18n/dict";
 
 export type CveSort = "hosts" | "latest" | "level" | "updated";
 const SORTS: readonly string[] = ["hosts", "latest", "level", "updated"];
@@ -21,13 +22,13 @@ export function affectedHosts(c: Pick<CveListItem, "hosts_vulnerable" | "hosts_f
 
 /** „3 CVEs betreffen deine Hosts“ bzw. „1 CVE betrifft deine Hosts“. */
 export function affectingLabel(n: number): string {
-  return n === 1 ? "1 CVE betrifft deine Hosts" : `${n.toLocaleString("de-DE")} CVEs betreffen deine Hosts`;
+  return n === 1 ? tr("cves.affecting.one") : tr("cves.affecting.many", { n: num(n) });
 }
 
 /** Tooltip der Spalte „Aktualisiert“: Quelldatum und, getrennt davon, der letzte Abgleich (beide Europe/Berlin). */
 export function updatedTitle(updatedAt: string | null, syncedAt: string | null, abs: (iso: string | null) => string): string {
-  const src = updatedAt ? `Laut Quelle geändert: ${abs(updatedAt)}` : "Änderungsdatum: unbekannt (keine Quelle liefert eines)";
-  return syncedAt ? `${src}\nZuletzt abgeglichen: ${abs(syncedAt)}` : src;
+  const src = updatedAt ? tr("cves.updated.source", { t: abs(updatedAt) }) : tr("cves.updated.unknown");
+  return syncedAt ? `${src}\n${tr("cves.updated.synced", { t: abs(syncedAt) })}` : src;
 }
 
 export interface ListStats {
@@ -63,22 +64,22 @@ export function hostChips(c: Pick<CveListItem, "hosts_vulnerable" | "hosts_fix_p
 export function hostState(c: Pick<CveListItem, "hosts_vulnerable" | "hosts_fix_pending" | "hosts_reboot">): { icon: "crit" | "warn" | "reboot"; tone: string; text: string } | null {
   const kinds = [c.hosts_vulnerable > 0, c.hosts_fix_pending > 0, c.hosts_reboot > 0].filter(Boolean).length;
   if (kinds !== 1) return null;
-  if (c.hosts_vulnerable > 0) return { icon: "crit", tone: "text-crit", text: "verwundbar, Fix noch nicht installiert" };
-  if (c.hosts_fix_pending > 0) return { icon: "warn", tone: "text-warn", text: "Fix angekündigt, noch nicht installiert" };
-  return { icon: "reboot", tone: "text-warn", text: "Fix installiert, Neustart nötig" };
+  if (c.hosts_vulnerable > 0) return { icon: "crit", tone: "text-crit", text: tr("cves.hostState.vulnerable") };
+  if (c.hosts_fix_pending > 0) return { icon: "warn", tone: "text-warn", text: tr("cves.hostState.pending") };
+  return { icon: "reboot", tone: "text-warn", text: tr("cves.hostState.reboot") };
 }
 
 /** Kopfzeile: „5 betreffen deine Hosts · 5.723 insgesamt“ (bzw. „1 betrifft deine Hosts“). */
 export function affectingShort(n: number): string {
-  return n === 1 ? "1 betrifft deine Hosts" : `${n.toLocaleString("de-DE")} betreffen deine Hosts`;
+  return n === 1 ? tr("cves.affectingShort.one") : tr("cves.affectingShort.many", { n: num(n) });
 }
 
 /** Kennzahlen als Textstücke; Werte von 0 entfallen, bei lauter Nullen bleibt die Liste leer. */
 export function statParts(s: { high: number; withFix: number; withoutFix: number }): string[] {
   const out: string[] = [];
-  if (s.high > 0) out.push(`davon hoch/kritisch ${s.high.toLocaleString("de-DE")}`);
-  if (s.withFix > 0) out.push(`${s.withFix.toLocaleString("de-DE")} mit Fix im Archiv`);
-  if (s.withoutFix > 0) out.push(`${s.withoutFix.toLocaleString("de-DE")} ohne Fix`);
+  if (s.high > 0) out.push(tr("cves.stat.high", { n: num(s.high) }));
+  if (s.withFix > 0) out.push(tr("cves.stat.withFix", { n: num(s.withFix) }));
+  if (s.withoutFix > 0) out.push(tr("cves.stat.withoutFix", { n: num(s.withoutFix) }));
   return out;
 }
 

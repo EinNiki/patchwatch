@@ -5,10 +5,12 @@ import { usePathname } from "next/navigation";
 import { toast } from "@/lib/toastStore";
 import { can } from "@/lib/roles";
 import { useAuth } from "@/components/AuthProvider";
+import { tr } from "@/i18n";
+import type { Key } from "@/i18n/de";
 
 /** Anker, die nur mit einem bestimmten Recht sichtbar sind: ohne Recht eine freundliche Meldung statt eines leeren Bildschirms. */
-const GATED: Record<string, { perm: string; text: string }> = {
-  oidc: { perm: "oidc.manage", text: "Dieser Abschnitt ist nur mit dem Recht „OIDC einrichten“ sichtbar." },
+const GATED: Record<string, { perm: string; text: Key }> = {
+  oidc: { perm: "oidc.manage", text: "gate.oidc" },
 };
 
 const WAIT_MS = 3000; // Abschnitte erscheinen oft erst nach den Skeletons
@@ -103,7 +105,7 @@ export function HashScroller() {
       stop = scrollToHash(id, {
         onMissing: () => {
           const g = GATED[id];
-          if (g && !can(perms, g.perm)) toast.info(g.text);
+          if (g && !can(perms, g.perm)) toast.info(tr(g.text));
         },
       });
     };

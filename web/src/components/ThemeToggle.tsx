@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { useT } from "@/i18n";
 import { Button } from "@/components/Controls";
 
 /** Ob gerade das dunkle Design gilt (gewählt oder vom System). */
@@ -23,6 +24,7 @@ function subscribe(cb: () => void) {
 
 /** Schalter Hell/Dunkel für Seiten ohne Einstellungen (Anmeldung). Teilt „pw-theme“ mit der Auswahl unter Einstellungen. */
 export function ThemeToggle({ className = "" }: { className?: string }) {
+  const tt = useT();
   const dark = useSyncExternalStore(subscribe, isDark, () => false);
   const toggle = () => {
     const next = dark ? "light" : "dark";
@@ -37,8 +39,8 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
     <Button
       variant="ghost"
       onClick={toggle}
-      aria-label={dark ? "Helles Design einschalten" : "Dunkles Design einschalten"}
-      title={dark ? "Helles Design" : "Dunkles Design"}
+      aria-label={dark ? tt("common.themeToLight") : tt("common.themeToDark")}
+      title={dark ? tt("common.themeLight") : tt("common.themeDark")}
       className={`size-11! min-h-0! w-11! min-w-0! rounded-full! px-0! ${className}`}
     >
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">

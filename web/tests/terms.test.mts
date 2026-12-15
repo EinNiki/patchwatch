@@ -2,16 +2,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ACTIVE_LABEL, ACTIVE_TIP, DATA_LABEL, DATA_TIP, FETCH_ACTION } from "../src/lib/terms.ts";
+import { terms } from "../src/lib/terms.ts";
 
 const read = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 
 test("Beschriftungen und Erklärtexte", () => {
-  assert.equal(DATA_LABEL, "Zuletzt gemeldet");
-  assert.equal(ACTIVE_LABEL, "Zuletzt erreichbar");
-  assert.equal(FETCH_ACTION, "Daten jetzt abrufen");
-  assert.match(DATA_TIP, /^Wann der Agent zuletzt vollständige Daten geschickt hat \(Kernel, Pakete, Updates\)\.$/);
-  assert.match(ACTIVE_TIP, /^Wann sich der Agent zuletzt kurz gemeldet hat\. Dabei werden keine Daten übertragen\.$/);
+  assert.equal(terms.dataLabel, "Zuletzt gemeldet");
+  assert.equal(terms.activeLabel, "Zuletzt erreichbar");
+  assert.equal(terms.fetchAction, "Daten jetzt abrufen");
+  assert.match(terms.dataTip, /^Wann der Agent zuletzt vollständige Daten geschickt hat \(Kernel, Pakete, Updates\)\.$/);
+  assert.match(terms.activeTip, /^Wann sich der Agent zuletzt kurz gemeldet hat\. Dabei werden keine Daten übertragen\.$/);
 });
 
 test("Oberflächen-Quellen nutzen die alten Begriffe nicht mehr als sichtbaren Text", () => {

@@ -1,23 +1,26 @@
 import { Icon } from "@/components/Icons";
 import { Panel, Rows } from "@/components/Panel";
 import type { ServiceCounts } from "@/lib/monitoring";
+import { stateInfo } from "@/lib/monitoring";
+import { useT } from "@/i18n";
 
 const TONE = { ok: "bg-ok-soft text-ok", warn: "bg-warn-soft text-warn", crit: "bg-crit-soft text-crit", unknown: "bg-unknown-soft text-unknown" } as const;
 
 /** Summenkasten wie in Thruk: Titel, obere Zeile je Zustand eingefärbt (Icon + Zahl), untere Zeile Probleme, unbehandelt, alle. */
 function Totals({ title, what, counts }: { title: string; what: string; counts: ServiceCounts }) {
+  const t = useT();
   const problems = counts.warning + counts.critical + counts.unknown;
   const top = [
-    { label: "OK", n: counts.ok, tone: "ok" as const, icon: "ok" as const },
-    { label: "Warnung", n: counts.warning, tone: "warn" as const, icon: "warn" as const },
-    { label: "Unbekannt", n: counts.unknown, tone: "unknown" as const, icon: "unknown" as const },
-    { label: "Kritisch", n: counts.critical, tone: "crit" as const, icon: "crit" as const },
-    { label: "Ausstehend", n: counts.pending, tone: null, icon: "pending" as const },
+    { label: stateInfo(0).label, n: counts.ok, tone: "ok" as const, icon: "ok" as const },
+    { label: stateInfo(1).label, n: counts.warning, tone: "warn" as const, icon: "warn" as const },
+    { label: stateInfo(3).label, n: counts.unknown, tone: "unknown" as const, icon: "unknown" as const },
+    { label: stateInfo(2).label, n: counts.critical, tone: "crit" as const, icon: "crit" as const },
+    { label: stateInfo(null).label, n: counts.pending, tone: null, icon: "pending" as const },
   ];
   const bottom = [
-    { label: "Alle Probleme", n: problems, span: 2 },
-    { label: "Unbehandelt", n: Math.max(0, problems - counts.acknowledged), span: 2 },
-    { label: `Alle ${what}`, n: counts.total, span: 1 },
+    { label: t("monitoring.sum.allProblems"), n: problems, span: 2 },
+    { label: t("monitoring.sum.unhandled"), n: Math.max(0, problems - counts.acknowledged), span: 2 },
+    { label: what, n: counts.total, span: 1 },
   ];
   return (
     <Panel title={title}>
@@ -66,13 +69,14 @@ function Totals({ title, what, counts }: { title: string; what: string; counts: 
 
 /** Kopfbereich der Check-Ansichten wie in Thruk: Übersicht, Host-Summen und Check-Summen nebeneinander, gleich hoch. */
 export function ChecksSummary({ counts, hostCounts, info }: { counts: ServiceCounts; hostCounts?: ServiceCounts; info: [string, React.ReactNode][] }) {
+  const t = useT();
   return (
     <div className="mb-3 grid gap-3 lg:grid-cols-3 [&>section]:h-full">
-      <Panel title="Aktuelle Übersicht">
+      <Panel title={t("monitoring.sum.overview")}>
         <Rows rows={info} />
       </Panel>
-      {hostCounts ? <Totals title="Host-Summen" what="Hosts" counts={hostCounts} /> : <Totals title="Host-Summen" what="Hosts" counts={{ total: 1, ok: counts.critical + counts.unknown + counts.warning === 0 ? 1 : 0, warning: counts.critical + counts.unknown === 0 && counts.warning > 0 ? 1 : 0, unknown: counts.critical === 0 && counts.unknown > 0 ? 1 : 0, critical: counts.critical > 0 ? 1 : 0, pending: 0, acknowledged: 0 }} />}
-      <Totals title="Check-Summen" what="Checks" counts={counts} />
+      {hostCounts ? <Totals title={t("monitoring.sum.hostTotals")} what={t("monitoring.sum.allHosts")} counts={hostCounts} /> : <Totals title={t("monitoring.sum.hostTotals")} what={t("monitoring.sum.allHosts")} counts={{ total: 1, ok: counts.critical + counts.unknown + counts.warning === 0 ? 1 : 0, warning: counts.critical + counts.unknown === 0 && counts.warning > 0 ? 1 : 0, unknown: counts.critical === 0 && counts.unknown > 0 ? 1 : 0, critical: counts.critical > 0 ? 1 : 0, pending: 0, acknowledged: 0 }} />}
+      <Totals title={t("monitoring.sum.checkTotals")} what={t("monitoring.sum.allChecks")} counts={counts} />
     </div>
   );
 }

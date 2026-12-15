@@ -1,3 +1,5 @@
+import { tr } from "@/i18n/dict";
+
 const FLAVOUR: Record<string, string> = {
   aws: "AWS-Cloud",
   azure: "Azure-Cloud",
@@ -31,13 +33,13 @@ const FLAVOUR: Record<string, string> = {
  * Unbekannte Namen liefern `null`.
  */
 export function kernelVariant(pkg: string): string | null {
-  if (pkg === "linux") return "Standard-Kernel";
+  if (pkg === "linux") return tr("variant.standard");
   const m = /^linux-(?:signed-|meta-)?(.+)$/.exec(pkg);
   if (!m) return null;
   const parts = m[1].split("-");
   const series = parts.length > 0 && /^\d+(\.\d+)*$/.test(parts[parts.length - 1]) ? parts.pop() : undefined;
-  if (parts.length === 0) return series ? `Kernel-Serie ${series}` : null;
+  if (parts.length === 0) return series ? tr("variant.series", { series }) : null;
   // Jeder Namensteil einzeln: „azure-edge“ → „Azure-Cloud, Edge“; Unbekanntes bleibt als Rohname stehen.
   const name = parts.map((x) => FLAVOUR[x] ?? x).join(", ");
-  return series ? `${name}, Serie ${series}` : name;
+  return series ? tr("variant.nameSeries", { name, series }) : name;
 }

@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Icon } from "@/components/Icons";
+import { useT } from "@/i18n";
 import { store, toast, visible, type ToastItem, type ToastVariant } from "@/lib/toastStore";
 
 type ToastApi = typeof toast;
@@ -44,6 +45,7 @@ function VariantIcon({ variant }: { variant: ToastVariant }) {
 }
 
 function ToastView({ item }: { item: ToastItem }) {
+  const tt = useT();
   const [paused, setPaused] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const remaining = useRef(item.duration ?? 0);
@@ -114,7 +116,7 @@ function ToastView({ item }: { item: ToastItem }) {
         className="-my-1 -mr-1 inline-flex min-h-8 min-w-8 items-center justify-center rounded-[3px] text-fg2 hover:bg-sunk hover:text-fg max-md:min-h-11 max-md:min-w-11"
       >
         <span aria-hidden="true">×</span>
-        <span className="sr-only">Meldung schließen</span>
+        <span className="sr-only">{tt("common.toastClose")}</span>
       </button>
     </li>
   );

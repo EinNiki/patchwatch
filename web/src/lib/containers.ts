@@ -1,5 +1,7 @@
 // Reine Logik der Container-Ansicht (ohne React, damit sie mit `npm test` geprüft werden kann).
 import type { StatusInfo } from "./status.ts";
+import { tr } from "@/i18n/dict";
+import type { Key } from "@/i18n/de";
 import type { ContainerItem, ContainerSbom, ContainerVerdict, HostContainersResponse, SbomJob } from "./types.ts";
 
 /** Gruppen für den Filter: was der Nutzer unterscheiden will (aktuell, neues Image, neue Version, gepinnt, nicht prüfbar, Fehler). */
@@ -22,24 +24,28 @@ export function verdictGroup(v: ContainerVerdict): VerdictGroup {
   }
 }
 
-export const GROUP_LABEL: Record<VerdictGroup, string> = {
-  current: "Aktuell",
-  image: "Neueres Image",
-  version: "Neuere Version",
-  pinned: "Gepinnt",
-  unchecked: "Nicht prüfbar",
-  error: "Fehler",
+const GROUP_KEY: Record<VerdictGroup, Key> = {
+  current: "containers.group.current",
+  image: "containers.group.image",
+  version: "containers.group.version",
+  pinned: "containers.group.pinned",
+  unchecked: "containers.group.unchecked",
+  error: "containers.group.error",
 };
+
+/** Beschriftung einer Gruppe in der aktuellen Sprache. */
+export const groupLabel = (g: VerdictGroup): string => tr(GROUP_KEY[g]);
 
 export type ContainerFilter = "all" | "updates" | VerdictGroup;
 
-export const FILTER_OPTIONS: readonly { id: ContainerFilter; label: string }[] = [
-  { id: "all", label: "Alle" },
-  { id: "updates", label: "Mit Update" },
-  { id: "current", label: GROUP_LABEL.current },
-  { id: "pinned", label: GROUP_LABEL.pinned },
-  { id: "unchecked", label: GROUP_LABEL.unchecked },
-  { id: "error", label: GROUP_LABEL.error },
+/** Filterknöpfe; eine Funktion, damit die Beschriftung der aktuellen Sprache folgt. */
+export const filterOptions = (): readonly { id: ContainerFilter; label: string }[] => [
+  { id: "all", label: tr("containers.filter.all") },
+  { id: "updates", label: tr("containers.filter.updates") },
+  { id: "current", label: groupLabel("current") },
+  { id: "pinned", label: groupLabel("pinned") },
+  { id: "unchecked", label: groupLabel("unchecked") },
+  { id: "error", label: groupLabel("error") },
 ];
 
 export function matchesFilter(v: ContainerVerdict, f: ContainerFilter): boolean {
@@ -54,15 +60,16 @@ function newest(v: Extract<ContainerVerdict, { status: "newer_version" }>): stri
 }
 
 /** Warum ein Eintrag nicht bewertet werden kann (kurzer Klartext, nie geraten). */
-const UNCHECKED_REASON: Record<string, string> = {
-  unsupported: "Registry wird nicht geprüft (nur Docker Hub, ghcr.io und quay.io).",
-  pending: "Noch nicht geprüft.",
-  deferred: "Wegen des Abruflimits später geprüft.",
-  incomparable: "Der Tag ist keine vergleichbare Version (Datum, Hash oder Vorabversion).",
-  incomplete: "Die Tag-Liste der Registry ist unvollständig; ein Vergleich wäre unsicher.",
-  no_local_digest: "Lokal ist kein Registry-Digest bekannt (selbst gebaut oder nie gezogen).",
-  not_public: "Die Registry kennt dieses Image nicht oder gibt es nicht anonym heraus (selbst gebaut oder privat).",
+const UNCHECKED_REASON: Record<string, Key> = {
+  unsupported: "containers.unchecked.unsupported",
+  pending: "containers.unchecked.pending",
+  deferred: "containers.unchecked.deferred",
+  incomparable: "containers.unchecked.incomparable",
+  incomplete: "containers.unchecked.incomplete",
+  no_local_digest: "containers.unchecked.no_local_digest",
+  not_public: "containers.unchecked.not_public",
 };
+const reasonText = (status: string): string | null => (UNCHECKED_REASON[status] ? tr(UNCHECKED_REASON[status]) : null);
 
 export interface VerdictView {
   info: StatusInfo;
@@ -75,26 +82,27 @@ export function verdictView(v: ContainerVerdict): VerdictView {
   const chip = (label: string, tone: StatusInfo["tone"], icon: StatusInfo["icon"], rank: number): StatusInfo => ({ label, tone, icon, rank });
   switch (v.status) {
     case "current":
-      return { info: chip("Aktuell", "ok", "ok", 6), detail: null };
+      return { info: chip(tr("containers.verdict.current"), "ok", "ok", 6), detail: null };
     case "update_available":
       return {
-        info: chip("Neueres Image für diesen Tag", "warn", "warn", 1),
-        detail: v.platform_confirmed ? null : "Für die Plattform des Hosts nicht bestätigt (nur der Digest weicht ab).",
+        info: chip(tr("containers.verdict.updateAvailable"), "warn", "warn", 1),
+        detail: v.platform_confirmed ? null : tr("containers.verdict.platformUnconfirmed"),
       };
     case "newer_version": {
-      const parts = [v.patch && `Patch ${v.patch}`, v.minor && `Minor ${v.minor}`, v.major && `Major ${v.major}`].filter(Boolean);
-      return { info: chip(`Neuere Version ${newest(v) ?? ""}`.trim(), "warn", "warn", 1), detail: parts.join(" · ") || null };
+      const parts = [v.patch && tr("containers.verdict.patch", { v: v.patch }), v.minor && tr("containers.verdict.minor", { v: v.minor }), v.major && tr("containers.verdict.major", { v: v.major })].filter(Boolean);
+      const top = newest(v);
+      return { info: chip(top ? tr("containers.verdict.newerVersion", { v: top }) : tr("containers.verdict.newerVersionBare"), "warn", "warn", 1), detail: parts.join(" · ") || null };
     }
     case "pinned":
-      return { info: chip("Gepinnt", "unknown", "pending", 5), detail: "Mit Digest festgelegt, wird bewusst nicht verglichen." };
+      return { info: chip(tr("containers.verdict.pinned"), "unknown", "pending", 5), detail: tr("containers.verdict.pinnedDetail") };
     case "error":
-      return { info: chip("Fehler", "warn", "warn", 2), detail: v.text };
+      return { info: chip(tr("containers.verdict.error"), "warn", "warn", 2), detail: v.text };
     case "no_local_digest":
-      return { info: chip("Lokal gebaut", "unknown", "pending", 4), detail: UNCHECKED_REASON.no_local_digest ?? null };
+      return { info: chip(tr("containers.verdict.localBuild"), "unknown", "pending", 4), detail: reasonText("no_local_digest") };
     case "not_public":
-      return { info: chip("Nicht öffentlich", "unknown", "pending", 4), detail: UNCHECKED_REASON.not_public ?? null };
+      return { info: chip(tr("containers.verdict.notPublic"), "unknown", "pending", 4), detail: reasonText("not_public") };
     default:
-      return { info: chip("Nicht prüfbar", "unknown", "pending", 4), detail: UNCHECKED_REASON[v.status] ?? null };
+      return { info: chip(tr("containers.verdict.unchecked"), "unknown", "pending", 4), detail: reasonText(v.status) };
   }
 }
 
@@ -102,37 +110,37 @@ export function verdictView(v: ContainerVerdict): VerdictView {
 export function dockerNotice(d: HostContainersResponse["docker"]): { title: string; text: string } | null {
   if (!d) {
     return {
-      title: "Docker-Erfassung ist nicht aktiviert",
-      text: "Der Agent liest Container nur, wenn es auf dem Host ausdrücklich eingeschaltet ist (docker_enabled in der agent.toml, oder install.sh erneut mit --docker=proxy ausführen). Die Anleitung steht im Abschnitt „Docker-Container“ der README.",
+      title: tr("containers.docker.offTitle"),
+      text: tr("containers.docker.offText"),
     };
   }
   if (d.state === "ok") return null;
-  const why: Record<string, string> = {
-    socket_missing: "Der Docker-Socket wurde nicht gefunden. Läuft Docker auf dem Host, und stimmt der Endpunkt in der agent.toml?",
-    no_permission: "Der Agent darf den Docker-Socket nicht lesen. Ein Socket-Proxy (nur Lesen) ist der empfohlene Weg; die README beschreibt ihn.",
-    timeout: "Docker hat nicht rechtzeitig geantwortet.",
-    bad_response: "Docker hat unerwartet geantwortet; die Antwort wurde verworfen.",
+  const why: Record<string, Key> = {
+    socket_missing: "containers.docker.why.socket_missing",
+    no_permission: "containers.docker.why.no_permission",
+    timeout: "containers.docker.why.timeout",
+    bad_response: "containers.docker.why.bad_response",
   };
-  return { title: "Docker ist nicht erreichbar", text: (d.reason && why[d.reason]) || "Der Agent konnte Docker nicht lesen." };
+  return { title: tr("containers.docker.downTitle"), text: d.reason && why[d.reason] ? tr(why[d.reason]) : tr("containers.docker.downFallback") };
 }
 
 export function countOutdated(items: ContainerItem[]): number {
   return items.filter((c) => matchesFilter(c.verdict, "updates")).length;
 }
 
-const STATE_LABEL: Record<string, string> = {
-  running: "Läuft",
-  exited: "Beendet",
-  created: "Erstellt",
-  paused: "Pausiert",
-  restarting: "Startet neu",
-  removing: "Wird entfernt",
-  dead: "Defekt",
+const STATE_LABEL: Record<string, Key> = {
+  running: "containers.state.running",
+  exited: "containers.state.exited",
+  created: "containers.state.created",
+  paused: "containers.state.paused",
+  restarting: "containers.state.restarting",
+  removing: "containers.state.removing",
+  dead: "containers.state.dead",
 };
 
 /** Zustand des Containers laut Docker: Symbol + Text (nie nur Farbe); Neustartschleifen und defekte Container fallen auf. */
 export function stateInfo(state: string): StatusInfo {
-  const label = STATE_LABEL[state] ?? state;
+  const label = STATE_LABEL[state] ? tr(STATE_LABEL[state]) : state;
   if (state === "running") return { label, tone: "ok", icon: "ok", rank: 3 };
   if (state === "restarting" || state === "dead") return { label, tone: "warn", icon: "warn", rank: 1 };
   return { label, tone: "unknown", icon: "pending", rank: 4 };
@@ -150,16 +158,16 @@ export interface SecurityView {
  */
 export function securityView(sbom: ContainerSbom | null): SecurityView {
   const chip = (label: string, tone: StatusInfo["tone"], icon: StatusInfo["icon"], rank: number): StatusInfo => ({ label, tone, icon, rank });
-  if (!sbom) return { info: chip("Kein SBOM", "unknown", "pending", 3), detail: "Zu diesem Image ist kein SBOM importiert; ohne Paketliste gibt es keine CVE-Aussage." };
+  if (!sbom) return { info: chip(tr("containers.sec.noSbom"), "unknown", "pending", 3), detail: tr("containers.sec.noSbomDetail") };
   const n = sbom.vulnerable;
-  if (n > 0) return { info: chip(`${n} verwundbar`, "crit", "crit", 0), detail: n === 1 ? "Eine Komponente des Images hat bekannte Meldungen bei OSV." : `${n} Komponenten des Images haben bekannte Meldungen bei OSV.` };
-  if (sbom.scan_error) return { info: chip("Prüfung unvollständig", "unknown", "pending", 2), detail: sbom.scan_error };
-  if (!sbom.scanned_at) return { info: chip("Noch nicht geprüft", "unknown", "pending", 2), detail: "Das SBOM ist importiert, die OSV-Prüfung steht noch aus (Software → Inventare)." };
-  if (sbom.assessed === 0) return { info: chip("Nicht bewertbar", "unknown", "pending", 2), detail: `Keine der ${sbom.components} Komponenten ist bei OSV prüfbar (z. B. Betriebssystempakete).` };
+  if (n > 0) return { info: chip(tr("containers.sec.vulnerable", { n }), "crit", "crit", 0), detail: tr(n === 1 ? "containers.sec.vulnerableOne" : "containers.sec.vulnerableMany", { n }) };
+  if (sbom.scan_error) return { info: chip(tr("containers.sec.incomplete"), "unknown", "pending", 2), detail: sbom.scan_error };
+  if (!sbom.scanned_at) return { info: chip(tr("containers.sec.notScanned"), "unknown", "pending", 2), detail: tr("containers.sec.notScannedDetail") };
+  if (sbom.assessed === 0) return { info: chip(tr("containers.sec.notAssessable"), "unknown", "pending", 2), detail: tr("containers.sec.notAssessableDetail", { n: sbom.components }) };
   const rest = sbom.components - sbom.assessed;
   return {
-    info: chip("In OSV keine Treffer", "unknown", "pending", 2),
-    detail: `${sbom.assessed} von ${sbom.components} Komponenten bewertet${rest > 0 ? `, ${rest} nicht prüfbar` : ""}. Das ist kein Nachweis für Sicherheit.`,
+    info: chip(tr("containers.sec.noHits"), "unknown", "pending", 2),
+    detail: tr(rest > 0 ? "containers.sec.noHitsDetailRest" : "containers.sec.noHitsDetail", { assessed: sbom.assessed, total: sbom.components, rest }),
   };
 }
 
@@ -173,7 +181,7 @@ export interface SbomStep {
  * eine feste Liste, damit der Fortschritt lesbar bleibt (und bei einem Fehler zeigt, wo es hakte).
  */
 export function sbomSteps(job: Pick<SbomJob, "status" | "step">): SbomStep[] {
-  const labels = ["Auftrag angenommen", "Image bei der Registry lesen", "SBOM importieren", "Pakete bei OSV prüfen"];
+  const labels = [tr("containers.step.accepted"), tr("containers.step.readImage"), tr("containers.step.import"), tr("containers.step.osv")];
   // Der Schritt bleibt auch bei einem Fehler stehen: so zeigt die Liste, wo es hakte.
   let at = job.step.startsWith("SBOM wird importiert") ? 2 : job.step.startsWith("Pakete werden") ? 3 : job.step.startsWith("Image wird") ? 1 : 0;
   if (job.status === "queued") at = 0;

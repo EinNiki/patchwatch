@@ -1,30 +1,42 @@
-/** Anzeigenamen der Benachrichtigungskanäle (Schlüssel = `kind` der API). */
-export const CHANNELS = [
-  { kind: "ntfy", label: "ntfy" },
-  { kind: "matrix", label: "Matrix" },
-  { kind: "gotify", label: "Gotify" },
-  { kind: "discord", label: "Discord" },
-  { kind: "telegram", label: "Telegram" },
-  { kind: "slack", label: "Slack" },
-  { kind: "smtp", label: "E-Mail (SMTP)" },
-  { kind: "webhook", label: "Webhook" },
-  { kind: "browser", label: "Live im Browser" },
-] as const;
+import { tr } from "@/i18n/dict";
+import type { Key } from "@/i18n/de";
 
-export type ChannelKind = (typeof CHANNELS)[number]["kind"];
+/** Kanäle (Schlüssel = `kind` der API); `name` ist ein Eigenname, `key` ein Wörterbuchschlüssel. */
+const DEFS = [
+  { kind: "ntfy", name: "ntfy" },
+  { kind: "matrix", name: "Matrix" },
+  { kind: "gotify", name: "Gotify" },
+  { kind: "discord", name: "Discord" },
+  { kind: "telegram", name: "Telegram" },
+  { kind: "slack", name: "Slack" },
+  { kind: "smtp", key: "monitoring.channel.smtp" },
+  { kind: "webhook", name: "Webhook" },
+  { kind: "browser", key: "monitoring.channel.browser" },
+] as const satisfies readonly { kind: string; name?: string; key?: Key }[];
+
+export type ChannelKind = (typeof DEFS)[number]["kind"];
+
+/** Anzeigenamen der Benachrichtigungskanäle; `label` liefert beim Lesen die Beschriftung der aktuellen Sprache. */
+export const CHANNELS: readonly { kind: ChannelKind; readonly label: string }[] = DEFS.map((d) => ({
+  kind: d.kind,
+  get label(): string {
+    return "key" in d ? tr(d.key) : d.name;
+  },
+}));
 
 export const channelLabel = (kind: string): string => CHANNELS.find((c) => c.kind === kind)?.label ?? kind;
 export const isChannelKind = (kind: string): kind is ChannelKind => CHANNELS.some((c) => c.kind === kind);
 
 /** Ereignisarten wie im Server (notify/events.rs) mit Erklärung für die UI. */
-export const EVENTS: { id: string; label: string; hint: string }[] = [
-  { id: "host_status", label: "Host-Status ändert sich", hint: "z. B. von „Aktuell“ zu „Sicherheitsupdates offen“." },
-  { id: "agent_silent", label: "Agent meldet sich nicht mehr", hint: "Host wechselt zu „Meldet sich nicht“." },
-  { id: "watchlist_cve", label: "Neue Lage zu einer CVE auf der Watchlist", hint: "Neue CVE oder geänderter Status einer beobachteten CVE." },
-  { id: "fix_available", label: "Fix verfügbar", hint: "Nur für Releases, die auf einem deiner Hosts laufen." },
-  { id: "feed_failing", label: "CVE-Feed fällt aus", hint: "Ein Feed liefert wiederholt Fehler." },
-  { id: "daily_summary", label: "Tageszusammenfassung", hint: "Einmal täglich zur eingestellten Uhrzeit." },
-  { id: "image_update", label: "Neues Image verfügbar", hint: "Einmal je Image und neuem Stand; zunächst aus. Es wird nie etwas aktualisiert." },
-  { id: "security_update_new", label: "Neue Sicherheitsupdates auf einem Host", hint: "Je Bericht gebündelt; kann häufig auftreten, deshalb zunächst aus." },
-  { id: "service_state", label: "Checks: Alarm und Entwarnung", hint: "Harter Zustandswechsel eines Checks (auch ein Check ohne Meldung), Wiederholung, Entwarnung und Flattern; nicht während einer Wartung oder nach Bestätigung." },
-];
+const EVENT_IDS = ["host_status", "agent_silent", "watchlist_cve", "fix_available", "feed_failing", "daily_summary", "image_update", "security_update_new", "service_state"] as const;
+
+/** `label` und `hint` liefern beim Lesen den Text der aktuellen Sprache. */
+export const EVENTS: readonly { id: string; readonly label: string; readonly hint: string }[] = EVENT_IDS.map((id) => ({
+  id,
+  get label(): string {
+    return tr(`monitoring.event.${id}`);
+  },
+  get hint(): string {
+    return tr(`monitoring.event.${id}.hint`);
+  },
+}));

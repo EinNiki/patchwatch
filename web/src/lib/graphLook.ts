@@ -1,20 +1,23 @@
 // Aussehen der Graphen (Stil und Farbe), nur lokal im Browser gemerkt. Keine externen Bibliotheken oder Schriften.
+import type { Key } from "@/i18n/de";
+
+/** `label` ist ein Wörterbuchschlüssel; aufgelöst wird beim Rendern mit t(). */
 export const GRAPH_STYLES = [
-  { id: "area", label: "Fläche (Grafana)" },
-  { id: "line", label: "Linie" },
-  { id: "step", label: "Treppe" },
-  { id: "bars", label: "Balken" },
-] as const;
+  { id: "area", label: "monitoring.style.area" },
+  { id: "line", label: "monitoring.style.line" },
+  { id: "step", label: "monitoring.style.step" },
+  { id: "bars", label: "monitoring.style.bars" },
+] as const satisfies readonly { id: string; label: Key }[];
 export type GraphStyle = (typeof GRAPH_STYLES)[number]["id"];
 
 /** Die klassische Grafana-Palette; Rot bleibt dem Status „kritisch“ vorbehalten. */
 export const GRAPH_COLORS = [
-  { id: "green", label: "Grün", hex: "#73BF69" },
-  { id: "blue", label: "Blau", hex: "#5794F2" },
-  { id: "yellow", label: "Gelb", hex: "#F2CC0C" },
-  { id: "orange", label: "Orange", hex: "#FF9830" },
-  { id: "purple", label: "Violett", hex: "#B877D9" },
-] as const;
+  { id: "green", label: "monitoring.color.green", hex: "#73BF69" },
+  { id: "blue", label: "monitoring.color.blue", hex: "#5794F2" },
+  { id: "yellow", label: "monitoring.color.yellow", hex: "#F2CC0C" },
+  { id: "orange", label: "monitoring.color.orange", hex: "#FF9830" },
+  { id: "purple", label: "monitoring.color.purple", hex: "#B877D9" },
+] as const satisfies readonly { id: string; label: Key; hex: string }[];
 export type GraphColor = (typeof GRAPH_COLORS)[number]["id"];
 
 export interface GraphLook {

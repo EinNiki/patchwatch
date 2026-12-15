@@ -1,4 +1,5 @@
 // Profilbild: Initialen, Farbe und Dateiprüfung im Browser (reine Logik, ohne React).
+import { tr } from "@/i18n/dict";
 
 /** Anzahl der Farben aus den Tokens `--av-1` … `--av-6`. */
 export const PALETTE_SIZE = 6;
@@ -51,9 +52,9 @@ export function sniffImage(b: Uint8Array): ImageKind | null {
 
 /** Ergebnis der Vorprüfung einer gewählten Datei (Text für Nutzer, `null` = in Ordnung). */
 export function precheck(size: number, head: Uint8Array): string | null {
-  if (size === 0) return "Die Datei ist leer.";
-  if (size > MAX_UPLOAD_BYTES) return "Die Datei ist größer als 2 MB.";
-  if (sniffImage(head) === null) return "Nur PNG, JPEG und WebP sind erlaubt (kein SVG, kein GIF).";
+  if (size === 0) return tr("auth.avatar.err.empty");
+  if (size > MAX_UPLOAD_BYTES) return tr("auth.avatar.err.tooLarge");
+  if (sniffImage(head) === null) return tr("auth.avatar.err.type");
   return null;
 }
 

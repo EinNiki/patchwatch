@@ -6,19 +6,21 @@ import { Button, Field, Select, TextInput } from "@/components/Controls";
 import { Empty, ErrorNote, Loading } from "@/components/States";
 import { StatusBadge } from "@/components/StatusBadge";
 import { absTime } from "@/lib/format";
-import { actionLabel, RESULT_LABEL } from "@/lib/roles";
+import { actionLabel, resultLabel } from "@/lib/roles";
+import { useT } from "@/i18n";
 import type { StatusInfo } from "@/lib/status";
 import type { AuditEntry } from "@/lib/types";
 
 const PAGE = 50;
-const RESULT_INFO: Record<string, StatusInfo> = {
-  ok: { rank: 0, tone: "ok", icon: "ok", label: RESULT_LABEL.ok },
-  denied: { rank: 0, tone: "warn", icon: "warn", label: RESULT_LABEL.denied },
-  failed: { rank: 0, tone: "crit", icon: "crit", label: RESULT_LABEL.failed },
+/** Statusanzeige je Ergebnis; Beschriftung wird beim Rendern übersetzt (keine Modulkonstante mit Text). */
+const resultInfo = (r: string): StatusInfo => {
+  const known = r === "ok" || r === "denied" ? r : "failed";
+  return { rank: 0, tone: known === "ok" ? "ok" : known === "denied" ? "warn" : "crit", icon: known === "ok" ? "ok" : known === "denied" ? "warn" : "crit", label: resultLabel(known) };
 };
 
 /** Aktivitätsprotokoll: Zeit (Europe/Berlin), Benutzer, Ereignis, Ziel, Ergebnis, gekürzte IP. Enthält nie Geheimnisse. */
 export function AuditTab() {
+  const t = useT();
   const [action, setAction] = useState("");
   const [actor, setActor] = useState("");
   const [result, setResult] = useState("");
@@ -35,49 +37,49 @@ export function AuditTab() {
   return (
     <>
       <div className="mb-3 flex flex-wrap items-end gap-2">
-        <Field label="Ereignis">
-          <TextInput value={action} onChange={(e) => { setAction(e.target.value); reset(); }} placeholder="z. B. user" />
+        <Field label={t("auth.audit.event")}>
+          <TextInput value={action} onChange={(e) => { setAction(e.target.value); reset(); }} placeholder={t("auth.audit.eventPh")} />
         </Field>
-        <Field label="Benutzer">
+        <Field label={t("auth.audit.user")}>
           <TextInput value={actor} onChange={(e) => { setActor(e.target.value); reset(); }} />
         </Field>
-        <Field label="Ergebnis">
+        <Field label={t("auth.audit.result")}>
           <Select value={result} onChange={(e) => { setResult(e.target.value); reset(); }}>
-            <option value="">alle</option>
-            <option value="ok">erfolgreich</option>
-            <option value="denied">abgelehnt</option>
-            <option value="failed">fehlgeschlagen</option>
+            <option value="">{t("auth.audit.all")}</option>
+            <option value="ok">{resultLabel("ok")}</option>
+            <option value="denied">{resultLabel("denied")}</option>
+            <option value="failed">{resultLabel("failed")}</option>
           </Select>
         </Field>
       </div>
       {q.error && !rows ? <ErrorNote message={q.error} /> : null}
       {!rows ? (
-        q.error ? null : <Loading what="Aktivitäten" />
+        q.error ? null : <Loading what={t("auth.audit.loading")} />
       ) : rows.length === 0 ? (
-        <Empty title="Keine Einträge">Für diese Filter gibt es keine Aktivitäten.</Empty>
+        <Empty title={t("auth.audit.emptyTitle")}>{t("auth.audit.emptyText")}</Empty>
       ) : (
         <div className="@container/tbl max-hd:overflow-x-auto">
           <table className="tbl stack-lg dist1024 lg:max-hd:[--col-pad:10px] lg:[--tbl-min:46.5rem] hd:[--tbl-min:61rem]">
-            <caption>Aktivitätsprotokoll, neueste zuerst (Zeiten in Europe/Berlin, IP-Adressen gekürzt)</caption>
+            <caption>{t("auth.audit.caption")}</caption>
             <thead>
               <tr>
-                <th scope="col" className="w-[17%] min-w-32"><span className="th-pad">Zeit</span></th>
-                <th scope="col" className="w-[16%] min-w-24"><span className="th-pad">Benutzer</span></th>
-                <th scope="col" className="w-[25%] min-w-32"><span className="th-pad">Ereignis</span></th>
-                <th scope="col" className="w-[17%] min-w-24"><span className="th-pad">Ziel oder Grund</span></th>
-                <th scope="col" className="w-[13%] min-w-28"><span className="th-pad">Ergebnis</span></th>
-                <th scope="col" className="w-[12%] min-w-24"><span className="th-pad">IP (gekürzt)</span></th>
+                <th scope="col" className="w-[17%] min-w-32"><span className="th-pad">{t("auth.audit.col.time")}</span></th>
+                <th scope="col" className="w-[16%] min-w-24"><span className="th-pad">{t("auth.audit.col.user")}</span></th>
+                <th scope="col" className="w-[25%] min-w-32"><span className="th-pad">{t("auth.audit.col.event")}</span></th>
+                <th scope="col" className="w-[17%] min-w-24"><span className="th-pad">{t("auth.audit.col.target")}</span></th>
+                <th scope="col" className="w-[13%] min-w-28"><span className="th-pad">{t("auth.audit.col.result")}</span></th>
+                <th scope="col" className="w-[12%] min-w-24"><span className="th-pad">{t("auth.audit.col.ip")}</span></th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id}>
                   <td className="cell-primary"><time dateTime={r.at}>{absTime(r.at)}</time></td>
-                  <td data-label="Benutzer" className="truncate">{r.actor_name}</td>
-                  <td data-label="Ereignis">{actionLabel(r.action)}</td>
-                  <td data-label="Ziel oder Grund" className="truncate">{r.target ?? "–"}</td>
-                  <td data-label="Ergebnis"><StatusBadge info={RESULT_INFO[r.result] ?? RESULT_INFO.failed} /></td>
-                  <td data-label="IP (gekürzt)" className="text-fg3">{r.ip || "–"}</td>
+                  <td data-label={t("auth.audit.col.user")} className="truncate">{r.actor_name}</td>
+                  <td data-label={t("auth.audit.col.event")}>{actionLabel(r.action)}</td>
+                  <td data-label={t("auth.audit.col.target")} className="truncate">{r.target ?? "–"}</td>
+                  <td data-label={t("auth.audit.col.result")}><StatusBadge info={resultInfo(r.result)} /></td>
+                  <td data-label={t("auth.audit.col.ip")} className="text-fg3">{r.ip || "–"}</td>
                 </tr>
               ))}
             </tbody>
@@ -85,10 +87,10 @@ export function AuditTab() {
         </div>
       )}
       {rows && total > PAGE ? (
-        <nav aria-label="Seiten des Protokolls" className="mt-3 flex items-center gap-2">
-          <Button onClick={() => setOffset(Math.max(0, offset - PAGE))} disabled={offset === 0}>Zurück</Button>
-          <span className="text-sm text-fg2">{offset + 1}–{Math.min(offset + PAGE, total)} von {total}</span>
-          <Button onClick={() => setOffset(offset + PAGE)} disabled={offset + PAGE >= total}>Weiter</Button>
+        <nav aria-label={t("auth.audit.pages")} className="mt-3 flex items-center gap-2">
+          <Button onClick={() => setOffset(Math.max(0, offset - PAGE))} disabled={offset === 0}>{t("auth.audit.prev")}</Button>
+          <span className="text-sm text-fg2">{t("auth.audit.range", { from: offset + 1, to: Math.min(offset + PAGE, total), total })}</span>
+          <Button onClick={() => setOffset(offset + PAGE)} disabled={offset + PAGE >= total}>{t("auth.audit.next")}</Button>
         </nav>
       ) : null}
     </>

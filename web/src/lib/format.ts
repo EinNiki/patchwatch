@@ -72,7 +72,7 @@ export function liveUptimeSeconds(lastReportAt: string | null, uptimeSeconds: nu
 /** "gestartet 06.11. 22:27" oder `null`. */
 export function bootLabel(lastReportAt: string | null, uptimeSeconds: number | null): string | null {
   const boot = bootTime(lastReportAt, uptimeSeconds);
-  return boot === null ? null : `gestartet ${shortDateTime(boot)}`;
+  return boot === null ? null : tr("time.started", { at: shortDateTime(boot) });
 }
 
 export function uptime(seconds: number | null): string {
@@ -80,9 +80,9 @@ export function uptime(seconds: number | null): string {
   const d = Math.floor(seconds / 86400);
   const h = Math.floor((seconds % 86400) / 3600);
   const m = Math.floor((seconds % 3600) / 60);
-  if (d > 0) return `${d} Tg. ${h} Std.`;
-  if (h > 0) return `${h} Std. ${m} Min.`;
-  return `${m} Min.`;
+  if (d > 0) return tr("time.uptimeDh", { d, h });
+  if (h > 0) return tr("time.uptimeHm", { h, m });
+  return tr("time.uptimeM", { m });
 }
 
 /** Kernel-Release ohne Variante, z. B. "6.8.0-31-generic" -> "6.8.0-31". */

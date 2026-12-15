@@ -6,6 +6,7 @@ import { absTime, clockTime, dayMonthLabel } from "@/lib/format";
 import { Button } from "@/components/Controls";
 import { MetricLookDialog } from "@/components/MetricLookDialog";
 import { DEFAULT_LOOK, colorHex, loadMetricLook, saveMetricLook, type GraphLook, type MetricLook } from "@/lib/graphLook";
+import { useT } from "@/i18n";
 import { axisTicks, formatValue, thresholdLines, valueDomain, type Metric, type Point, type Series } from "@/lib/monitoring";
 
 const PLOT_H = 160;
@@ -36,6 +37,7 @@ function segments(points: Point[], bucketMs: number): Point[][] {
  * Tooltip mit Maus und Tastatur (Pfeiltasten); jeder Wert steht zusätzlich in der Tabelle darunter.
  */
 export function MetricChart({ metric, series, loading, look = DEFAULT_LOOK }: { metric: Metric; series: Series | undefined; loading: boolean; look?: GraphLook }) {
+  const t = useT();
   const box = useRef<HTMLDivElement>(null);
   // 0 bis zur ersten Messung: erst dann wird gezeichnet (keine feste Startbreite, kein Überlauf auf schmalen Geräten).
   const [width, setWidth] = useState(0);
@@ -105,8 +107,8 @@ export function MetricChart({ metric, series, loading, look = DEFAULT_LOOK }: { 
 
   // Alle Schwellen stehen in der Beschriftung; gezeichnet werden nur die im Wertebereich.
   const thresholds: { v: number; tone: "warn" | "crit"; label: string }[] = [
-    ...warn.map((v) => ({ v, tone: "warn" as const, label: `Warnung ${formatValue(v, unit)}` })),
-    ...crit.map((v) => ({ v, tone: "crit" as const, label: `Kritisch ${formatValue(v, unit)}` })),
+    ...warn.map((v) => ({ v, tone: "warn" as const, label: t("monitoring.chart.warn", { v: formatValue(v, unit) }) })),
+    ...crit.map((v) => ({ v, tone: "crit" as const, label: t("monitoring.chart.crit", { v: formatValue(v, unit) }) })),
   ];
   const lines = own.thresholds === false ? [] : thresholds.filter((l) => l.v >= yMin && l.v <= yMax);
 
@@ -117,8 +119,8 @@ export function MetricChart({ metric, series, loading, look = DEFAULT_LOOK }: { 
           variant="ghost"
           size="icon"
           onClick={() => setEditing(true)}
-          aria-label={`Graph ${metric.label} einstellen`}
-          title="Graph einstellen"
+          aria-label={t("monitoring.chart.setAria", { label: metric.label })}
+          title={t("monitoring.chart.setTitle")}
           className="order-last ml-auto text-fg3"
         >
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
@@ -129,7 +131,7 @@ export function MetricChart({ metric, series, loading, look = DEFAULT_LOOK }: { 
         </Button>
         <span className="font-mono font-semibold">{metric.label}</span>
         <span className="text-fg2">
-          zuletzt <span className="font-semibold text-fg">{formatValue(metric.last_value, unit)}</span>
+          {t("monitoring.chart.last")} <span className="font-semibold text-fg">{formatValue(metric.last_value, unit)}</span>
         </span>
         {thresholds.length ? (
           <span className="flex flex-wrap gap-x-2 text-xs text-fg3">
@@ -148,8 +150,8 @@ export function MetricChart({ metric, series, loading, look = DEFAULT_LOOK }: { 
         ref={box}
         tabIndex={points.length ? 0 : -1}
         role="group"
-        aria-roledescription="Diagramm"
-        aria-label={`${metric.label}: Verlauf, Pfeiltasten wählen einen Zeitpunkt`}
+        aria-roledescription={t("monitoring.chart.role")}
+        aria-label={t("monitoring.chart.region", { label: metric.label })}
         onPointerMove={(e) => nearest(e.clientX)}
         onPointerLeave={() => setHover(null)}
         onFocus={() => setHover((h) => h ?? (points.length ? points.length - 1 : null))}
@@ -160,7 +162,7 @@ export function MetricChart({ metric, series, loading, look = DEFAULT_LOOK }: { 
       >
         {width === 0 ? null : points.length === 0 ? (
           <p className="absolute inset-0 m-0 flex items-center justify-center text-sm text-fg3">
-            {loading ? "Lade Messwerte …" : "Keine Messwerte in diesem Zeitraum"}
+            {loading ? t("monitoring.chart.loadingValues") : t("monitoring.chart.noValues")}
           </p>
         ) : (
           <svg width={width} height={PAD_T + PLOT_H + AXIS_H} aria-hidden="true" className="block overflow-visible">
@@ -263,7 +265,7 @@ export function MetricChart({ metric, series, loading, look = DEFAULT_LOOK }: { 
             <div className="text-sm font-semibold tabular-nums text-fg">{formatValue(cur[1], unit)}</div>
             {cur[2] !== cur[3] ? (
               <div className="tabular-nums text-fg2">
-                {formatValue(cur[2], unit)} bis {formatValue(cur[3], unit)}
+                {t("monitoring.chart.to", { a: formatValue(cur[2], unit), b: formatValue(cur[3], unit) })}
               </div>
             ) : null}
             <div className="text-fg3">{absTime(new Date(cur[0]).toISOString())}</div>
@@ -271,14 +273,14 @@ export function MetricChart({ metric, series, loading, look = DEFAULT_LOOK }: { 
         ) : null}
       </div>
       {stats ? (
-        <table className="mt-2 w-full border-collapse text-xs" aria-label={`Kennzahlen von ${metric.label}`}>
+        <table className="mt-2 w-full border-collapse text-xs" aria-label={t("monitoring.chart.statsAria", { label: metric.label })}>
           <thead>
             <tr className="text-fg3">
-              <th scope="col" className="py-0.5 pr-2 text-left font-medium">Reihe</th>
-              <th scope="col" className="px-2 text-right font-medium">Letzter</th>
-              <th scope="col" className="px-2 text-right font-medium">Min</th>
-              <th scope="col" className="px-2 text-right font-medium">Max</th>
-              <th scope="col" className="pl-2 text-right font-medium">Mittel</th>
+              <th scope="col" className="py-0.5 pr-2 text-left font-medium">{t("monitoring.chart.series")}</th>
+              <th scope="col" className="px-2 text-right font-medium">{t("monitoring.chart.latest")}</th>
+              <th scope="col" className="px-2 text-right font-medium">{t("monitoring.chart.min")}</th>
+              <th scope="col" className="px-2 text-right font-medium">{t("monitoring.chart.max")}</th>
+              <th scope="col" className="pl-2 text-right font-medium">{t("monitoring.chart.mean")}</th>
             </tr>
           </thead>
           <tbody>
@@ -298,20 +300,20 @@ export function MetricChart({ metric, series, loading, look = DEFAULT_LOOK }: { 
         </table>
       ) : null}
       <p id={descId} className="sr-only" aria-live="polite">
-        {cur ? `${absTime(new Date(cur[0]).toISOString())}: ${formatValue(cur[1], unit)}` : `${points.length} Werte`}
+        {cur ? `${absTime(new Date(cur[0]).toISOString())}: ${formatValue(cur[1], unit)}` : t("monitoring.chart.values", { n: points.length })}
       </p>
       {points.length ? (
         <details className="mt-1 text-xs">
-          <summary className="inline-flex min-h-8 cursor-pointer items-center text-fg2 max-md:min-h-11">Werte als Tabelle</summary>
+          <summary className="inline-flex min-h-8 cursor-pointer items-center text-fg2 max-md:min-h-11">{t("monitoring.chart.asTable")}</summary>
           <div className="max-h-64 overflow-y-auto">
             <table className="tbl">
-              <caption>Werte von {metric.label}</caption>
+              <caption>{t("monitoring.chart.tableCaption", { label: metric.label })}</caption>
               <thead>
                 <tr>
-                  <th scope="col"><span className="th-pad">Zeit</span></th>
-                  <th scope="col" className="num"><span className="th-pad">Mittel</span></th>
-                  <th scope="col" className="num"><span className="th-pad">Minimum</span></th>
-                  <th scope="col" className="num"><span className="th-pad">Maximum</span></th>
+                  <th scope="col"><span className="th-pad">{t("monitoring.chart.colTime")}</span></th>
+                  <th scope="col" className="num"><span className="th-pad">{t("monitoring.chart.colMean")}</span></th>
+                  <th scope="col" className="num"><span className="th-pad">{t("monitoring.chart.colMin")}</span></th>
+                  <th scope="col" className="num"><span className="th-pad">{t("monitoring.chart.colMax")}</span></th>
                 </tr>
               </thead>
               <tbody>

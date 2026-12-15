@@ -12,5 +12,8 @@ test("CVE-Seite hat kein Umfangsfeld und liest releases/scope nicht aus der URL"
 });
 
 test("Legende nennt den festen Bezug auf die Hosts", () => {
-  assert.match(page, /Filter berücksichtigen nur Releases deiner Hosts\./);
+  // Der Text steht im Wörterbuch; die Seite muss ihn über den Schlüssel anzeigen.
+  assert.match(page, /cves\.list\.filterNote/);
+  const dict = readFileSync(new URL("../src/i18n/locales/de/cves.ts", import.meta.url), "utf8");
+  assert.match(dict, /Filter berücksichtigen nur Releases deiner Hosts\./);
 });

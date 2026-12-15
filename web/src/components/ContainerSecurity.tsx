@@ -2,12 +2,14 @@ import { Button } from "@/components/Controls";
 import { StatusBadge } from "@/components/StatusBadge";
 import { securityView } from "@/lib/containers";
 import type { ContainerItem } from "@/lib/types";
+import { useT } from "@/i18n";
 
 /**
  * Zelle „Sicherheit“: immer genau eine Zeile (Chip plus ein Knopf), damit alle Zeilen der Tabelle gleich hoch sind.
  * Mit Funden öffnet der Knopf die Liste der CVEs, ohne SBOM erzeugt er eines. Erklärungen stehen im Fenster.
  */
 export function ContainerSecurity({ item, onOpen, onSbom, canSbom, aligned = false }: { item: ContainerItem; onOpen: (c: ContainerItem) => void; onSbom: (c: ContainerItem) => void; canSbom: boolean; aligned?: boolean }) {
+  const t = useT();
   const running = item.sbom_job?.status === "queued" || item.sbom_job?.status === "running";
   const v = securityView(item.sbom);
   // Gleiche Kennung mehrfach (mehrere Komponenten): einmal zählen.
@@ -17,16 +19,16 @@ export function ContainerSecurity({ item, onOpen, onSbom, canSbom, aligned = fal
     <div className={`flex items-center gap-x-2 gap-y-1 ${aligned ? "flex-nowrap whitespace-nowrap" : "flex-wrap"}`}>
       <span className={aligned ? "inline-flex w-[10.5rem] shrink-0" : "inline-flex"}><StatusBadge info={v.info} /></span>
       {cves > 0 ? (
-        <Button size="icon" className={btn} aria-haspopup="dialog" aria-label={`${cves} ${cves === 1 ? "CVE" : "CVEs"} zu ${item.name} anzeigen`} onClick={() => onOpen(item)}>
-          {cves} {cves === 1 ? "CVE" : "CVEs"}
+        <Button size="icon" className={btn} aria-haspopup="dialog" aria-label={t("containers.sec.showCves", { n: cves, unit: t(cves === 1 ? "containers.sec.cveOne" : "containers.sec.cveMany"), name: item.name })} onClick={() => onOpen(item)}>
+          {cves} {t(cves === 1 ? "containers.sec.cveOne" : "containers.sec.cveMany")}
         </Button>
       ) : item.sbom ? null : running ? (
-        <Button size="icon" className={btn} aria-haspopup="dialog" aria-label={`Wird erzeugt: SBOM für ${item.name}, Stand anzeigen`} onClick={() => onSbom(item)}>
-          Wird erzeugt
+        <Button size="icon" className={btn} aria-haspopup="dialog" aria-label={t("containers.sec.runningAria", { name: item.name })} onClick={() => onSbom(item)}>
+          {t("containers.sec.running")}
         </Button>
       ) : canSbom && !item.sbom_blocked ? (
-        <Button size="icon" className={btn} aria-haspopup="dialog" aria-label={`SBOM erzeugen für ${item.name}`} onClick={() => onSbom(item)}>
-          SBOM erzeugen
+        <Button size="icon" className={btn} aria-haspopup="dialog" aria-label={t("containers.sec.generateAria", { name: item.name })} onClick={() => onSbom(item)}>
+          {t("containers.sec.generate")}
         </Button>
       ) : null}
     </div>

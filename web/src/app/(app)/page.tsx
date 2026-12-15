@@ -1,6 +1,6 @@
 "use client";
 
-import { DATA_LABEL, DATA_TIP } from "@/lib/terms";
+import { terms } from "@/lib/terms";
 import { useRowLink } from "@/lib/rowLink";
 import { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
@@ -24,6 +24,8 @@ import { Empty, ErrorNote } from "@/components/States";
 import { Button, Select, TextInput } from "@/components/Controls";
 import { Popover } from "@/components/Popover";
 import { feedSummary } from "@/components/FeedStatus";
+import { useT, num, tr } from "@/i18n";
+import type { Key } from "@/i18n/de";
 
 type SortKey = "name" | "status" | "kernel" | "report" | "updates" | "cve";
 
@@ -31,16 +33,17 @@ type SortKey = "name" | "status" | "kernel" | "report" | "updates" | "cve";
  *  1279 px entfallen Zuletzt gemeldet (Meldezeit steht dann im Host-Feld) und Updates: Bei 1024 px brauchen CVE (zwei feste
  *  Spalten) und Status (längster Chip „Sicherheitsupdates offen“) ihre volle Breite, mit Updates wäre die Tabelle 30 px zu breit.
  *  Uptime kommt ab 1440 px, Agent ab 1600 px dazu. */
-const COLUMNS: { key: SortKey; label: string; num?: boolean; cls: string; tip?: string }[] = [
-  { key: "name", label: "Host", cls: "w-[13%] min-w-28 hd:w-[7.2rem] hd:min-w-[7.2rem] xl:w-[8.1rem] xl:min-w-[8.1rem]" },
-  { key: "kernel", label: "Distribution / Kernel", cls: "w-[17%] min-w-28 hd:w-[10.9rem] hd:min-w-[10.9rem]" },
-  { key: "report", label: DATA_LABEL, cls: "w-[10%] min-w-32 md:max-hd:hidden hd:w-[8rem] hd:min-w-[8rem]", tip: DATA_TIP },
-  { key: "updates", label: "Updates", cls: "w-[9%] min-w-28 md:max-hd:hidden hd:w-[7.5rem] hd:min-w-[7.5rem]" },
-  { key: "cve", label: "CVE", cls: "w-[20%] min-w-52 hd:w-[12.6rem] hd:min-w-[12.6rem]" },
-  { key: "status", label: "Status", cls: "w-[12%] min-w-26 hd:w-[12.1rem] hd:min-w-[12.1rem]" },
+const COLUMNS: { key: SortKey; label: Key | null; num?: boolean; cls: string; tip?: boolean }[] = [
+  { key: "name", label: "hosts.list.colHost", cls: "w-[13%] min-w-28 hd:w-[7.2rem] hd:min-w-[7.2rem] xl:w-[8.1rem] xl:min-w-[8.1rem]" },
+  { key: "kernel", label: "hosts.list.colKernel", cls: "w-[17%] min-w-28 hd:w-[10.9rem] hd:min-w-[10.9rem]" },
+  // label null = terms.dataLabel (gemeinsamer Begriff aus lib/terms)
+  { key: "report", label: null, cls: "w-[10%] min-w-32 md:max-hd:hidden hd:w-[8rem] hd:min-w-[8rem]", tip: true },
+  { key: "updates", label: "hosts.list.colUpdates", cls: "w-[9%] min-w-28 md:max-hd:hidden hd:w-[7.5rem] hd:min-w-[7.5rem]" },
+  { key: "cve", label: "hosts.list.colCve", cls: "w-[20%] min-w-52 hd:w-[12.6rem] hd:min-w-[12.6rem]" },
+  { key: "status", label: "hosts.list.colStatus", cls: "w-[12%] min-w-26 hd:w-[12.1rem] hd:min-w-[12.1rem]" },
 ];
 
-const SORT_LABEL: Record<SortKey, string> = { name: "Host", kernel: "Kernel", report: DATA_LABEL, updates: "Updates", cve: "CVE", status: "Status" };
+const SORT_LABEL: Record<SortKey, Key | null> = { name: "hosts.list.colHost", kernel: "hosts.list.sortKernel", report: null, updates: "hosts.list.colUpdates", cve: "hosts.list.colCve", status: "hosts.list.colStatus" };
 
 /** Rein clientseitige Kennzahlen aus /hosts; jede ist zugleich ein Filter (URL-Parameter). */
 type Kpi = { id: string; label: string; icon: "crit" | "warn" | "reboot" | "unknown" | "clock"; tone: string; count: number; param: Record<string, string> };
@@ -63,6 +66,7 @@ function haystack(h: Host) {
 }
 
 function HostsView() {
+  const t = useT();
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -112,14 +116,14 @@ function HostsView() {
   const kpis = useMemo<Kpi[]>(() => {
     const n = (f: (h: Host) => boolean) => (all ?? []).filter(f).length;
     const list: Kpi[] = [
-      { id: "vuln", label: "Verwundbar (CVE)", icon: "crit", tone: "text-crit", count: n((h) => h.status === "cve_vulnerable"), param: { status: "cve_vulnerable" } },
-      { id: "sec", label: "Sicherheitsupdates", icon: "crit", tone: "text-crit", count: n((h) => h.status === "security_updates"), param: { status: "security_updates" } },
-      { id: "updates", label: "Updates offen", icon: "warn", tone: "text-warn", count: n((h) => (h.updates_pending ?? 0) > 0), param: { updates: "1" } },
-      { id: "reboot", label: "Neustart nötig", icon: "reboot", tone: "text-warn", count: n((h) => h.reboot_needed), param: { reboot: "1" } },
-      { id: "stale", label: "Meldet sich nicht", icon: "clock", tone: "text-unknown", count: n((h) => h.status === "stale"), param: { status: "stale" } },
+      { id: "vuln", label: t("hosts.list.kpiVuln"), icon: "crit", tone: "text-crit", count: n((h) => h.status === "cve_vulnerable"), param: { status: "cve_vulnerable" } },
+      { id: "sec", label: t("hosts.list.kpiSec"), icon: "crit", tone: "text-crit", count: n((h) => h.status === "security_updates"), param: { status: "security_updates" } },
+      { id: "updates", label: t("hosts.list.kpiUpdates"), icon: "warn", tone: "text-warn", count: n((h) => (h.updates_pending ?? 0) > 0), param: { updates: "1" } },
+      { id: "reboot", label: t("hosts.list.kpiReboot"), icon: "reboot", tone: "text-warn", count: n((h) => h.reboot_needed), param: { reboot: "1" } },
+      { id: "stale", label: t("hosts.list.kpiStale"), icon: "clock", tone: "text-unknown", count: n((h) => h.status === "stale"), param: { status: "stale" } },
     ];
     return list;
-  }, [all]);
+  }, [all, t]);
 
   const lastReport = useMemo(() => (all ?? []).reduce<string | null>((m, h) => (h.last_report_at && (!m || h.last_report_at > m) ? h.last_report_at : m), null), [all]);
 
@@ -128,24 +132,24 @@ function HostsView() {
   const filtering = activeFilters > 0;
 
   if (hosts.error && !all) return <ErrorNote message={hosts.error} />;
-  if (!all) return <TableSkeleton what="Hosts" />;
+  if (!all) return <TableSkeleton what={t("hosts.list.what")} />;
 
   const kpiActive = (k: Kpi) => Object.entries(k.param).every(([key, v]) => params.get(key) === v);
 
   return (
     <>
       <PageHeader
-        title="Hosts"
-        count={<span aria-live="polite">{filtering ? `${rows.length} von ${all.length}` : all.length} {all.length === 1 ? "Host" : "Hosts"}</span>}
+        title={t("hosts.list.title")}
+        count={<span aria-live="polite">{filtering ? t("hosts.list.countOf", { n: rows.length, total: all.length }) : all.length} {t(all.length === 1 ? "hosts.list.hostOne" : "hosts.list.hostMany")}</span>}
       />
 
       {all.length === 0 ? (
-        <Empty title="Noch keine Hosts">
-          Lege unter <Link href="/agents">Agents</Link> einen Agent an. Sobald der Agent erstmals Daten gemeldet hat, erscheint der Host hier.
+        <Empty title={t("hosts.list.emptyTitle")}>
+          {t("hosts.list.emptyA")} <Link href="/agents">{t("hosts.list.emptyLink")}</Link> {t("hosts.list.emptyB")}
         </Empty>
       ) : (
         <>
-          <section aria-label="Kennzahlen" className="mb-3 grid grid-cols-2 border-y border-line md:grid-cols-3 xl:grid-cols-7">
+          <section aria-label={t("hosts.list.kpis")} className="mb-3 grid grid-cols-2 border-y border-line md:grid-cols-3 xl:grid-cols-7">
             {kpis.map((k) => {
               const active = kpiActive(k);
               return (
@@ -155,7 +159,7 @@ function HostsView() {
                   aria-pressed={active}
                   disabled={k.count === 0 && !active}
                   onClick={() => setParam(active ? Object.fromEntries(Object.keys(k.param).map((key) => [key, null])) : k.param)}
-                  title={active ? "Filter aufheben" : `Nur ${k.label} anzeigen`}
+                  title={active ? t("hosts.list.kpiClear") : t("hosts.list.kpiOnly", { label: k.label })}
                   className={`flex min-h-11 min-w-0 flex-col items-start gap-0.5 border-l-2 px-3 py-2 text-left first:border-l-0 hover:bg-sunk disabled:cursor-default disabled:opacity-60 disabled:hover:bg-transparent ${
                     active ? "border-accent bg-sunk" : "border-transparent"
                   }`}
@@ -174,37 +178,37 @@ function HostsView() {
               <span className="mono text-sm font-semibold leading-[1.25rem]">
                 <RelTime iso={lastReport} />
               </span>
-              <span className="text-xs text-fg2 [overflow-wrap:anywhere]" title={DATA_TIP}>{DATA_LABEL}</span>
+              <span className="text-xs text-fg2 [overflow-wrap:anywhere]" title={terms.dataTip}>{terms.dataLabel}</span>
             </div>
           </section>
 
           <div className="mb-3 md:hidden">
             <Button aria-expanded={filtersOpen} aria-controls="host-filters" onClick={() => setFiltersOpen((o) => !o)}>
               <NavIcon name="filter" />
-              Filter{activeFilters ? ` (${activeFilters})` : ""}
+              {t("hosts.list.filter")}{activeFilters ? ` (${activeFilters})` : ""}
             </Button>
           </div>
           <form
             id="host-filters"
             role="search"
-            aria-label="Hosts filtern"
+            aria-label={t("hosts.list.filterAria")}
             onSubmit={(e) => e.preventDefault()}
             className={`mb-3 flex-wrap items-center gap-x-4 gap-y-2 max-md:flex-col max-md:items-stretch ${filtersOpen ? "flex" : "max-md:hidden md:flex"}`}
           >
             <label className="flex items-center gap-2 text-xs font-semibold text-fg2 max-md:flex-col max-md:items-stretch max-md:gap-1">
-              Suche
+              {t("hosts.list.search")}
               <TextInput
                 type="search"
                 value={q}
                 onChange={(e) => setParam({ q: e.target.value })}
-                placeholder="Name, Distribution, Kernel"
+                placeholder={t("hosts.list.searchPlaceholder")}
                 className="w-64 max-w-full font-normal max-md:w-full"
               />
             </label>
             <label className="flex items-center gap-2 text-xs font-semibold text-fg2 max-md:flex-col max-md:items-stretch max-md:gap-1">
-              Status
+              {t("hosts.list.colStatus")}
               <Select value={status} onChange={(e) => setParam({ status: e.target.value })} className="w-auto min-w-36">
-                <option value="">alle</option>
+                <option value="">{t("hosts.list.all")}</option>
                 {HOST_STATUS_ORDER.map((s) => (
                   <option key={s} value={s}>
                     {HOST_STATUS[s].label}
@@ -214,11 +218,11 @@ function HostsView() {
             </label>
             <label className="flex min-h-8 items-center gap-2 text-sm max-md:min-h-11">
               <input type="checkbox" checked={rebootOnly} onChange={(e) => setParam({ reboot: e.target.checked ? "1" : null })} className="size-4 accent-(--accent) max-md:size-5" />
-              nur Neustart nötig
+              {t("hosts.list.rebootOnly")}
             </label>
             {/* Mobil sind die Spaltenköpfe ausgeblendet: Sortierung steht hier. */}
             <label className="flex items-center gap-2 text-xs font-semibold text-fg2 max-md:flex-col max-md:items-stretch max-md:gap-1 md:hidden">
-              Sortierung
+              {t("hosts.list.sorting")}
               <Select
                 value={`${sort}:${dir}`}
                 onChange={(e) => {
@@ -228,42 +232,42 @@ function HostsView() {
               >
                 {(Object.keys(SORT_LABEL) as SortKey[]).flatMap((k) => [
                   <option key={`${k}:asc`} value={`${k}:asc`}>
-                    {SORT_LABEL[k]} aufsteigend
+                    {t("hosts.list.sortAsc", { label: SORT_LABEL[k] ? t(SORT_LABEL[k]!) : terms.dataLabel })}
                   </option>,
                   <option key={`${k}:desc`} value={`${k}:desc`}>
-                    {SORT_LABEL[k]} absteigend
+                    {t("hosts.list.sortDesc", { label: SORT_LABEL[k] ? t(SORT_LABEL[k]!) : terms.dataLabel })}
                   </option>,
                 ])}
               </Select>
             </label>
-            {filtering ? <Button onClick={() => router.replace(pathname, { scroll: false })}>Filter zurücksetzen</Button> : null}
+            {filtering ? <Button onClick={() => router.replace(pathname, { scroll: false })}>{t("hosts.list.reset")}</Button> : null}
           </form>
 
           {rows.length === 0 ? (
-            <Empty title="Kein Host entspricht dem Filter">Passe die Suche an oder setze den Filter zurück.</Empty>
+            <Empty title={t("hosts.list.noMatchTitle")}>{t("hosts.list.noMatchText")}</Empty>
           ) : (
             <div className="@container/tbl max-hd:overflow-x-auto">
               <table className="tbl stack dist [&_td]:py-1.5 hd:[--col-pad:16px] md:[--tbl-min:34.5rem] hd:[--tbl-min:58rem]">
-                <caption>Hosts mit Distribution, Kernel, Zeitpunkt der letzten Daten, offenen Updates, CVE-Lage und Status</caption>
+                <caption>{t("hosts.list.caption")}</caption>
                 <thead>
                   <tr>
                     {COLUMNS.map((c) => (
                       <SortHead
                         key={c.key}
-                        label={c.label}
+                        label={c.label ? t(c.label) : terms.dataLabel}
                         num={c.num}
                         className={c.cls}
-                        tip={c.tip}
+                        tip={c.tip ? terms.dataTip : undefined}
                         active={sort === c.key}
                         dir={dir}
                         onSort={() => setParam({ sort: c.key, dir: sort === c.key && dir === "asc" ? "desc" : "asc" })}
                       />
                     ))}
                     <th scope="col" className="w-[10%] min-w-32 max-xl:hidden hd:w-[8.3rem] hd:min-w-[8.3rem]">
-                      <span className="th-pad">Uptime</span>
+                      <span className="th-pad">{t("hosts.list.colUptime")}</span>
                     </th>
                     <th scope="col" className="w-[9%] min-w-22 max-wide:hidden hd:w-[4.7rem] hd:min-w-[4.7rem]">
-                      <span className="th-pad">Agent</span>
+                      <span className="th-pad">{t("hosts.list.colAgent")}</span>
                     </th>
                   </tr>
                 </thead>
@@ -282,6 +286,7 @@ function HostsView() {
 }
 
 function HostRow({ h, feedOk, flash }: { h: Host; feedOk: boolean; flash: boolean }) {
+  const t = useT();
   const newer = h.newest_kernel && h.running_kernel && h.newest_kernel !== h.running_kernel;
   const stale = h.status === "stale";
   const rowLink = useRowLink(`/hosts/${h.id}`);
@@ -294,7 +299,7 @@ function HostRow({ h, feedOk, flash }: { h: Host; feedOk: boolean; flash: boolea
         {h.is_proxmox ? <span className="mt-1 flex xl:ml-2 xl:mt-0 xl:inline-flex xl:align-middle"><Marker>Proxmox {h.proxmox_version}</Marker></span> : null}
         {h.hostname && h.hostname !== h.name ? <div className="text-xs text-fg3">{h.hostname}</div> : null}
         <div className="hidden text-xs text-fg3 md:max-hd:block">
-          {DATA_LABEL} <RelTime iso={h.last_report_at} />
+          {terms.dataLabel} <RelTime iso={h.last_report_at} />
         </div>
       </td>
       <td>
@@ -302,36 +307,36 @@ function HostRow({ h, feedOk, flash }: { h: Host; feedOk: boolean; flash: boolea
         <span className="block text-xs max-md:inline">
           <Mono>{h.running_kernel ? kernelBase(h.running_kernel) : "–"}</Mono>
           {newer ? (
-            <span className="ml-1.5 inline-flex items-center gap-1 text-warn" title="Ein neuerer Kernel ist installiert, aber noch nicht gebootet">
+            <span className="ml-1.5 inline-flex items-center gap-1 text-warn" title={t("hosts.list.newerKernel")}>
               <Icon name="reboot" />
               <Mono>{kernelBase(h.newest_kernel)}</Mono>
-              <span className="sr-only">installiert, Neustart nötig</span>
+              <span className="sr-only">{t("hosts.list.installedReboot")}</span>
             </span>
           ) : null}
         </span>
       </td>
-      <td data-label={DATA_LABEL} className={`whitespace-nowrap md:max-hd:hidden ${stale ? "text-warn" : ""}`}>
+      <td data-label={terms.dataLabel} className={`whitespace-nowrap md:max-hd:hidden ${stale ? "text-warn" : ""}`}>
         <span className="inline-flex items-center gap-1">
           {stale ? <Icon name="clock" /> : null}
           <RelTime iso={h.last_report_at} />
-          {stale ? <span className="sr-only">: meldet sich nicht mehr</span> : null}
+          {stale ? <span className="sr-only">{t("hosts.list.noLongerReports")}</span> : null}
         </span>
       </td>
-      <td data-label="Updates" className="whitespace-nowrap md:max-hd:hidden">
+      <td data-label={t("hosts.list.colUpdates")} className="whitespace-nowrap md:max-hd:hidden">
         {h.updates_pending == null ? (
           <span className="text-fg3">–</span>
         ) : (
           <Link
             href={`/hosts/${h.id}?tab=software&filter=${h.updates_security ? "security" : "updates"}`}
             className="no-underline hover:underline max-md:inline-block max-md:min-h-6"
-            aria-label={`${h.updates_pending} offen${h.updates_security ? ` ${h.updates_security} Sicherheit` : ""}: Pakete von ${h.name}`}
+            aria-label={t("hosts.list.updatesAria", { n: h.updates_pending, sec: h.updates_security ? t("hosts.list.updatesAriaSec", { n: h.updates_security }) : "", name: h.name })}
           >
-            <span className={h.updates_pending === 0 ? "text-fg3" : "mono"}>{h.updates_pending} offen</span>
+            <span className={h.updates_pending === 0 ? "text-fg3" : "mono"}>{t("hosts.list.updatesOpen", { n: h.updates_pending })}</span>
             {" "}
             {h.updates_security ? (
               <div className="mono inline-flex items-center gap-1 font-semibold text-crit max-md:ml-1.5 md:flex">
                 <Icon name="crit" size={14} />
-                {h.updates_security} Sicherheit
+                {t("hosts.list.updatesSec", { n: h.updates_security })}
               </div>
             ) : null}
           </Link>
@@ -340,11 +345,11 @@ function HostRow({ h, feedOk, flash }: { h: Host; feedOk: boolean; flash: boolea
           <Link
             href={`/hosts/${h.id}?tab=container`}
             className="mt-0.5 block text-xs no-underline hover:underline max-md:ml-1.5 max-md:inline"
-            aria-label={`Container: ${h.containers_outdated} veraltet, Container von ${h.name}`}
+            aria-label={t("hosts.list.containersAria", { n: h.containers_outdated, name: h.name })}
           >
             <span className={h.containers_outdated > 0 ? "inline-flex items-center gap-1 text-warn" : "text-fg3"}>
               {h.containers_outdated > 0 ? <Icon name="warn" size={14} /> : null}
-              Container: {h.containers_outdated} veraltet
+              {t("hosts.list.containersOutdated", { n: h.containers_outdated })}
             </span>
           </Link>
         ) : null}
@@ -358,7 +363,7 @@ function HostRow({ h, feedOk, flash }: { h: Host; feedOk: boolean; flash: boolea
           <StatusBadge key={h.status} info={HOST_STATUS[h.status]} />
           {h.reboot_needed && h.status !== "reboot_required" ? (
             <div className="inline-flex items-center gap-1 text-xs text-warn">
-              <Icon name="reboot" /> Neustart nötig
+              <Icon name="reboot" /> {t("hosts.list.rebootNeeded")}
             </div>
           ) : null}
         </div>
@@ -372,18 +377,19 @@ function HostRow({ h, feedOk, flash }: { h: Host; feedOk: boolean; flash: boolea
 /** Höchstens vier sichtbare Plätze in der CVE-Zelle; bei mehr Einträgen steht auf dem vierten Platz „+N“ (siehe README, „Anzeige“). */
 const CVE_SLOTS = 4;
 
-type CveEntry = { key: string; to: string; tone: string; icon: "crit" | "warn" | "reboot" | "unknown" | "ok"; num: number | null; word: string; full: string };
+type CveEntry = { key: string; to: string; tone: string; icon: "crit" | "warn" | "reboot" | "unknown" | "ok"; num: number | null; word: Key; full: Key };
 
 /** CVE-Lage: nie "grün" bei fehlender Datenlage (Proxmox, Feed veraltet). Jede Zahl führt gefiltert zur Host-Seite. */
 function CveCell({ h, feedOk }: { h: Host; feedOk: boolean }) {
+  const t = useT();
   const to = (f: string) => `/hosts/${h.id}?cve=${f}`;
   // Reihenfolge nach Wichtigkeit; Einträge mit 0 entfallen.
   const entries: CveEntry[] = [];
-  if (h.cve_vulnerable > 0) entries.push({ key: "v", to: to("open"), tone: "font-semibold text-crit", icon: "crit", num: h.cve_vulnerable, word: "offen", full: "offen" });
-  if (h.cve_fix_pending > 0) entries.push({ key: "p", to: to("open"), tone: "text-warn", icon: "warn", num: h.cve_fix_pending, word: "Fix folgt", full: "Fix angekündigt" });
-  if (h.cve_reboot > 0) entries.push({ key: "r", to: to("reboot"), tone: "text-warn", icon: "reboot", num: h.cve_reboot, word: "Neustart", full: "Neustart nötig" });
+  if (h.cve_vulnerable > 0) entries.push({ key: "v", to: to("open"), tone: "font-semibold text-crit", icon: "crit", num: h.cve_vulnerable, word: "hosts.list.cveOpen", full: "hosts.list.cveOpen" });
+  if (h.cve_fix_pending > 0) entries.push({ key: "p", to: to("open"), tone: "text-warn", icon: "warn", num: h.cve_fix_pending, word: "hosts.list.cvePendingShort", full: "hosts.list.cvePending" });
+  if (h.cve_reboot > 0) entries.push({ key: "r", to: to("reboot"), tone: "text-warn", icon: "reboot", num: h.cve_reboot, word: "hosts.list.cveRebootShort", full: "hosts.list.cveReboot" });
   // Gefixt zählt nie als Entwarnung für Proxmox oder bei fehlender Quelle; es steht nur als ruhige Information dabei.
-  if (h.cve_fixed > 0 && !h.is_proxmox) entries.push({ key: "f", to: to("fixed"), tone: "text-fg2", icon: "ok", num: h.cve_fixed, word: "gefixt", full: "gefixt" });
+  if (h.cve_fixed > 0 && !h.is_proxmox) entries.push({ key: "f", to: to("fixed"), tone: "text-fg2", icon: "ok", num: h.cve_fixed, word: "hosts.list.cveFixed", full: "hosts.list.cveFixed" });
 
   // Sicherheitsregel: Kann der Host nicht bewertet werden (Proxmox-Kernel, CVEs ohne Aussage), steht hier nie „keine offenen“.
   // Die Zahl der CVEs ohne Aussage wird nicht angezeigt; die Zelle zeigt „–“ mit Erklärung, der Status-Chip „Nicht bewertbar“.
@@ -392,8 +398,8 @@ function CveCell({ h, feedOk }: { h: Host; feedOk: boolean }) {
     if (h.status === "pending") return <span className="text-fg3">–</span>;
     if (notRated)
       return (
-        <span className="text-fg3" title={h.is_proxmox ? "Nicht bewertbar: für Proxmox-Kernel gibt es keine belastbare CVE-Quelle" : "Nicht bewertbar: für einen Teil der CVEs liefert die Quelle keine Aussage"}>
-          –<span className="sr-only"> nicht bewertbar</span>
+        <span className="text-fg3" title={t(h.is_proxmox ? "hosts.list.notRatedProxmox" : "hosts.list.notRatedPartial")}>
+          –<span className="sr-only"> {t("hosts.list.notRated")}</span>
         </span>
       );
     // Quelle unvollständig/veraltet/fehlerhaft: nie "keine offenen", sondern die Begründung zeigen.
@@ -405,11 +411,11 @@ function CveCell({ h, feedOk }: { h: Host; feedOk: boolean }) {
       );
     return feedOk ? (
       <span className="inline-flex items-center gap-1 text-fg2">
-        <Icon name="ok" /> keine offenen
+        <Icon name="ok" /> {t("hosts.list.noneOpen")}
       </span>
     ) : (
       <span className="inline-flex items-center gap-1 text-unknown">
-        <Icon name="unknown" /> Feed prüfen
+        <Icon name="unknown" /> {t("hosts.list.checkFeed")}
       </span>
     );
   }
@@ -418,10 +424,10 @@ function CveCell({ h, feedOk }: { h: Host; feedOk: boolean }) {
     <Link
       key={e.key}
       href={e.to}
-      title={`${e.num ?? ""} ${e.full}`.trim()}
+      title={`${e.num ?? ""} ${t(e.full)}`.trim()}
       className={`inline-flex min-h-6 items-center gap-1.5 whitespace-nowrap text-[13px] tabular-nums no-underline hover:underline max-md:min-h-11 ${e.tone} ${cls}`}
     >
-      <Icon name={e.icon} /> {e.num !== null ? <span>{e.num.toLocaleString("de-DE")}</span> : null} <span>{e.word}</span>
+      <Icon name={e.icon} /> {e.num !== null ? <span>{num(e.num)}</span> : null} <span>{t(e.word)}</span>
     </Link>
   );
   const overflow = entries.length > CVE_SLOTS;
@@ -433,21 +439,21 @@ function CveCell({ h, feedOk }: { h: Host; feedOk: boolean }) {
       {shown.map((e) => link(e))}
       {overflow ? (
         <Popover
-          label={`Weitere CVE-Angaben für ${h.name}`}
+          label={t("hosts.list.moreCve", { name: h.name })}
           width={220}
-          trigger={(t) => (
+          trigger={(tg) => (
             <button
               type="button"
-              ref={t.ref}
-              aria-haspopup={t["aria-haspopup"]}
-              aria-expanded={t["aria-expanded"]}
-              aria-controls={t["aria-controls"]}
-              title={`${rest.length} weitere Angaben: ${rest.map((e) => e.full).join(", ")}`}
-              onClick={t.toggle}
+              ref={tg.ref}
+              aria-haspopup={tg["aria-haspopup"]}
+              aria-expanded={tg["aria-expanded"]}
+              aria-controls={tg["aria-controls"]}
+              title={t("hosts.list.moreTitle", { n: rest.length, list: rest.map((e) => t(e.full)).join(", ") })}
+              onClick={tg.toggle}
               className="inline-flex min-h-6 items-center text-[13px] text-fg2 hover:text-fg max-md:min-h-11 max-md:min-w-11"
             >
               +{rest.length}
-              <span className="sr-only"> weitere Angaben</span>
+              <span className="sr-only"> {t("hosts.list.moreSr")}</span>
             </button>
           )}
         >
@@ -465,7 +471,7 @@ function CveCell({ h, feedOk }: { h: Host; feedOk: boolean }) {
 
 export default function HostsPage() {
   return (
-    <Suspense fallback={<TableSkeleton what="Hosts" />}>
+    <Suspense fallback={<TableSkeleton what={tr("hosts.list.what")} />}>
       <HostsView />
     </Suspense>
   );

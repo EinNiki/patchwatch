@@ -1,4 +1,5 @@
 import { clearApiCache } from "./apiCache";
+import { tr } from "@/i18n/dict";
 import { writeFailure } from "./apiErrors";
 import { toast } from "./toastStore";
 
@@ -55,7 +56,7 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Wr
     });
   } catch {
     notify(0);
-    throw new ApiError(0, "Server nicht erreichbar");
+    throw new ApiError(0, tr("err.unreachable"));
   }
   if (!res.ok) {
     let message = res.statusText;

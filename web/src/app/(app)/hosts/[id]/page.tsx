@@ -22,16 +22,20 @@ import { useAuth } from "@/components/AuthProvider";
 import { can } from "@/lib/roles";
 import { useAreas } from "@/lib/areas";
 import { feedNotice } from "@/lib/hostCves";
+import { useT } from "@/i18n";
+import type { Key } from "@/i18n/de";
 
 const LIVE = ["report_received", "host_status", "host_cve_status"] as const;
 
-const CVES_TAB = { id: "cves", label: "CVEs" } as const;
-const SOFTWARE_TAB = { id: "software", label: "Software" } as const;
-const CONTAINER_TAB = { id: "container", label: "Container" } as const;
-const CHECKS_TAB = { id: "checks", label: "Checks" } as const;
+// label ist ein Wörterbuch-Schlüssel (wird beim Rendern übersetzt)
+const CVES_TAB = { id: "cves", label: "nav.cves" } as const;
+const SOFTWARE_TAB = { id: "software", label: "nav.software" } as const;
+const CONTAINER_TAB = { id: "container", label: "nav.containers" } as const;
+const CHECKS_TAB = { id: "checks", label: "nav.checks" } as const;
 type TabId = typeof CVES_TAB.id | typeof SOFTWARE_TAB.id | typeof CONTAINER_TAB.id | typeof CHECKS_TAB.id;
 
 export default function HostDetailPage() {
+  const t = useT();
   const { id } = useParams<{ id: string }>();
   const host = useApi<Host>(`/hosts/${id}`, 30_000, LIVE);
   const params = useSearchParams();
@@ -41,7 +45,7 @@ export default function HostDetailPage() {
   const canContainers = can(me.permissions, "containers.read");
   const canChecks = can(me.permissions, "monitoring.read");
   const { areas } = useAreas();
-  const visible: { id: TabId; label: string }[] = [
+  const visible: { id: TabId; label: Key }[] = [
     CVES_TAB,
     ...(areas.software ? [SOFTWARE_TAB] : []),
     ...(canContainers ? [CONTAINER_TAB] : []),
@@ -55,7 +59,7 @@ export default function HostDetailPage() {
   const initialUpdates = (["updates", "security"].includes(params.get("filter") ?? "") ? params.get("filter") : "") as "" | "updates" | "security";
   const [picked, setTab] = useState<TabId | null>(null);
   // Gewählter Reiter, sonst der per Link gewünschte, sonst der erste sichtbare (ein ausgeblendeter Bereich fällt weg).
-  const tab: TabId = [picked, wanted as TabId | null].find((t): t is TabId => !!t && tabs.some((x) => x.id === t)) ?? tabs[0]!.id;
+  const tab: TabId = [picked, wanted as TabId | null].find((x): x is TabId => !!x && tabs.some((y) => y.id === x)) ?? tabs[0]!.id;
   const history = useApi<HistoryRow[]>(`/hosts/${id}/history?limit=30`, 60_000, LIVE);
   const feeds = useApi<Feed[]>("/feeds", 60_000);
 
@@ -63,14 +67,14 @@ export default function HostDetailPage() {
     return (
       <>
         <p className="mb-3">
-          <Link href="/">← Alle Hosts</Link>
+          <Link href="/">{t("hosts.detail.back")}</Link>
         </p>
-        <ErrorNote message={host.error === "nicht gefunden" ? "Dieser Host existiert nicht (mehr)." : host.error} />
+        <ErrorNote message={host.error === "nicht gefunden" ? t("hosts.detail.gone") : host.error} />
       </>
     );
   }
   const h = host.data;
-  if (!h) return <Loading what="Hostdaten" />;
+  if (!h) return <Loading what={t("hosts.detail.loading")} />;
 
   const info = HOST_STATUS[h.status];
   const notice = feedNotice(feeds.data, h.os_id, h.os_codename, h.cve_source_issue ?? null);
@@ -78,7 +82,7 @@ export default function HostDetailPage() {
   return (
     <>
       <p className="mb-2">
-        <Link href="/">← Alle Hosts</Link>
+        <Link href="/">{t("hosts.detail.back")}</Link>
       </p>
       <PageHeader
         title={h.name}
@@ -86,7 +90,7 @@ export default function HostDetailPage() {
         count={
           h.status_changed_at ? (
             <span className="text-xs">
-              Status geändert <RelTime iso={h.status_changed_at} />
+              {t("hosts.detail.statusChanged")} <RelTime iso={h.status_changed_at} />
             </span>
           ) : undefined
         }
@@ -97,7 +101,7 @@ export default function HostDetailPage() {
       <div className="@container/hd">
       <div className="side:grid side:grid-cols-[minmax(0,1fr)_20rem] side:items-start side:gap-x-6">
       <div className="min-w-0">
-      <Tabs label="Bereiche des Hosts" tabs={tabs} value={tab} onChange={setTab}>
+      <Tabs label={t("hosts.detail.areas")} tabs={tabs.map((x) => ({ ...x, label: t(x.label) }))} value={tab} onChange={setTab}>
         {tab === "cves" ? (
           <HostCves
             host={h}
@@ -105,7 +109,7 @@ export default function HostDetailPage() {
             notice={notice}
             details={
               <details className="mb-2 rounded-xs border border-line bg-surface side:hidden">
-                <summary className="flex min-h-8 cursor-pointer items-center px-3 text-sm font-semibold max-md:min-h-11">Host-Details</summary>
+                <summary className="flex min-h-8 cursor-pointer items-center px-3 text-sm font-semibold max-md:min-h-11">{t("hosts.detail.details")}</summary>
                 <div className="border-t border-line px-3 py-2">
                   <HostDetails host={h} feeds={feeds.data} notice={notice} />
                 </div>
@@ -123,22 +127,22 @@ export default function HostDetailPage() {
       <div>
       <section aria-labelledby="hist" className="mt-6">
         <h2 id="hist" className="mb-2 text-lg font-semibold">
-          Verlauf
+          {t("hosts.detail.history")}
         </h2>
         {history.error && !history.data ? <ErrorNote message={history.error} /> : null}
         {!history.data ? null : history.data.length === 0 ? (
-          <Empty title="Noch keine Daten gemeldet">Der Verlauf füllt sich, sobald der Agent Daten gemeldet hat (täglich um 12:00).</Empty>
+          <Empty title={t("hosts.detail.noDataTitle")}>{t("hosts.detail.noDataText")}</Empty>
         ) : (
           <div className="@container/tbl max-lg:overflow-x-auto">
             <table className="tbl stack">
-              <caption>Verlauf der letzten Datenmeldungen</caption>
+              <caption>{t("hosts.detail.historyCaption")}</caption>
               <thead>
                 <tr>
-                  <th scope="col"><span className="th-pad">Zeitpunkt</span></th>
-                  <th scope="col"><span className="th-pad">Laufender Kernel</span></th>
-                  <th scope="col" className="num"><span className="th-pad">Updates</span></th>
-                  <th scope="col"><span className="th-pad">Neustart</span></th>
-                  <th scope="col"><span className="th-pad">Status</span></th>
+                  <th scope="col"><span className="th-pad">{t("hosts.detail.colTime")}</span></th>
+                  <th scope="col"><span className="th-pad">{t("hosts.det.runningKernel")}</span></th>
+                  <th scope="col" className="num"><span className="th-pad">{t("hosts.list.colUpdates")}</span></th>
+                  <th scope="col"><span className="th-pad">{t("hosts.detail.colReboot")}</span></th>
+                  <th scope="col"><span className="th-pad">{t("hosts.list.colStatus")}</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -147,14 +151,14 @@ export default function HostDetailPage() {
                     <td className="cell-primary">
                       <time dateTime={r.received_at}>{absTime(r.received_at)}</time>
                     </td>
-                    <td data-label="Kernel">
+                    <td data-label={t("hosts.list.sortKernel")}>
                       <Mono>{r.running_kernel ?? "–"}</Mono>
                     </td>
-                    <td data-label="Updates" className="num">
+                    <td data-label={t("hosts.list.colUpdates")} className="num">
                       {r.updates_pending ?? "–"}
-                      {r.updates_security ? <span className="text-crit"> ({r.updates_security} Sicherheit)</span> : null}
+                      {r.updates_security ? <span className="text-crit"> ({t("hosts.list.updatesSec", { n: r.updates_security })})</span> : null}
                     </td>
-                    <td data-label="Neustart">{r.reboot_needed ? "nötig" : <span className="text-fg3">nein</span>}</td>
+                    <td data-label={t("hosts.detail.colReboot")}>{r.reboot_needed ? t("hosts.detail.needed") : <span className="text-fg3">{t("hosts.detail.no")}</span>}</td>
                     <td className="cell-status lead">
                       <StatusBadge info={HOST_STATUS[r.status]} />
                     </td>
@@ -169,7 +173,7 @@ export default function HostDetailPage() {
       </div>
       <aside aria-labelledby="facts" className="no-side:hidden side:sticky side:top-4 side:max-h-[calc(100dvh-2rem)] side:overflow-y-auto rounded-xs border border-line bg-surface p-3">
         <h2 id="facts" className="mb-2 text-base font-semibold">
-          Host-Details
+          {t("hosts.detail.details")}
         </h2>
         <HostDetails host={h} feeds={feeds.data} notice={notice} />
       </aside>

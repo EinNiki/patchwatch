@@ -7,14 +7,17 @@ import { can } from "@/lib/roles";
 import { useAreas, type Areas } from "@/lib/areas";
 import { Switch } from "@/components/Controls";
 import { ErrorNote } from "@/components/States";
+import { useT } from "@/i18n";
+import type { Key } from "@/i18n/de";
 
-const ROWS: { key: keyof Areas; label: string; hint: string }[] = [
-  { key: "software", label: "Software", hint: "Menüpunkt Software und Reiter „Software“ am Host. Importierte Inventare bleiben erhalten." },
-  { key: "monitoring", label: "Monitoring", hint: "Gruppe Monitoring (Checks, Graphen, Grafana) und Reiter „Checks“ am Host. Die Checks laufen weiter." },
+const ROWS: { key: keyof Areas; label: Key; hint: Key }[] = [
+  { key: "software", label: "auth.areas.software", hint: "auth.areas.software.hint" },
+  { key: "monitoring", label: "auth.areas.monitoring", hint: "auth.areas.monitoring.hint" },
 ];
 
 /** Bereiche der Oberfläche ein- und ausschalten; es wird nur ausgeblendet, nichts gelöscht. */
 export function AreasForm() {
+  const t = useT();
   const { me } = useAuth();
   const canWrite = can(me.permissions, "settings.write");
   const { areas, reload } = useAreas();
@@ -28,7 +31,7 @@ export function AreasForm() {
       await api.put("/settings/areas", { ...areas, [key]: value }, { silent: true });
       reload();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Speichern fehlgeschlagen");
+      setError(e instanceof Error ? e.message : t("auth.saveFailed"));
     } finally {
       setBusy(false);
     }
@@ -37,9 +40,9 @@ export function AreasForm() {
   return (
     <div className="max-w-xl">
       {ROWS.map((r) => (
-        <Switch key={r.key} label={r.label} hint={r.hint} checked={areas[r.key]} disabled={!canWrite || busy} onChange={(e) => void toggle(r.key, e.target.checked)} />
+        <Switch key={r.key} label={t(r.label)} hint={t(r.hint)} checked={areas[r.key]} disabled={!canWrite || busy} onChange={(e) => void toggle(r.key, e.target.checked)} />
       ))}
-      {!canWrite ? <p className="mt-2 text-xs text-fg3">Nur mit dem Recht settings.write änderbar.</p> : null}
+      {!canWrite ? <p className="mt-2 text-xs text-fg3">{t("auth.areas.needWrite")}</p> : null}
       {error ? <ErrorNote message={error} /> : null}
     </div>
   );

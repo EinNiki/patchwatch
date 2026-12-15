@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { useT } from "@/i18n";
 
 /**
  * Kleines Info-Symbol mit aufklappbarem Erklärtext: per Maus (Tooltip `title`), Tastatur und Touch bedienbar
@@ -8,6 +9,7 @@ import { useId, useState } from "react";
  * schwebt über anderen Inhalten.
  */
 export function InfoTip({ label, text, className = "" }: { label: string; text: string; className?: string }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const id = useId();
   return (
@@ -17,7 +19,7 @@ export function InfoTip({ label, text, className = "" }: { label: string; text: 
         title={text}
         aria-expanded={open}
         aria-controls={id}
-        aria-label={`Erklärung zu „${label}“`}
+        aria-label={t("common.explainer", { label })}
         onClick={() => setOpen(!open)}
         className="ml-1 inline-flex size-6 items-center justify-center rounded-full align-middle text-fg3 hover:text-fg max-md:size-11"
       >

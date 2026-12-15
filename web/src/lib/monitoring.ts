@@ -1,6 +1,7 @@
 // Reine Logik des Monitorings (ohne JSX, damit sie mit `npm test` geprüft werden kann): Typen der API, Zustände,
 // Einheiten, Achsenteilung und Beispielbefehle. Maßgeblich ist der Server.
 import type { StatusInfo } from "./status";
+import { activeLang, num, tr } from "@/i18n/dict";
 
 /** Zustand im Nagios-Format: 0 OK, 1 WARNING, 2 CRITICAL, 3 UNKNOWN; `null` = noch kein Ergebnis. */
 export type ServiceState = 0 | 1 | 2 | 3 | null;
@@ -133,54 +134,39 @@ export type Unit = "" | "s" | "%" | "B" | "c";
 export function stateInfo(state: ServiceState): StatusInfo {
   switch (state) {
     case 0:
-      return { label: "OK", tone: "ok", icon: "ok", rank: 3 };
+      return { label: tr("monitoring.state.ok"), tone: "ok", icon: "ok", rank: 3 };
     case 1:
-      return { label: "Warnung", tone: "warn", icon: "warn", rank: 2 };
+      return { label: tr("monitoring.state.warn"), tone: "warn", icon: "warn", rank: 2 };
     case 2:
-      return { label: "Kritisch", tone: "crit", icon: "crit", rank: 0 };
+      return { label: tr("monitoring.state.crit"), tone: "crit", icon: "crit", rank: 0 };
     case 3:
-      return { label: "Unbekannt", tone: "unknown", icon: "unknown", rank: 1 };
+      return { label: tr("monitoring.state.unknown"), tone: "unknown", icon: "unknown", rank: 1 };
     default:
-      return { label: "Ausstehend", tone: "unknown", icon: "pending", rank: 4 };
+      return { label: tr("monitoring.state.pending"), tone: "unknown", icon: "pending", rank: 4 };
   }
 }
 
 export const isProblem = (s: ServiceState): boolean => s !== null && s > 0;
 
-export const KIND_LABEL: Record<ServiceKind, string> = {
-  agent: "Agent",
-  passive: "Passiv",
-  external: "Extern",
-};
+export const kindLabel = (k: ServiceKind): string => tr(`monitoring.kind.${k}`);
+export const categoryLabel = (c: Category): string => tr(`monitoring.cat.${c}`);
 
-export const CATEGORY_LABEL: Record<Category, string> = {
-  system: "System",
-  reachability: "Erreichbarkeit",
-  other: "Sonstiges",
-};
+export const CATEGORIES: Category[] = ["system", "reachability", "other"];
 
-export const CATEGORIES = Object.keys(CATEGORY_LABEL) as Category[];
+export type ProblemFilter = "problems" | "all";
+/** Filterknöpfe; eine Funktion, damit die Beschriftung der aktuellen Sprache folgt. */
+export const problemFilters = (): readonly { id: ProblemFilter; label: string }[] => [
+  { id: "problems", label: tr("monitoring.pf.problems") },
+  { id: "all", label: tr("monitoring.pf.all") },
+];
 
-export const PROBLEM_FILTERS = [
-  { id: "problems", label: "Nur Probleme" },
-  { id: "all", label: "Alle" },
-] as const;
-export type ProblemFilter = (typeof PROBLEM_FILTERS)[number]["id"];
+const RANGE_IDS = ["1h", "6h", "24h", "7d", "30d", "90d", "365d"] as const;
+export type RangeId = (typeof RANGE_IDS)[number];
+export const ranges = (): readonly { id: RangeId; label: string }[] => RANGE_IDS.map((id) => ({ id, label: tr(`monitoring.range.${id}`) }));
 
-export const RANGES = [
-  { id: "1h", label: "1 h" },
-  { id: "6h", label: "6 h" },
-  { id: "24h", label: "24 h" },
-  { id: "7d", label: "7 Tage" },
-  { id: "30d", label: "30 Tage" },
-  { id: "90d", label: "90 Tage" },
-  { id: "365d", label: "1 Jahr" },
-] as const;
-export type RangeId = (typeof RANGES)[number]["id"];
+export const parseRange = (s: string | null): RangeId => (RANGE_IDS.some((r) => r === s) ? (s as RangeId) : "24h");
 
-export const parseRange = (s: string | null): RangeId => (RANGES.some((r) => r.id === s) ? (s as RangeId) : "24h");
-
-const de = (v: number, digits: number) => v.toLocaleString("de-DE", { maximumFractionDigits: digits, minimumFractionDigits: 0 });
+const de = (v: number, digits: number) => num(v, { maximumFractionDigits: digits, minimumFractionDigits: 0 });
 
 /** Wert in der kanonischen Einheit lesbar machen: Bytes binär (KiB, MiB …), Zeiten in µs/ms/s/min/h. */
 export function formatValue(v: number | null | undefined, unit: Unit | string): string {
@@ -204,7 +190,7 @@ export function formatValue(v: number | null | undefined, unit: Unit | string): 
       if (a < 120) return `${de(v, a < 10 ? 1 : 0)} s`;
       if (a < 7200) return `${de(v / 60, 0)} min`;
       if (a < 172_800) return `${de(v / 3600, 1)} h`;
-      return `${de(v / 86_400, 1)} Tage`;
+      return `${de(v / 86_400, 1)} ${tr("monitoring.unit.days")}`;
     case "%":
       return `${de(v, a < 10 ? 1 : 0)} %`;
     default:
@@ -282,9 +268,9 @@ export function thresholdLines(r: Range | null): number[] {
 
 /** Text eines Wartungsfensters („bis 18:00“, „ab Mo. 08:00“). */
 export function maintenanceScope(m: Maintenance): string {
-  if (m.service) return `Check ${m.service}`;
-  if (m.host) return `Host ${m.host}`;
-  return "alle Checks";
+  if (m.service) return tr("monitoring.scope.check", { name: m.service });
+  if (m.host) return tr("monitoring.scope.host", { name: m.host });
+  return tr("monitoring.scope.all");
 }
 
 /** Beispielaufruf für einen passiven Check (Token als Umgebungsvariable, nie im Befehl selbst). */
@@ -295,8 +281,8 @@ export function passiveCurl(origin: string, exitCode = 0, output = "OK - Skript 
 
 /** Wann gilt ein Ergebnis als ausgeblieben (für die Anzeige)? */
 export function freshnessText(s: Pick<Service, "kind" | "freshness_secs" | "stale_state">): string {
-  if (s.kind === "external") return "vom Server geprüft";
-  return `nach ${formatDuration(s.freshness_secs)} ohne Meldung ${s.stale_state === 2 ? "kritisch" : "unbekannt"}`;
+  if (s.kind === "external") return tr("monitoring.fresh.external");
+  return tr(s.stale_state === 2 ? "monitoring.fresh.critical" : "monitoring.fresh.unknown", { d: formatDuration(s.freshness_secs) });
 }
 
 /** Zählung über eine Liste von Checks (für Teilmengen, etwa die Checks eines Hosts). */
@@ -334,20 +320,20 @@ export function groupByHost(items: Service[]): HostGroup[] {
   return [...map.entries()]
     .map(([key, list]) => ({
       key,
-      name: key === "none" ? "Ohne Host (passiv/extern)" : (list[0].host ?? key),
+      name: key === "none" ? tr("monitoring.group.noHost") : (list[0].host ?? key),
       items: list,
       worst: list.reduce<ServiceState>((w, s) => (stateInfo(s.state).rank < stateInfo(w).rank ? s.state : w), list[0].state),
       counts: countServices(list),
       lastCheck: latest(list.map((s) => s.last_check_at)),
       lastChange: latest(list.map((s) => s.last_change_at)),
     }))
-    .sort((a, b) => a.name.localeCompare(b.name, "de"));
+    .sort((a, b) => a.name.localeCompare(b.name, activeLang()));
 }
 
 /** Gruppe zu einem `host`-Parameter: Zahl = Host-ID, „none“ = ohne Host, „all“ = alle Checks (mit `null` bei fehlendem Parameter). */
 export function pickHost(items: Service[], key: string | null): { title: string; items: Service[] } | null {
   if (key === null) return null;
-  if (key === "all") return { title: "alle Hosts", items };
+  if (key === "all") return { title: tr("monitoring.pick.allHosts"), items };
   const g = groupByHost(items).find((x) => x.key === key);
-  return { title: g ? g.name : "unbekannt", items: g ? g.items : [] };
+  return { title: g ? g.name : tr("monitoring.pick.unknown"), items: g ? g.items : [] };
 }
