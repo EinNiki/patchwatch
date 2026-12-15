@@ -95,7 +95,7 @@ export function ContainerTable({
                   </td>
                   {showHost ? (
                     <td data-label="Image" className="stacked:flex-[1_0_100%]">
-                      <span className="mono block max-w-[34ch] truncate" title={it.image}>{it.image}</span>
+                      <span className="mono block max-w-[26ch] truncate" title={it.image}>{it.image}</span>
                     </td>
                   ) : null}
                   {showHost ? (
@@ -104,8 +104,9 @@ export function ContainerTable({
                     </td>
                   ) : null}
                   <td data-label="Version" className="stacked:flex-[1_0_100%]">
-                    <div className={`flex flex-nowrap items-center gap-2 whitespace-nowrap ${showHost ? "[&>:first-child]:min-w-[13.5rem]" : ""}`}>
-                      <StatusBadge info={v.info} />
+                    <div className="flex flex-nowrap items-center gap-2 whitespace-nowrap">
+                      {/* In der Liste liegt der Chip in einem Slot fester Breite, damit die Knöpfe in einer Spalte stehen. */}
+                      <span className={showHost ? "inline-flex w-[13.5rem] shrink-0" : "inline-flex"}><StatusBadge info={v.info} /></span>
                       {it.command ? (
                         <Button size="icon" className="w-auto! min-w-10 px-2!" aria-haspopup="dialog" aria-label={`Befehl zum Aktualisieren von ${it.name} anzeigen`} title="Befehl zum Aktualisieren anzeigen" onClick={() => setDetails(idOf(it))}>
                           Befehl

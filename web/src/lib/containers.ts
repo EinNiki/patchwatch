@@ -152,7 +152,7 @@ export function securityView(sbom: ContainerSbom | null): SecurityView {
   const chip = (label: string, tone: StatusInfo["tone"], icon: StatusInfo["icon"], rank: number): StatusInfo => ({ label, tone, icon, rank });
   if (!sbom) return { info: chip("Kein SBOM", "unknown", "pending", 3), detail: "Zu diesem Image ist kein SBOM importiert; ohne Paketliste gibt es keine CVE-Aussage." };
   const n = sbom.vulnerable;
-  if (n > 0) return { info: chip(n === 1 ? "1 verwundbare Komponente" : `${n} verwundbare Komponenten`, "crit", "crit", 0), detail: null };
+  if (n > 0) return { info: chip(`${n} verwundbar`, "crit", "crit", 0), detail: n === 1 ? "Eine Komponente des Images hat bekannte Meldungen bei OSV." : `${n} Komponenten des Images haben bekannte Meldungen bei OSV.` };
   if (sbom.scan_error) return { info: chip("Prüfung unvollständig", "unknown", "pending", 2), detail: sbom.scan_error };
   if (!sbom.scanned_at) return { info: chip("Noch nicht geprüft", "unknown", "pending", 2), detail: "Das SBOM ist importiert, die OSV-Prüfung steht noch aus (Software → Inventare)." };
   if (sbom.assessed === 0) return { info: chip("Nicht bewertbar", "unknown", "pending", 2), detail: `Keine der ${sbom.components} Komponenten ist bei OSV prüfbar (z. B. Betriebssystempakete).` };
