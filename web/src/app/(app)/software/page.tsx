@@ -1,5 +1,6 @@
 "use client";
 
+import { blurAfterPointerPick } from "@/lib/pickBlur";
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -61,13 +62,13 @@ export default function SoftwarePage() {
         </label>
         <label className="flex max-w-full flex-col gap-1 text-sm font-semibold">
           {t("containers.sw.host")}
-          <select key={`${params.get("host_id")}:${data ? "ready" : "loading"}`} name="host_id" disabled={!data} defaultValue={params.get("host_id") ?? ""} className="min-h-8 max-w-full rounded-[3px] border border-control bg-sunk px-2 py-1 text-sm max-md:min-h-11">
+          <select {...blurAfterPointerPick} key={`${params.get("host_id")}:${data ? "ready" : "loading"}`} name="host_id" disabled={!data} defaultValue={params.get("host_id") ?? ""} className="min-h-8 max-w-full rounded-[3px] border border-control bg-sunk px-2 py-1 text-sm max-md:min-h-11">
             <option value="">{t("containers.sw.allHosts")}</option>
             {data?.hosts.map((host) => <option key={host.id} value={host.id}>{host.name}</option>)}
           </select>
         </label>
         <label className="flex max-w-full flex-col gap-1 text-sm font-semibold">{t("containers.sw.kind")}
-          <select key={params.get("kind")} name="kind" defaultValue={params.get("kind") ?? ""} className="min-h-8 rounded-[3px] border border-control bg-sunk px-2 py-1 text-sm max-md:min-h-11">
+          <select {...blurAfterPointerPick} key={params.get("kind")} name="kind" defaultValue={params.get("kind") ?? ""} className="min-h-8 rounded-[3px] border border-control bg-sunk px-2 py-1 text-sm max-md:min-h-11">
             <option value="">{t("containers.sw.allKinds")}</option><option value="system">{t("containers.sw.kindSystem")}</option><option value="application">{t("containers.sw.kindApplication")}</option><option value="container">{t("containers.sw.kindContainer")}</option><option value="manual">{t("containers.sw.kindManual")}</option>
           </select>
         </label>

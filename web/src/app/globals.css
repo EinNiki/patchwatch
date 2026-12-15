@@ -889,26 +889,7 @@ summary {
    wie die Größe. Der Knopf bleibt 32 px hoch (mobil 44 px); ein unsichtbares ::before am Knopf selbst (also ohne zweites Klickziel)
    vergrößert die Fläche um --hit-y oben/unten (6 px: 32 → 44) und --hit-x seitlich (4 px = die Hälfte der üblichen 8 px Lücke, daher
    nie Überlappung mit dem Nachbarn). Hover, Fokus und Aktiv-Zustand greifen auch auf der erweiterten Fläche, weil sie zum Knopf gehört. */
-/* Die Oberfläche ist eine App, kein Dokument: Text lässt sich nirgends anklicken oder markieren, und es gibt keinen
-   Textcursor (Pfeil statt I-Balken). Das gilt auch in allen Fenstern. Markierbar bleiben nur Eingabefelder und ausdrücklich
-   gekennzeichnete Stellen (`data-selectable`: Befehle und Token mit Kopier-Symbol, Ausgaben von Checks). Links behalten ihren
-   Zeigefinger (die Browser-Vorgabe für Links ist spezifischer). Wegziehen ist zusätzlich gesperrt (`NoDrag`). */
-html,
-/* <dialog> bringt von sich aus user-select: text mit (Browser-Vorgabe), das würde in jedem Fenster alles markierbar machen. */
-dialog {
-  -webkit-user-select: none;
-  user-select: none;
-  cursor: default;
-}
-input,
-textarea,
-select,
-[contenteditable="true"],
-[data-selectable],
-[data-selectable] * {
-  -webkit-user-select: text;
-  user-select: text;
-}
+/* Text ist überall markierbar und kopierbar (Namen, Versionen, Meldungen, Befehle). Wegziehen von Bildern und Links bleibt gesperrt (`NoDrag`). */
 @layer components {
 :where(button) {
   position: relative;

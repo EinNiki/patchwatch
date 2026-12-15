@@ -86,20 +86,33 @@ function CveView() {
   const [watchKey, setWatchKey] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const qs = new URLSearchParams({ limit: String(limit) });
-  if (onlyWatch) qs.set("watchlist", "true");
-  if (q.trim()) qs.set("q", q.trim());
-  if (sort !== "hosts") qs.set("sort", sort);
-  if (affectsAll) qs.set("affects", "all");
-  if (dir === "asc") qs.set("dir", "asc");
-  if (distro) qs.set("distro", distro);
-  if (debianFix) qs.set("debian", debianFix);
-  if (ubuntuFix) qs.set("ubuntu", ubuntuFix);
+  // Query der Liste; `all` schaltet nur „betrifft alle Hosts“ um (Reihenfolge der Parameter bleibt gleich, damit der
+  // Cache-Schlüssel der vorgeladenen Liste exakt dem späteren Abruf entspricht).
+  const buildQs = (all: boolean) => {
+    const o = new URLSearchParams({ limit: String(limit) });
+    if (onlyWatch) o.set("watchlist", "true");
+    if (q.trim()) o.set("q", q.trim());
+    if (sort !== "hosts") o.set("sort", sort);
+    if (all) o.set("affects", "all");
+    if (dir === "asc") o.set("dir", "asc");
+    if (distro) o.set("distro", distro);
+    if (debianFix) o.set("debian", debianFix);
+    if (ubuntuFix) o.set("ubuntu", ubuntuFix);
+    return o;
+  };
+  const qs = buildQs(affectsAll);
   const listPath = `/cves?${qs}`;
+  // „Alle CVEs anzeigen“: die Liste aller Hosts wird schon im Hintergrund geladen, sobald die aktuelle da ist; der Klick
+  // zeigt sie dann sofort aus dem Cache (statt erst nach der Serverabfrage ein Skeleton).
+  const allPath = affectsAll ? null : `/cves?${buildQs(true)}`;
   // Hostnamen der Chips → Adresse der Host-Seite (die CVE-Liste liefert nur Namen; Hostnamen sind eindeutig).
   const hostList = useApi<Host[]>("/hosts", 60_000);
   const hostIds = useMemo(() => new Map((hostList.data ?? []).map((h) => [h.name, h.id] as const)), [hostList.data]);
   const cves = useApi<CveListItem[]>(listPath, 60_000, ["host_cve_status", "report_received"], undefined, { keepPrevious: true });
+  const cvesReady = cves.data !== undefined && !cves.stale;
+  useEffect(() => {
+    if (cvesReady && allPath) prefetchApi(allPath);
+  }, [cvesReady, allPath]);
   // Zählung „betrifft meine Hosts“ für die Kennzahlzeile (gleiche Filterlogik wie die Liste).
   const countQs = new URLSearchParams(qs);
   for (const k of ["limit", "sort", "dir"]) countQs.delete(k);
@@ -444,7 +457,7 @@ function CveView() {
               <>
                 <span className="block">{t("cves.list.emptyMineText")}</span>
                 <span className="mt-2 flex flex-wrap justify-center gap-3">
-                  <button type="button" onClick={() => setParam("affects", "all")} className="text-accent underline max-md:min-h-11">
+                  <button type="button" onClick={() => setParam("affects", "all")} onPointerEnter={() => allPath && prefetchApi(allPath)} onFocus={() => allPath && prefetchApi(allPath)} className="text-accent underline max-md:min-h-11">
                     {t("cves.list.showAll")}
                   </button>
                 </span>

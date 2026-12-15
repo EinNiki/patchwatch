@@ -1,5 +1,6 @@
 "use client";
 
+import { blurAfterPointerPick } from "@/lib/pickBlur";
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useAuth } from "./AuthProvider";
@@ -110,10 +111,10 @@ export function SoftwareInventories({ hosts, hostFilter, onChanged }: {
     </Dialog>
     <Dialog open={open} title={replacing ? t("containers.inv.replaceTitle") : t("containers.inv.importTitle")} onClose={() => { if (!busy) setOpen(false); }} dismissible={!busy}>
       <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-3">
-        <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.host")}<select className={INPUT} required disabled={!!replacing || !!busy} value={host} onChange={(e) => setHost(e.target.value)}><option value="" disabled>{t("containers.inv.pickHost")}</option>{hosts.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}</select></label>
+        <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.host")}<select className={INPUT} required disabled={!!replacing || !!busy} value={host} onChange={(e) => { setHost(e.target.value); blurAfterPointerPick.onChange(e); }} onKeyDown={blurAfterPointerPick.onKeyDown} onPointerDown={blurAfterPointerPick.onPointerDown}><option value="" disabled>{t("containers.inv.pickHost")}</option>{hosts.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}</select></label>
         <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.key")}<TextInput required maxLength={80} pattern="[A-Za-z0-9._-]+" readOnly={!!replacing} value={key} onChange={(e) => setKey(e.target.value)} placeholder={t("containers.inv.keyPlaceholder")} /><span className="text-xs font-normal text-fg3">{t("containers.inv.keyHint")}</span></label>
         <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.label")}<TextInput required maxLength={200} value={label} onChange={(e) => setLabel(e.target.value)} placeholder={t("containers.inv.labelPlaceholder")} /></label>
-        <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.kind")}<select className={INPUT} value={kind} onChange={(e) => setKind(e.target.value)}>{Object.entries(KINDS).map(([k,v]) => <option key={k} value={k}>{t(v)}</option>)}</select></label>
+        <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.kind")}<select className={INPUT} value={kind} onChange={(e) => { setKind(e.target.value); blurAfterPointerPick.onChange(e); }} onKeyDown={blurAfterPointerPick.onKeyDown} onPointerDown={blurAfterPointerPick.onPointerDown}>{Object.entries(KINDS).map(([k,v]) => <option key={k} value={k}>{t(v)}</option>)}</select></label>
         <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.identity")}<TextInput maxLength={512} value={identity} onChange={(e) => setIdentity(e.target.value)} placeholder={t("containers.inv.identityPlaceholder")} /><span className="text-xs font-normal text-fg3">{t("containers.inv.identityHint")}</span></label>
         <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.file")}<input type="file" accept="application/json,.json" className={INPUT} onChange={(event) => {
           const file = event.target.files?.[0];
