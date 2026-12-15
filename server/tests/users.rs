@@ -365,6 +365,9 @@ fn matrix() -> Vec<(Method, &'static str, Permission, bool)> {
         (Method::GET, "/api/v1/settings/ldap", OidcManage, true),
         (Method::PUT, "/api/v1/settings/ldap", OidcManage, false),
         (Method::POST, "/api/v1/settings/ldap/test", OidcManage, true),
+        (Method::GET, "/api/v1/settings/registries", RegistriesManage, true),
+        (Method::POST, "/api/v1/settings/registries", RegistriesManage, false),
+        (Method::DELETE, "/api/v1/settings/registries/1", RegistriesManage, false),
         (Method::GET, "/api/v1/roles", UsersManage, true),
         (Method::GET, "/api/v1/users", UsersManage, true),
         (Method::POST, "/api/v1/users", UsersManage, false),
@@ -550,7 +553,7 @@ fn every_registered_route_is_in_the_matrix_or_explicitly_exempt() {
 #[test]
 fn every_handler_requires_a_permission_extractor() {
     let modsrc = include_str!("../src/routes/mod.rs");
-    let files: [(&str, &str); 21] = [
+    let files: [(&str, &str); 22] = [
         ("areas", include_str!("../src/routes/areas.rs")),
         ("inventories", include_str!("../src/routes/inventories.rs")),
         ("software", include_str!("../src/routes/software.rs")),
@@ -574,6 +577,7 @@ fn every_handler_requires_a_permission_extractor() {
         ("packages", include_str!("../src/routes/packages.rs")),
         ("containers", include_str!("../src/routes/containers.rs")),
         ("sbom_jobs", include_str!("../src/routes/sbom_jobs.rs")),
+        ("registries", include_str!("../src/routes/registries.rs")),
         ("monitoring", include_str!("../src/routes/monitoring.rs")),
     ];
     // Handler ohne Benutzerrecht: öffentlich (Anmeldung), Host-Token (Agent), Gesundheit.

@@ -79,6 +79,7 @@ pub async fn create(
         os.as_deref(),
         arch.as_deref(),
         variant.as_deref(),
+        &super::registries::hosts(&st.pool).await?,
     )
     .map_err(|why| ApiError::BadRequest(why.into()))?;
     debug_assert!(reference::parse(&image_ref).is_some());
@@ -227,9 +228,11 @@ pub async fn claim(
     };
     crate::live::notify(&mut tx, "sbom_job", Some(host_id), None).await;
     tx.commit().await?;
+    // Zugangsdaten nur für genau den Host dieses Auftrags (und nur, wenn ein Schlüssel eingerichtet ist).
+    let registry = super::registries::credentials_for(&st, &target).await;
     Ok((
         StatusCode::OK,
-        Json(json!({ "id": id, "target": target, "platform": platform })),
+        Json(json!({ "id": id, "target": target, "platform": platform, "registry": registry })),
     ))
 }
 

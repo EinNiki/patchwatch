@@ -11,6 +11,8 @@ import { SettingsSection } from "@/components/SettingsSection";
 import { PageHeader } from "@/components/PageHeader";
 import { ErrorNote, Loading } from "@/components/States";
 import { LanguageSelect, ThemeSelect } from "@/components/ThemeSelect";
+import { useT } from "@/i18n";
+import { RegistriesForm } from "@/components/RegistriesForm";
 import { RelTime } from "@/components/RelTime";
 import { Mono } from "@/components/Version";
 import { AvatarForm } from "@/components/AvatarForm";
@@ -264,6 +266,7 @@ function Schedules() {
 }
 
 export default function SettingsPage() {
+  const t = useT();
   const { me } = useAuth();
   const canOidc = can(me.permissions, "oidc.manage");
   // Die Rollenliste (für Gruppe → Rolle) liefert der Server nur mit dem Recht zur Benutzerverwaltung; sonst gilt die feste Liste.
@@ -328,6 +331,12 @@ export default function SettingsPage() {
           </p>
         )}
       </SettingsSection>
+
+      {can(me.permissions, "registries.manage") ? (
+        <SettingsSection id="registries" title={t("reg.title")} description={t("reg.desc")}>
+          <RegistriesForm />
+        </SettingsSection>
+      ) : null}
 
       <SettingsSection id="ldap" title="LDAP-Anmeldung" description="Anmeldung gegen ein LDAP-Verzeichnis mit festem Muster, zusätzlich zum Passwort.">
         {canOidc ? (

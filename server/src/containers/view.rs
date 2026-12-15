@@ -197,6 +197,7 @@ pub async fn load(
     let facts = Facts::load(pool).await?;
     let sboms = sboms(pool, host).await?;
     let jobs = latest_jobs(pool, host).await?;
+    let private_hosts = crate::routes::registries::hosts(pool).await?;
     Ok(rows
         .into_iter()
         .map(|r| {
@@ -240,6 +241,7 @@ pub async fn load(
                 r.os.as_deref(),
                 r.arch.as_deref(),
                 r.variant.as_deref(),
+                &private_hosts,
             )
             .err();
             let sbom_job = jobs.get(&(r.host_id, r.name.clone())).cloned();

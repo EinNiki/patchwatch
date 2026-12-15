@@ -130,6 +130,7 @@ pub async fn roles(_: Authed<authz::p::UsersManage>) -> Json<Value> {
             &[
                 (UsersManage, "Benutzer verwalten", "Benutzer anlegen, ändern, sperren, löschen und Rechte vergeben, aber nur bis zu den eigenen Rechten."),
                 (OidcManage, "OIDC-Anmeldung einrichten", "Anbieter, Zugangsdaten und Rollenzuordnung für OIDC."),
+                (RegistriesManage, "Private Registries verwalten", "Zugangsdaten für private Container-Registries anlegen und löschen (nur Schreiben, gelesen werden sie nie)."),
                 (AuditRead, "Aktivitätsprotokoll lesen", "Das Aktivitätsprotokoll einsehen."),
             ],
         ),

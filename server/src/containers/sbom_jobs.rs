@@ -39,10 +39,11 @@ pub fn target_for(
     os: Option<&str>,
     arch: Option<&str>,
     variant: Option<&str>,
+    private_hosts: &[String],
 ) -> Result<Target, &'static str> {
     let r = reference::parse(image_ref).ok_or("Die Image-Angabe ist nicht lesbar.")?;
-    if !r.supported() {
-        return Err("Nur Images von Docker Hub, ghcr.io und quay.io (öffentlich) sind möglich.");
+    if !r.supported() && !private_hosts.contains(&r.registry) {
+        return Err("Nur Images von Docker Hub, ghcr.io, quay.io und eingetragenen privaten Registries sind möglich.");
     }
     let digest = repo_digests
         .iter()
@@ -60,7 +61,8 @@ pub fn target_for(
 }
 
 /// Eingabe des Workers noch einmal prüfen (er vertraut dem Server nicht blind): strenge Form und nur erlaubte Registries.
-pub fn target_is_safe(target: &str, platform: &str) -> bool {
+/// `private_host` ist der Host, für den der Server in diesem Auftrag Zugangsdaten mitgeschickt hat; nur er ist zusätzlich erlaubt.
+pub fn target_is_safe(target: &str, platform: &str, private_host: Option<&str>) -> bool {
     let Some((name, digest)) = target.rsplit_once('@') else {
         return false;
     };
@@ -72,7 +74,7 @@ pub fn target_is_safe(target: &str, platform: &str) -> bool {
         && platform.chars().all(|c| {
             c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '/' | '-' | '_' | '.')
         });
-    r.supported()
+    (r.supported() || private_host == Some(r.registry.as_str()))
         && format!("{}/{}", r.registry, r.repository) == name
         && valid_digest(digest)
         && plat_ok
@@ -168,6 +170,7 @@ mod tests {
             Some("linux"),
             Some("amd64"),
             None,
+            &[],
         )
         .unwrap();
         assert_eq!(t.target, format!("docker.io/library/redis@{D}"));
@@ -176,23 +179,52 @@ mod tests {
 
     #[test]
     fn local_private_and_unknown_cases_say_why() {
-        assert!(target_for("app:1", &[], Some("linux"), Some("amd64"), None).is_err());
-        assert!(target_for(
+        let t = |img: &str, d: &[String], os, arch, extra: &[String]| {
+            target_for(img, d, os, arch, None, extra)
+        };
+        assert!(t("app:1", &[], Some("linux"), Some("amd64"), &[]).is_err());
+        assert!(t(
             "registry.example.org/x:1",
             &digests(),
             Some("linux"),
             Some("amd64"),
-            None
+            &[]
         )
         .is_err());
-        assert!(target_for("redis:7", &digests(), Some("windows"), Some("amd64"), None).is_err());
-        assert!(target_for("redis:7", &digests(), None, None, None).is_err());
-        assert!(target_for(
+        assert!(t("redis:7", &digests(), Some("windows"), Some("amd64"), &[]).is_err());
+        assert!(t("redis:7", &digests(), None, None, &[]).is_err());
+        assert!(t(
             "redis:7",
             &["redis@sha256:XYZ".into()],
             Some("linux"),
             Some("amd64"),
-            None
+            &[]
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn registered_private_hosts_are_allowed_only_when_listed() {
+        let d = vec![format!("registry.example.org/x@{D}")];
+        let hosts = vec!["registry.example.org".to_owned()];
+        let ok = target_for(
+            "registry.example.org/x:1",
+            &d,
+            Some("linux"),
+            Some("amd64"),
+            None,
+            &hosts,
+        )
+        .unwrap();
+        assert_eq!(ok.target, format!("registry.example.org/x@{D}"));
+        // Ein anderer Host mit eingetragener Registry wird dadurch nicht erlaubt.
+        assert!(target_for(
+            "other.example.org/x:1",
+            &d,
+            Some("linux"),
+            Some("amd64"),
+            None,
+            &hosts
         )
         .is_err());
     }
@@ -200,22 +232,33 @@ mod tests {
     #[test]
     fn the_worker_accepts_only_strict_targets() {
         let ok = format!("ghcr.io/o/r@{D}");
-        assert!(target_is_safe(&ok, "linux/arm64"));
+        assert!(target_is_safe(&ok, "linux/arm64", None));
+        let private = format!("registry.example.org/x@{D}");
+        assert!(!target_is_safe(&private, "linux/amd64", None));
+        // Erlaubt nur, wenn der Server für genau diesen Host Zugangsdaten mitgeschickt hat.
+        assert!(target_is_safe(
+            &private,
+            "linux/amd64",
+            Some("registry.example.org")
+        ));
         assert!(!target_is_safe(
-            &format!("registry.example.org/x@{D}"),
-            "linux/amd64"
+            &private,
+            "linux/amd64",
+            Some("other.example.org")
         ));
         assert!(!target_is_safe(
             &format!("ghcr.io/o/r:tag@{D}"),
-            "linux/amd64"
+            "linux/amd64",
+            None
         ));
-        assert!(!target_is_safe("ghcr.io/o/r", "linux/amd64"));
-        assert!(!target_is_safe(&ok, "linux/amd64; rm -rf /"));
+        assert!(!target_is_safe("ghcr.io/o/r", "linux/amd64", None));
+        assert!(!target_is_safe(&ok, "linux/amd64; rm -rf /", None));
         assert!(!target_is_safe(
             &format!("ghcr.io/o/r@{D} --scope all-layers"),
-            "linux/amd64"
+            "linux/amd64",
+            None
         ));
-        assert!(!target_is_safe(&ok, "windows/amd64"));
+        assert!(!target_is_safe(&ok, "windows/amd64", None));
     }
 
     #[test]

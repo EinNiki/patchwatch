@@ -30,13 +30,14 @@ pub enum Permission {
     SettingsWrite,
     UsersManage,
     OidcManage,
+    RegistriesManage,
     AuditRead,
 }
 
 use Permission::*;
 
 /// Alle Rechte (Reihenfolge = Anzeige in der Rechtevorschau).
-pub const ALL: [Permission; 25] = [
+pub const ALL: [Permission; 26] = [
     HostsRead,
     HostsWrite,
     HostsDelete,
@@ -61,6 +62,7 @@ pub const ALL: [Permission; 25] = [
     SettingsWrite,
     UsersManage,
     OidcManage,
+    RegistriesManage,
     AuditRead,
 ];
 
@@ -92,6 +94,7 @@ impl Permission {
             SettingsWrite => "settings.write",
             UsersManage => "users.manage",
             OidcManage => "oidc.manage",
+            RegistriesManage => "registries.manage",
             AuditRead => "audit.read",
         }
     }
@@ -117,7 +120,7 @@ impl Permission {
             SourcesSecrets => &[SourcesWrite],
             ChannelsWrite | ChannelsTest => &[ChannelsRead],
             ChannelsSecrets => &[ChannelsWrite],
-            SettingsWrite | OidcManage => &[SettingsRead],
+            SettingsWrite | OidcManage | RegistriesManage => &[SettingsRead],
             HostsRead | ContainersRead | MonitoringRead | CvesRead | SourcesRead | ChannelsRead
             | SettingsRead | UsersManage | AuditRead => &[],
         }
@@ -176,7 +179,7 @@ pub enum Role {
 pub const ROLES: [Role; 3] = [Role::Admin, Role::Operator, Role::Viewer];
 
 /// Rechte, die nur Administratoren haben.
-const ADMIN_ONLY: [Permission; 3] = [UsersManage, OidcManage, AuditRead];
+const ADMIN_ONLY: [Permission; 4] = [UsersManage, OidcManage, RegistriesManage, AuditRead];
 
 impl Role {
     pub fn parse(s: &str) -> Option<Self> {
@@ -235,7 +238,7 @@ pub mod p {
     markers! {
         HostsRead, HostsWrite, HostsDelete, HostsRun, AgentsTokens, ContainersRead, ContainersCheck, MonitoringRead, MonitoringOperate,
         MonitoringWrite, CvesRead, CvesWatch, SourcesRead, SourcesWrite,
-        SourcesRun, SourcesSecrets, ChannelsRead, ChannelsWrite, ChannelsTest, ChannelsSecrets, SettingsRead, SettingsWrite, UsersManage, OidcManage, AuditRead,
+        SourcesRun, SourcesSecrets, ChannelsRead, ChannelsWrite, ChannelsTest, ChannelsSecrets, SettingsRead, SettingsWrite, UsersManage, OidcManage, RegistriesManage, AuditRead,
     }
 }
 

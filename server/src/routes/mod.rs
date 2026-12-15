@@ -17,6 +17,7 @@ mod notifications;
 mod oidc;
 mod packages;
 mod passkey;
+pub mod registries;
 mod report;
 mod sbom_jobs;
 pub mod settings;
@@ -228,6 +229,14 @@ pub fn router(state: AppState) -> Router {
             get(oidc::settings_get).put(oidc::settings_put),
         )
         .route("/settings/oidc/test", post(oidc::settings_test))
+        .route(
+            "/settings/registries",
+            get(registries::list).post(registries::create),
+        )
+        .route(
+            "/settings/registries/{id}",
+            axum::routing::delete(registries::delete),
+        )
         .route(
             "/settings/ldap",
             get(ldap::settings_get).put(ldap::settings_put),

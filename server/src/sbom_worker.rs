@@ -54,21 +54,30 @@ async fn read_capped<R: tokio::io::AsyncRead + Unpin>(mut r: R, max: usize) -> R
 }
 
 /// syft mit festen Argumenten, ohne Shell und mit leerer Umgebung.
-async fn run_syft(target: &str, platform: &str) -> Result<Value, &'static str> {
-    let mut child = Command::new("syft")
-        .args([
-            "scan",
-            &format!("registry:{target}"),
-            "--platform",
-            platform,
-            "-o",
-            "cyclonedx-json",
-            "-q",
-        ])
-        .env_clear()
-        .env("PATH", "/usr/local/bin:/usr/bin:/bin")
-        .env("HOME", "/tmp")
-        .env("SYFT_CHECK_FOR_APP_UPDATE", "false")
+async fn run_syft(
+    target: &str,
+    platform: &str,
+    docker_config: Option<&std::path::Path>,
+) -> Result<Value, &'static str> {
+    let mut cmd = Command::new("syft");
+    cmd.args([
+        "scan",
+        &format!("registry:{target}"),
+        "--platform",
+        platform,
+        "-o",
+        "cyclonedx-json",
+        "-q",
+    ])
+    .env_clear()
+    .env("PATH", "/usr/local/bin:/usr/bin:/bin")
+    .env("HOME", "/tmp")
+    .env("SYFT_CHECK_FOR_APP_UPDATE", "false");
+    // Zugangsdaten kommen nur über eine Docker-Konfiguration in einem privaten Ordner (nie in Argumenten oder Ausgaben).
+    if let Some(dir) = docker_config {
+        cmd.env("DOCKER_CONFIG", dir);
+    }
+    let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -91,6 +100,65 @@ async fn run_syft(target: &str, platform: &str) -> Result<Value, &'static str> {
         return Err(explain(&stderr));
     }
     serde_json::from_slice(&stdout).map_err(|_| "syft hat kein gültiges SBOM geliefert.")
+}
+
+/// Zugangsdaten eines Auftrags für einen privaten Registry-Host (kommen nur zusammen mit dem Auftrag vom Server).
+struct Creds {
+    host: String,
+    username: String,
+    password: String,
+}
+
+impl Creds {
+    fn from_job(v: &Value) -> Option<Self> {
+        let host = v["host"].as_str()?.to_owned();
+        let username = v["username"].as_str()?.to_owned();
+        let password = v["password"].as_str()?.to_owned();
+        // Gleiche Formprüfung wie beim Anlegen: ein Host ohne Pfad, Schema oder Anführungszeichen.
+        let plain = !host.is_empty()
+            && host.len() <= 128
+            && host.chars().all(|c| {
+                c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '-' | ':')
+            });
+        (plain && !username.contains(':')).then_some(Self {
+            host,
+            username,
+            password,
+        })
+    }
+}
+
+/// Docker-Konfiguration (`config.json`) in einem 0700-Ordner unter /tmp; wird beim Verlassen gelöscht.
+struct AuthDir(std::path::PathBuf);
+
+impl AuthDir {
+    fn create(job_id: i64, c: &Creds) -> std::io::Result<Self> {
+        use base64::Engine;
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+        let dir = std::path::PathBuf::from(format!("/tmp/pw-auth-{}-{job_id}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+        let guard = Self(dir.clone());
+        let auth = base64::engine::general_purpose::STANDARD
+            .encode(format!("{}:{}", c.username, c.password));
+        let json = json!({ "auths": { c.host.clone(): { "auth": auth } } });
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(dir.join("config.json"))?;
+        std::io::Write::write_all(&mut f, json.to_string().as_bytes())?;
+        Ok(guard)
+    }
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for AuthDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 pub async fn run(server: &str, token: &str) -> Result<()> {
@@ -132,8 +200,15 @@ pub async fn run(server: &str, token: &str) -> Result<()> {
         ) else {
             continue;
         };
-        let result = if target_is_safe(target, platform) {
-            run_syft(target, platform).await
+        let creds = Creds::from_job(&job["registry"]);
+        let result = if target_is_safe(target, platform, creds.as_ref().map(|c| c.host.as_str())) {
+            match &creds {
+                Some(c) => match AuthDir::create(id, c) {
+                    Ok(dir) => run_syft(target, platform, Some(dir.path())).await,
+                    Err(_) => Err("Die Zugangsdaten konnten nicht bereitgestellt werden."),
+                },
+                None => run_syft(target, platform, None).await,
+            }
         } else {
             Err("Das Ziel ist nicht zulässig.")
         };
@@ -158,6 +233,46 @@ pub async fn run(server: &str, token: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn credentials_are_written_privately_and_removed() {
+        use std::os::unix::fs::PermissionsExt;
+        let c = Creds::from_job(
+            &json!({"host": "registry.example.org", "username": "u", "password": "p"}),
+        )
+        .unwrap();
+        let path;
+        {
+            let dir = AuthDir::create(987_654, &c).unwrap();
+            path = dir.path().to_owned();
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
+            let f = path.join("config.json");
+            assert_eq!(
+                std::fs::metadata(&f).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+            assert!(std::fs::read_to_string(f)
+                .unwrap()
+                .contains("registry.example.org"));
+        }
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn bad_credential_hosts_are_ignored() {
+        assert!(Creds::from_job(
+            &json!({"host": "r.example.org/x", "username": "u", "password": "p"})
+        )
+        .is_none());
+        assert!(Creds::from_job(
+            &json!({"host": "r.example.org", "username": "a:b", "password": "p"})
+        )
+        .is_none());
+        assert!(Creds::from_job(&Value::Null).is_none());
+    }
+
     #[test]
     fn errors_are_short_and_generic() {
         assert!(explain("UNAUTHORIZED: authentication required").contains("Anmeldung"));
