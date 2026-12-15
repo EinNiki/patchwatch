@@ -10,7 +10,7 @@ import { Button, Field, Select, TextInput } from "@/components/Controls";
 import { SettingsSection } from "@/components/SettingsSection";
 import { PageHeader } from "@/components/PageHeader";
 import { ErrorNote, Loading } from "@/components/States";
-import { ThemeSelect } from "@/components/ThemeSelect";
+import { LanguageSelect, ThemeSelect } from "@/components/ThemeSelect";
 import { RelTime } from "@/components/RelTime";
 import { Mono } from "@/components/Version";
 import { AvatarForm } from "@/components/AvatarForm";
@@ -293,7 +293,10 @@ export default function SettingsPage() {
       </SettingsSection>
 
       <SettingsSection id="look-h" title="Darstellung" description="„System“ folgt der Einstellung deines Geräts. Die Auswahl wird nur in diesem Browser gemerkt.">
-        <ThemeSelect />
+        <div className="flex flex-wrap gap-x-6 gap-y-3">
+          <ThemeSelect />
+          <LanguageSelect />
+        </div>
       </SettingsSection>
 
       <SettingsSection id="sched-h" title="Zeitpläne" description="Abruf der CVE-Feeds, Datenabruf bei den Hosts und Schwellen. Änderungen gelten ohne Neustart.">

@@ -15,42 +15,45 @@ import { Avatar } from "./Avatar";
 import { useAuth } from "./AuthProvider";
 import { feedSummary } from "./FeedStatus";
 import { useAreas, type Areas } from "@/lib/areas";
+import { useT } from "@/i18n";
+import type { Key } from "@/i18n/de";
 import { Icon, Logo, NavIcon, type NavIconName } from "./Icons";
 
 interface Item {
   href: string;
-  label: string;
+  label: Key;
   icon: NavIconName;
   /** Pfadpräfixe, bei denen der Eintrag aktiv ist. */
   match: (p: string) => boolean;
   /** Recht, das der Eintrag voraussetzt (fehlt es, erscheint er nicht; der Server prüft trotzdem). */
   needs?: string;
   /** Überschrift einer festen Gruppe (ohne Einklappen) vor diesem Eintrag; in der schmalen Leiste nur eine Trennlinie. */
-  heading?: string;
+  heading?: Key;
 }
 
 const AREA_OF: Record<string, keyof Areas> = { "/software": "software", "/checks": "monitoring", "/graphs": "monitoring", "/dashboards": "monitoring" };
 const areaVisible = (href: string, a: Areas) => { const k = AREA_OF[href]; return !k || a[k]; };
 
 const NAV: Item[] = [
-  { href: "/", label: "Hosts", icon: "hosts", match: (p) => p === "/" || p.startsWith("/hosts") },
-  { href: "/cves", label: "CVEs", icon: "cves", match: (p) => p.startsWith("/cves"), heading: "Sicherheit" },
-  { href: "/software", label: "Software", icon: "software", match: (p) => p.startsWith("/software"), needs: "hosts.read" },
-  { href: "/containers", label: "Container", icon: "containers", match: (p) => p.startsWith("/containers"), needs: "containers.read" },
-  { href: "/checks", label: "Checks", icon: "checks", match: (p) => p.startsWith("/checks"), needs: "monitoring.read", heading: "Monitoring" },
-  { href: "/dashboards", label: "Grafana", icon: "graph", match: (p) => p.startsWith("/dashboards"), needs: "monitoring.read" },
-  { href: "/agents", label: "Agents", icon: "agents", match: (p) => p.startsWith("/agents"), heading: "Verwaltung" },
-  { href: "/users", label: "Benutzer", icon: "users", match: (p) => p.startsWith("/users"), needs: "users.manage" },
-  { href: "/notifications", label: "Benachrichtigungen", icon: "bell", match: (p) => p.startsWith("/notifications") },
-  { href: "/settings", label: "Einstellungen", icon: "settings", match: (p) => p.startsWith("/settings") },
+  { href: "/", label: "nav.hosts", icon: "hosts", match: (p) => p === "/" || p.startsWith("/hosts") },
+  { href: "/cves", label: "nav.cves", icon: "cves", match: (p) => p.startsWith("/cves"), heading: "nav.group.security" },
+  { href: "/software", label: "nav.software", icon: "software", match: (p) => p.startsWith("/software"), needs: "hosts.read" },
+  { href: "/containers", label: "nav.containers", icon: "containers", match: (p) => p.startsWith("/containers"), needs: "containers.read" },
+  { href: "/checks", label: "nav.checks", icon: "checks", match: (p) => p.startsWith("/checks"), needs: "monitoring.read", heading: "nav.group.monitoring" },
+  { href: "/dashboards", label: "nav.grafana", icon: "graph", match: (p) => p.startsWith("/dashboards"), needs: "monitoring.read" },
+  { href: "/agents", label: "nav.agents", icon: "agents", match: (p) => p.startsWith("/agents"), heading: "nav.group.admin" },
+  { href: "/users", label: "nav.users", icon: "users", match: (p) => p.startsWith("/users"), needs: "users.manage" },
+  { href: "/notifications", label: "nav.notifications", icon: "bell", match: (p) => p.startsWith("/notifications") },
+  { href: "/settings", label: "nav.settings", icon: "settings", match: (p) => p.startsWith("/settings") },
 ];
 
-function pageName(pathname: string): string {
+function pageName(pathname: string, t: (k: Key) => string): string {
   if (pathname.startsWith("/notifications/")) {
     const kind = pathname.split("/")[2];
-    return CHANNELS.find((c) => c.kind === kind)?.label ?? "Benachrichtigungen";
+    return CHANNELS.find((c) => c.kind === kind)?.label ?? t("nav.notifications");
   }
-  return NAV.find((n) => n.match(pathname))?.label ?? "patchwatch";
+  const item = NAV.find((n) => n.match(pathname));
+  return item ? t(item.label) : "patchwatch";
 }
 
 /** Zustand eines Kanals für die Seitenleiste: Symbol plus Text, nie nur Farbe. */
@@ -74,12 +77,13 @@ const FOOT_TEXT = "text-[13px] font-medium leading-5 text-fg2";
 function FeedStrip() {
   const { data } = useApi<Feed[]>("/feeds", 60_000);
   const s = feedSummary(data);
+  const t = useT();
   if (!s) return null;
   return (
     <Link
       href="/cves#feeds"
       className={`${rowBase} ${FOOT_TEXT} hover:bg-sunk hover:text-fg`}
-      title="Zustand der CVE-Feeds anzeigen"
+      title={t("feeds.title")}
     >
       <span className={`${ICON} ${s.ok ? "text-ok" : s.info.tone === "warn" ? "text-warn" : "text-unknown"}`}>
         <Icon name={s.info.icon} size={16} />
@@ -91,7 +95,8 @@ function FeedStrip() {
 
 function LiveIndicator() {
   const state = useLiveState();
-  const text = state === "live" ? "Live" : state === "connecting" ? "Verbinde …" : "Getrennt, verbinde neu …";
+  const t = useT();
+  const text = state === "live" ? t("live.live") : state === "connecting" ? t("live.connecting") : t("live.lost");
   return (
     <p className={`${rowBase} ${FOOT_TEXT}`} role="status" title={text}>
       <span className={ICON}>
@@ -189,6 +194,7 @@ function useGlide(nav: RefObject<HTMLElement | null>, surface: RefObject<HTMLEle
 }
 
 function NavLinks({ pathname }: { pathname: string }) {
+  const t = useT();
   const { me } = useAuth();
   const subId = useId();
   const nav = useRef<HTMLElement>(null);
@@ -228,7 +234,7 @@ function NavLinks({ pathname }: { pathname: string }) {
           <div key={n.href}>
             {n.heading ? (
               <>
-                <p className="mt-3 px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-fg3 rail:hidden">{n.heading}</p>
+                <p className="mt-3 px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-fg3 rail:hidden">{t(n.heading)}</p>
                 <hr aria-hidden="true" className="my-2 hidden border-line rail:block" />
               </>
             ) : null}
@@ -243,18 +249,18 @@ function NavLinks({ pathname }: { pathname: string }) {
                 <span className={ICON}>
                   <NavIcon name={n.icon} />
                 </span>
-                <span className={LABEL}>{n.label}</span>
+                <span className={LABEL}>{t(n.label)}</span>
               </Link>
               {n.href === "/" ? <Badge count={critical} tone="crit" what="Hosts mit kritischem Stand" /> : null}
               {isGroup ? <Badge count={failing} tone="warn" what="Kanäle mit Fehler" corner /> : null}
-              <RailTip>{n.label}</RailTip>
+              <RailTip>{t(n.label)}</RailTip>
               {isGroup ? (
                 <button
                   type="button"
                   data-hit-overlay=""
                   aria-expanded={expanded}
                   aria-controls={subId}
-                  aria-label={`${n.label}: Kanäle ${expanded ? "ausblenden" : "einblenden"}`}
+                  aria-label={`${t(n.label)}: Kanäle ${expanded ? "ausblenden" : "einblenden"}`}
                   onClick={() => setStored(!expanded)}
                   className="absolute inset-y-0 right-0 inline-flex min-w-9 items-center justify-center rounded-r-sm text-fg3 hover:text-fg max-md:min-w-11 rail:hidden"
                 >
@@ -416,6 +422,7 @@ function SidebarBody({ pathname, collapse }: { pathname: string; collapse?: { co
 const FOCUSABLE = 'a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
 export function Shell({ children }: { children: React.ReactNode }) {
+  const t = useT();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [prevPath, setPrevPath] = useState(pathname);
@@ -504,7 +511,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <NavIcon name="menu" />
           Menü
         </button>
-        <span className="min-w-0 truncate font-semibold" title={pageName(pathname)}>{pageName(pathname)}</span>
+        <span className="min-w-0 truncate font-semibold" title={pageName(pathname, t)}>{pageName(pathname, t)}</span>
       </header>
       {/* Off-Canvas bleibt gerendert und blendet per CSS ein/aus; geschlossen ist es inert und unsichtbar. */}
       <div

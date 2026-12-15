@@ -7,6 +7,10 @@ import "./globals.css";
 import { ToastProvider } from "@/components/Toaster";
 import { LoginTransition } from "@/components/LoginTransition";
 import { NoDrag } from "@/components/NoDrag";
+import { cookies, headers } from "next/headers";
+import { fromAcceptLanguage, I18nProvider, LANG_COOKIE, parseLang } from "@/i18n";
+import { de } from "@/i18n/de";
+import { en } from "@/i18n/en";
 
 export const metadata: Metadata = {
   title: { default: "patchwatch", template: "%s · patchwatch" },
@@ -23,9 +27,12 @@ export const viewport: Viewport = {
 // Setzt Farbschema und eingeklappte Seitenleiste vor dem ersten Rendern (kein Aufblitzen, keine Animation beim Laden).
 const THEME_SCRIPT = `try{var t=localStorage.getItem("pw-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t);if(localStorage.getItem("pw-nav:collapsed")==="1")document.documentElement.setAttribute("data-sb","collapsed")}catch(e){}`;
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // Sprache: gewählt (Cookie) vor Browsersprache vor Deutsch; der Server rendert gleich richtig.
+  const lang = parseLang((await cookies()).get(LANG_COOKIE)?.value) ?? fromAcceptLanguage((await headers()).get("accept-language"));
+  const skip = (lang === "en" ? en : de)["common.skip"];
   return (
-    <html lang="de" suppressHydrationWarning>
+    <html lang={lang} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
@@ -34,9 +41,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           href="#main"
           className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:border focus:border-control focus:bg-surface focus:px-3 focus:py-2"
         >
-          Zum Inhalt springen
+          {skip}
         </a>
-        <ToastProvider>{children}</ToastProvider>
+        <I18nProvider initial={lang}>
+          <ToastProvider>{children}</ToastProvider>
+        </I18nProvider>
         <LoginTransition />
         <NoDrag />
       </body>
