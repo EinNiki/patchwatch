@@ -21,6 +21,15 @@ export function ContainerSecurity({ item, onOpen, onSbom, canSbom }: { item: Con
     <div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <StatusBadge info={v.info} />
+        {item.sbom ? null : running ? (
+          <Button size="icon" className="w-auto! min-w-10 px-2!" aria-haspopup="dialog" aria-label={`Wird erzeugt: SBOM für ${item.name}, Stand anzeigen`} onClick={() => onSbom(item)}>
+            Wird erzeugt
+          </Button>
+        ) : canSbom && !item.sbom_blocked ? (
+          <Button size="icon" className="w-auto! min-w-10 px-2!" aria-haspopup="dialog" aria-label={`SBOM erzeugen für ${item.name}`} onClick={() => onSbom(item)}>
+            SBOM erzeugen
+          </Button>
+        ) : null}
         {ids.slice(0, 2).map((id) => {
           const f = found.find((x) => x.id === id)!;
           return <FindingLink key={id} finding={{ id, url: f.url, source: "osv", status: "vulnerable", fix_version: null, reason: "" }} />;
@@ -35,18 +44,7 @@ export function ContainerSecurity({ item, onOpen, onSbom, canSbom }: { item: Con
         v.detail ? <p className="mt-1 max-w-prose text-xs text-fg3">{v.detail}</p> : null
       ) : (
         // Ohne SBOM nur der Weg dorthin; die Erklärung steht im Fenster (sonst wiederholt sie sich in jeder Zeile).
-        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-          {running ? (
-            <Button size="icon" className="w-auto! min-w-10 px-2!" aria-haspopup="dialog" aria-label={`Wird erzeugt: SBOM für ${item.name}, Stand anzeigen`} onClick={() => onSbom(item)}>
-              Wird erzeugt
-            </Button>
-          ) : canSbom && !item.sbom_blocked ? (
-            <Button size="icon" className="w-auto! min-w-10 px-2!" aria-haspopup="dialog" aria-label={`SBOM erzeugen für ${item.name}`} onClick={() => onSbom(item)}>
-              SBOM erzeugen
-            </Button>
-          ) : null}
-          <Link href="/software" className="whitespace-nowrap">SBOM importieren</Link>
-        </div>
+        <p className="mt-1 whitespace-nowrap text-xs"><Link href="/software">SBOM importieren</Link></p>
       )}
     </div>
   );
