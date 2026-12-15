@@ -10,7 +10,6 @@ import { ContainerDialog } from "@/components/ContainerDialog";
 import { ContainerSecurity } from "@/components/ContainerSecurity";
 import { SbomDialog } from "@/components/SbomDialog";
 import { SbomEditDialog } from "@/components/SbomEditDialog";
-import { RelTime } from "@/components/RelTime";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Mono } from "@/components/Version";
 import type { ContainerItem, SbomWorker } from "@/lib/types";
@@ -61,13 +60,13 @@ export function ContainerTable({
           setDetails(idOf(c));
         }}
       />
-      <div className="@container/tbl max-lg:overflow-x-auto">
+      <div className="@container/tbl overflow-x-auto">
         <table className="tbl stack">
           <caption>{caption}</caption>
           <thead>
             <tr>
               <th scope="col"><span className="th-pad">Container</span></th>
-              <th scope="col"><span className="th-pad">Image</span></th>
+              {showHost ? <th scope="col"><span className="th-pad">Image</span></th> : null}
               <th scope="col"><span className="th-pad">Zustand</span></th>
               <th scope="col"><span className="th-pad">Version</span></th>
               <th scope="col"><span className="th-pad">Sicherheit</span></th>
@@ -76,21 +75,26 @@ export function ContainerTable({
           <tbody>
             {items.map((it) => {
               const v = verdictView(it.verdict);
-              // Zweite Zeile immer vorhanden (Host und Dienst, im Host-Reiter Dienst oder Laufzeit), damit alle Zeilen gleich hoch sind.
-              const sub = it.compose_service ?? it.compose_project ?? (showHost ? "" : it.status_text);
+              const sub = it.compose_service ?? it.compose_project ?? "";
               return (
                 <tr key={idOf(it)}>
                   <td className="cell-primary">
                     <Mono className="whitespace-nowrap font-medium">{it.name}</Mono>
-                    <span className="block whitespace-nowrap text-xs text-fg3">
-                      {showHost ? <Link href={`/hosts/${it.host_id}?tab=container`}>{it.host_name}</Link> : null}
-                      {showHost && sub ? " · " : null}
-                      {sub || (showHost ? null : "–")}
-                    </span>
+                    {/* Zweite Zeile: in der Liste Host und Dienst, im Host-Reiter das Image. Immer genau eine Zeile. */}
+                    {showHost ? (
+                      <span className="block whitespace-nowrap text-xs text-fg3">
+                        <Link href={`/hosts/${it.host_id}?tab=container`}>{it.host_name}</Link>
+                        {sub ? ` · ${sub}` : null}
+                      </span>
+                    ) : (
+                      <span className="mono block max-w-[32ch] truncate text-xs text-fg3" title={it.image}>{it.image}</span>
+                    )}
                   </td>
-                  <td data-label="Image" className="stacked:flex-[1_0_100%]">
-                    <Mono className="break-all">{it.image}</Mono>
-                  </td>
+                  {showHost ? (
+                    <td data-label="Image" className="stacked:flex-[1_0_100%]">
+                      <span className="mono block max-w-[34ch] truncate" title={it.image}>{it.image}</span>
+                    </td>
+                  ) : null}
                   <td data-label="Zustand">
                     <StatusBadge info={stateInfo(it.state)} />
                   </td>
@@ -103,9 +107,6 @@ export function ContainerTable({
                         </Button>
                       ) : null}
                     </div>
-                    <span className="block whitespace-nowrap text-xs text-fg3">
-                      {it.checked_at ? <>geprüft <RelTime iso={it.checked_at} /></> : "noch nicht geprüft"}
-                    </span>
                   </td>
                   <td data-label="Sicherheit" className="stacked:flex-[1_0_100%]">
                     <ContainerSecurity item={it} onOpen={(c) => setDetails(idOf(c))} onSbom={(c) => setSbom(idOf(c))} canSbom={canSbom} />

@@ -309,7 +309,7 @@ pub async fn result(
         set_step(&st, id, host_id, "SBOM wird importiert").await;
         let key = jobs::inventory_key(&target);
         let input = Import {
-            label: format!("{image_ref} (SBOM aus dem Image)"),
+            label: image_ref.clone(),
             kind: "container".into(),
             identity: Some(target.clone()),
             sbom,
