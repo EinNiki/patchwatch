@@ -502,7 +502,13 @@ mod tests {
 
     #[test]
     fn no_local_digest_wins_over_a_pending_or_failed_registry_check() {
-        for base in [None, Some(Base { status: "not_public".into(), ..Base::default() })] {
+        for base in [
+            None,
+            Some(Base {
+                status: "not_public".into(),
+                ..Base::default()
+            }),
+        ] {
             assert_eq!(
                 evaluate(&local("app:1.0", &[], CFG), base.as_ref(), None),
                 Verdict::NoLocalDigest

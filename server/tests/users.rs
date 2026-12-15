@@ -154,6 +154,18 @@ fn matrix() -> Vec<(Method, &'static str, Permission, bool)> {
             true,
         ),
         (
+            Method::POST,
+            "/api/v1/containers/sbom",
+            ContainersCheck,
+            true,
+        ),
+        (
+            Method::GET,
+            "/api/v1/containers/sbom/1",
+            ContainersRead,
+            true,
+        ),
+        (
             Method::GET,
             "/api/v1/monitoring/services",
             MonitoringRead,
@@ -466,6 +478,7 @@ fn every_registered_route_is_in_the_matrix_or_explicitly_exempt() {
         "/report",
         "/agent/checkin",
         "/agent/checks",
+        "/sbom-worker/",
         "/passive",
         "/agent/inventories/{key}",
         "/settings/areas",
@@ -531,7 +544,7 @@ fn every_registered_route_is_in_the_matrix_or_explicitly_exempt() {
 #[test]
 fn every_handler_requires_a_permission_extractor() {
     let modsrc = include_str!("../src/routes/mod.rs");
-    let files: [(&str, &str); 20] = [
+    let files: [(&str, &str); 21] = [
         ("areas", include_str!("../src/routes/areas.rs")),
         ("inventories", include_str!("../src/routes/inventories.rs")),
         ("software", include_str!("../src/routes/software.rs")),
@@ -554,6 +567,7 @@ fn every_handler_requires_a_permission_extractor() {
         ("agent", include_str!("../src/routes/agent.rs")),
         ("packages", include_str!("../src/routes/packages.rs")),
         ("containers", include_str!("../src/routes/containers.rs")),
+        ("sbom_jobs", include_str!("../src/routes/sbom_jobs.rs")),
         ("monitoring", include_str!("../src/routes/monitoring.rs")),
     ];
     // Handler ohne Benutzerrecht: öffentlich (Anmeldung), Host-Token (Agent), Gesundheit.
@@ -568,6 +582,9 @@ fn every_handler_requires_a_permission_extractor() {
         "agent::checkin",
         "inventories::agent_put",
         "report::post_report",
+        // Bearer-Token des SBOM-Workers (eigener Extractor `WorkerToken`; Ziel und Token-Prüfung: Tests in containers/sbom_jobs.rs und sbom_worker.rs).
+        "sbom_jobs::claim",
+        "sbom_jobs::result",
         // Host-Token bzw. Token genau eines passiven Checks; eigene Tests in tests/monitoring.rs.
         "monitoring::agent_checks",
         "monitoring::passive",

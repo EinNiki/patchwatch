@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 const USAGE: &str =
-    "Verwendung: patchwatch-server [serve | create-admin <benutzer> | reset-admin <benutzer> | migrate | healthcheck]\n\
+    "Verwendung: patchwatch-server [serve | sbom-worker | create-admin <benutzer> | reset-admin <benutzer> | migrate | healthcheck]\n\
   create-admin liest das Passwort aus PATCHWATCH_ADMIN_PASSWORD oder von stdin.\n\
   reset-admin (Notzugang) fragt das Passwort im Terminal ohne Anzeige ab (ohne Terminal: erste Zeile von stdin).";
 
@@ -90,6 +90,16 @@ async fn main() -> Result<()> {
     patchwatch_server::routes::install_panic_hook();
 
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // The SBOM worker is a separate low-privilege container: it must not need (or see) database settings.
+    if args.first().map(String::as_str) == Some("sbom-worker") {
+        let server = std::env::var("PATCHWATCH_SBOM_SERVER_URL")
+            .context("PATCHWATCH_SBOM_SERVER_URL fehlt")?;
+        let token = std::env::var("PATCHWATCH_SBOM_WORKER_TOKEN")
+            .ok()
+            .filter(|t| t.len() >= 32)
+            .context("PATCHWATCH_SBOM_WORKER_TOKEN fehlt oder ist kürzer als 32 Zeichen")?;
+        return patchwatch_server::sbom_worker::run(&server, &token).await;
+    }
     let cfg = Config::load()?;
     match args.first().map(String::as_str).unwrap_or("serve") {
         "healthcheck" => healthcheck(&cfg.listen),

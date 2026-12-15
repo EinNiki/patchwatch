@@ -40,6 +40,22 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
+  # Optional: SBOM-Worker (Profil "sbom"; Start mit `docker compose --profile sbom up -d`). Erzeugt auf Knopfdruck das SBOM
+  # eines Containers, indem syft das Image bei der Registry liest. Eigener Container ohne Datenbank und ohne .env:
+  # er kennt nur die Server-Adresse und PATCHWATCH_SBOM_WORKER_TOKEN (muss auch im Server gesetzt sein, mind. 32 Zeichen).
+  sbom-worker:
+    profiles: ["sbom"]
+    image: ghcr.io/einniki/patchwatch-sbom-worker:0.2.2
+    restart: unless-stopped
+    depends_on: [server]
+    environment:
+      PATCHWATCH_SBOM_SERVER_URL: http://server:8080
+      PATCHWATCH_SBOM_WORKER_TOKEN: ${PATCHWATCH_SBOM_WORKER_TOKEN:-}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
   web:
     # ANPASSEN: dieselbe Version wie beim Server
     image: ghcr.io/einniki/patchwatch-web:0.2.2

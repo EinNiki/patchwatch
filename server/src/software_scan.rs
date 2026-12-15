@@ -58,10 +58,49 @@ pub fn batch_results(body: &Value, requests: &[String]) -> Result<Vec<BatchResul
     Ok(out)
 }
 
+/// Builds the OSV query object for one component. Language ecosystems use the PURL directly; Alpine and Debian
+/// packages need name, distribution release and (source) version because OSV ignores PURL qualifiers.
+pub fn osv_query(p: &PackageUrl<'_>, raw: &str) -> Option<Value> {
+    p.version()?;
+    let qual = |k: &str| {
+        p.qualifiers()
+            .iter()
+            .find(|(key, _)| key.as_ref() == k)
+            .map(|(_, v)| v.to_string())
+    };
+    match p.ty() {
+        "apk" | "deb" => {
+            let distro = qual("distro")?;
+            let (id, rel) = distro.split_once('-')?;
+            let ecosystem = match (p.ty(), id) {
+                ("apk", "alpine") => {
+                    // "3.22.1" -> "Alpine:v3.22"
+                    let mut it = rel.split('.');
+                    format!("Alpine:v{}.{}", it.next()?, it.next()?)
+                }
+                ("deb", "debian") => format!("Debian:{}", rel.split('.').next()?),
+                _ => return None,
+            };
+            let upstream = qual("upstream");
+            let (name, version) = match upstream.as_deref() {
+                Some(u) if !u.is_empty() => match u.split_once('@') {
+                    Some((n, v)) => (n.to_owned(), v.to_owned()),
+                    None => (u.split(' ').next()?.to_owned(), p.version()?.to_owned()),
+                },
+                _ => (p.name().to_owned(), p.version()?.to_owned()),
+            };
+            let ok = |t: &str| !t.is_empty() && t.len() <= 256 && !t.chars().any(char::is_control);
+            (ok(&name) && ok(&version) && ok(&ecosystem))
+                .then(|| json!({"package":{"name":name,"ecosystem":ecosystem},"version":version}))
+        }
+        _ => Some(json!({"package":{"purl":raw}})),
+    }
+}
+
 async fn query(
     client: &reqwest::Client,
     base: &str,
-    purls: &[String],
+    purls: &[(String, Value)],
 ) -> Result<HashMap<String, Value>, String> {
     let mut out = HashMap::new();
     let limits = Limits {
@@ -71,14 +110,15 @@ async fn query(
         base_delay: StdDuration::ZERO,
         retry_after_cap: StdDuration::ZERO,
     };
+    let by_key: HashMap<&str, &Value> = purls.iter().map(|(k, v)| (k.as_str(), v)).collect();
     for chunk in purls.chunks(100) {
         let mut pending: Vec<(String, Option<String>)> =
-            chunk.iter().map(|p| (p.clone(), None)).collect();
+            chunk.iter().map(|(p, _)| (p.clone(), None)).collect();
         let mut ids: HashMap<String, BTreeSet<String>> = HashMap::new();
         for _ in 0..5 {
             let requests: Vec<String> = pending.iter().map(|(p, _)| p.clone()).collect();
             let payload = json!({"queries":pending.iter().map(|(p,t)| {
-                let mut q=json!({"package":{"purl":p}});
+                let mut q=by_key[p.as_str()].clone();
                 if let Some(t)=t { q["page_token"]=json!(t); }
                 q
             }).collect::<Vec<_>>()});
@@ -180,23 +220,32 @@ pub async fn scan(st: &AppState, id: i64) -> ApiResult<Json<Value>> {
             .bind(id)
             .fetch_all(&st.pool)
             .await?;
-    let mut eligible = BTreeSet::new();
+    let mut eligible: BTreeSet<String> = BTreeSet::new();
+    let mut queries: HashMap<String, Value> = HashMap::new();
     for (_, purl) in &components {
-        if let Some(raw) = purl {
-            if let Ok(p) = raw.parse::<PackageUrl<'static>>() {
-                if p.version().is_some()
-                    && p.qualifiers().is_empty()
-                    && p.subpath().is_none()
-                    && sbom::osv_ecosystem(p.ty())
-                        .is_some_and(|eco| scope.as_deref().is_none_or(|s| s == eco))
-                {
-                    eligible.insert(raw.clone());
-                }
+        let Some(raw) = purl else { continue };
+        let Ok(p) = raw.parse::<PackageUrl<'static>>() else {
+            continue;
+        };
+        if p.version().is_none() || p.subpath().is_some() {
+            continue;
+        }
+        let in_scope = |eco: &str| scope.as_deref().is_none_or(|s| s == eco);
+        let q = match p.ty() {
+            "apk" if in_scope("Alpine") => osv_query(&p, raw),
+            "deb" if in_scope("Debian") => osv_query(&p, raw),
+            ty if p.qualifiers().is_empty() && sbom::osv_ecosystem(ty).is_some_and(in_scope) => {
+                osv_query(&p, raw)
             }
+            _ => None,
+        };
+        if let Some(q) = q {
+            eligible.insert(raw.clone());
+            queries.insert(raw.clone(), q);
         }
     }
-    if eligible.len() > 2000 {
-        return Err(ApiError::BadRequest("Höchstens 2000 unterschiedliche Paketversionen pro Prüfung. Teile größere Inventare auf.".into()));
+    if eligible.len() > 5000 {
+        return Err(ApiError::BadRequest("Höchstens 5000 unterschiedliche Paketversionen pro Prüfung. Teile größere Inventare auf.".into()));
     }
     let eligible: Vec<String> = eligible.into_iter().collect();
     let cached:Vec<(String,Value,DateTime<Utc>)>=sqlx::query_as("SELECT purl,findings,fetched_at FROM software_osv_cache WHERE source_id=$1 AND endpoint=$2 AND purl=ANY($3) AND fetched_at>now()-interval '24 hours'")
@@ -208,7 +257,11 @@ pub async fn scan(st: &AppState, id: i64) -> ApiResult<Json<Value>> {
         .filter(|p| !checked.contains_key(*p))
         .cloned()
         .collect();
-    let result = tokio::time::timeout(StdDuration::from_secs(60), query(&client, &base, &missing))
+    let to_ask: Vec<(String, Value)> = missing
+        .iter()
+        .filter_map(|k| queries.get(k).map(|q| (k.clone(), q.clone())))
+        .collect();
+    let result = tokio::time::timeout(StdDuration::from_secs(60), query(&client, &base, &to_ask))
         .await
         .unwrap_or_else(|_| Err("Zeitlimit erreicht; OSV-Prüfung ist unvollständig.".into()));
     let mut tx = st.pool.begin().await?;
@@ -279,6 +332,31 @@ pub async fn scan(st: &AppState, id: i64) -> ApiResult<Json<Value>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn q(raw: &str) -> Option<Value> {
+        osv_query(&raw.parse::<PackageUrl<'static>>().unwrap(), raw)
+    }
+
+    #[test]
+    fn distro_packages_use_release_and_upstream_name() {
+        let v =
+            q("pkg:apk/alpine/libssl3@3.5.1-r0?arch=x86_64&distro=alpine-3.22.1&upstream=openssl")
+                .unwrap();
+        assert_eq!(v["package"]["name"], "openssl");
+        assert_eq!(v["package"]["ecosystem"], "Alpine:v3.22");
+        assert_eq!(v["version"], "3.5.1-r0");
+        let d = q("pkg:deb/debian/libc6@2.36-9?distro=debian-12&upstream=glibc").unwrap();
+        assert_eq!(d["package"]["ecosystem"], "Debian:12");
+        assert_eq!(d["package"]["name"], "glibc");
+        // unknown distribution or missing release: no guess
+        assert!(q("pkg:deb/ubuntu/bash@5.1?distro=ubuntu-22.04").is_none());
+        assert!(q("pkg:apk/alpine/musl@1.2?arch=x86_64").is_none());
+        assert_eq!(
+            q("pkg:npm/foo@1.0.0").unwrap()["package"]["purl"],
+            "pkg:npm/foo@1.0.0"
+        );
+    }
+
     #[test]
     fn empty_and_non_cve_results_are_distinct_from_broken_responses() {
         let requests = vec!["pkg:npm/foo@1".into()];

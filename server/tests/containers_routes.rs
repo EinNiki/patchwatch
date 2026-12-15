@@ -242,7 +242,10 @@ async fn host_and_overview_show_verdicts(pool: PgPool) {
         all.json["items"][0]["verdict"]["status"], "update_available",
         "Updates zuerst"
     );
-    assert_eq!(all.json["items"][2]["image"], "registry.example.org/x/db:1.0.0");
+    assert_eq!(
+        all.json["items"][2]["image"],
+        "registry.example.org/x/db:1.0.0"
+    );
     let only = call(
         &app,
         Method::GET,
@@ -252,7 +255,10 @@ async fn host_and_overview_show_verdicts(pool: PgPool) {
     )
     .await;
     assert_eq!(only.json["total"], 2);
-    assert_eq!(only.json["counts"]["all"], 3, "Zähler gelten für die Suche, nicht für den Filter");
+    assert_eq!(
+        only.json["counts"]["all"], 3,
+        "Zähler gelten für die Suche, nicht für den Filter"
+    );
     let q = call(
         &app,
         Method::GET,

@@ -1,9 +1,9 @@
 mod agent;
+mod areas;
 mod auth;
 mod containers;
 pub mod cves;
 mod feeds;
-mod areas;
 mod grafana;
 mod health;
 pub mod hosts;
@@ -18,6 +18,7 @@ mod oidc;
 mod packages;
 mod passkey;
 mod report;
+mod sbom_jobs;
 pub mod settings;
 pub mod software;
 mod users;
@@ -93,14 +94,26 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/monitoring/metrics/{id}/series", get(monitoring::series))
         .route("/auth/grafana", get(grafana::auth))
-        .route("/monitoring/grafana", get(grafana::grafana_get).put(grafana::grafana_put))
-        .route("/grafana/prom/api/v1/status/buildinfo", get(grafana::buildinfo))
+        .route(
+            "/monitoring/grafana",
+            get(grafana::grafana_get).put(grafana::grafana_put),
+        )
+        .route(
+            "/grafana/prom/api/v1/status/buildinfo",
+            get(grafana::buildinfo),
+        )
         .route("/grafana/prom/api/v1/labels", get(grafana::labels))
-        .route("/grafana/prom/api/v1/label/{name}/values", get(grafana::label_values))
+        .route(
+            "/grafana/prom/api/v1/label/{name}/values",
+            get(grafana::label_values),
+        )
         .route("/grafana/prom/api/v1/series", get(grafana::series_list))
         .route("/grafana/prom/api/v1/metadata", get(grafana::metadata))
         .route("/grafana/prom/api/v1/query", get(grafana::query))
-        .route("/grafana/prom/api/v1/query_range", get(grafana::query_range))
+        .route(
+            "/grafana/prom/api/v1/query_range",
+            get(grafana::query_range),
+        )
         .route(
             "/monitoring/maintenance",
             get(monitoring::maintenance_list).post(monitoring::maintenance_create),
@@ -183,6 +196,15 @@ pub fn router(state: AppState) -> Router {
         .route("/hosts/{id}/containers", get(containers::host_containers))
         .route("/containers", get(containers::overview))
         .route("/containers/check", post(containers::check))
+        .route("/containers/sbom", post(sbom_jobs::create))
+        .route("/containers/sbom/{id}", get(sbom_jobs::get))
+        .route("/sbom-worker/claim", post(sbom_jobs::claim))
+        .route(
+            "/sbom-worker/{id}/result",
+            post(sbom_jobs::result).layer(axum::extract::DefaultBodyLimit::max(
+                sbom_jobs::MAX_RESULT_BODY,
+            )),
+        )
         .route(
             "/hosts/{id}/cves/{cve}/review",
             put(hosts::review).delete(hosts::unreview),

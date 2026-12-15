@@ -220,6 +220,9 @@ pub struct Config {
     pub monitor_allowed_targets: Vec<String>,
     /// Bearer-Token, mit dem Grafana die lesende Messwert-Schnittstelle (`/api/v1/grafana/prom`) abfragt. Ohne Wert gibt es sie nicht.
     pub grafana_token: Option<String>,
+    /// Bearer-Token des SBOM-Workers (`PATCHWATCH_SBOM_WORKER_TOKEN`, mindestens 32 Zeichen). Ohne Wert gibt es die
+    /// SBOM-Erzeugung für Docker-Images nicht.
+    pub sbom_worker_token: Option<Secret>,
     /// Zusätzliche Origins (exakt, z. B. `https://ui.example.org`), die den Live-WebSocket öffnen dürfen.
     /// Standard: nur die Origin, die zum `Host`-Header passt.
     pub allowed_origins: Vec<String>,
@@ -246,6 +249,7 @@ impl Default for Config {
             notify_allowed_hosts: Vec::new(),
             monitor_allowed_targets: Vec::new(),
             grafana_token: None,
+            sbom_worker_token: None,
             allowed_origins: Vec::new(),
             oidc: Oidc::default(),
             public_url: None,
@@ -340,6 +344,12 @@ impl Config {
                 anyhow::bail!("PATCHWATCH_GRAFANA_TOKEN: mindestens 32 Zeichen");
             }
             c.grafana_token = Some(v);
+        }
+        if let Some(v) = s("SBOM_WORKER_TOKEN") {
+            if v.len() < 32 {
+                anyhow::bail!("PATCHWATCH_SBOM_WORKER_TOKEN: mindestens 32 Zeichen");
+            }
+            c.sbom_worker_token = Some(Secret(v));
         }
         if let Some(v) = s("MONITOR_ALLOWED_TARGETS") {
             c.monitor_allowed_targets = v

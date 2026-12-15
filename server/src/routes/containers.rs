@@ -43,6 +43,7 @@ pub async fn host_containers(
         "docker": state.map(|s| json!({"state": s, "reason": reason, "checked_at": checked})),
         "items": items,
         "outdated": outdated,
+        "sbom_worker": crate::containers::sbom_jobs::worker_state(&st.pool, st.cfg.sbom_worker_token.is_some()).await?,
     })))
 }
 
@@ -64,6 +65,9 @@ fn hide_findings(items: &mut [ContainerView], visible: bool) {
     if !visible {
         for c in items {
             c.sbom = None;
+            if let Some(j) = c.sbom_job.as_mut() {
+                j.vulnerable = None;
+            }
         }
     }
 }
@@ -119,7 +123,12 @@ pub async fn overview(
         .skip(q.offset.unwrap_or(0))
         .take(limit)
         .collect();
-    Ok(Json(json!({ "items": items, "total": total, "counts": counts })))
+    let worker =
+        crate::containers::sbom_jobs::worker_state(&st.pool, st.cfg.sbom_worker_token.is_some())
+            .await?;
+    Ok(Json(
+        json!({ "items": items, "total": total, "counts": counts, "sbom_worker": worker }),
+    ))
 }
 
 #[derive(Deserialize)]

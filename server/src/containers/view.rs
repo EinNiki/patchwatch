@@ -2,6 +2,7 @@
 //! Container und eine für alle gespeicherten Registry-Tatsachen; bewertet wird in `eval`.
 use super::eval::{compose_command, evaluate, Local, Verdict};
 use super::reference;
+use super::sbom_jobs::{latest_jobs, target_for, JobView};
 use super::worker::{Facts, Key, VISIBLE_DAYS};
 use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
@@ -83,10 +84,7 @@ fn match_key(image: &str) -> String {
 }
 
 /// Importierte Container-SBOMs je Host, nach Image-Schlüssel (ein Bündel Abfragen für alle Container).
-async fn sboms(
-    pool: &PgPool,
-    host: Option<i64>,
-) -> sqlx::Result<HashMap<(i64, String), SbomView>> {
+async fn sboms(pool: &PgPool, host: Option<i64>) -> sqlx::Result<HashMap<(i64, String), SbomView>> {
     let rows: Vec<SbomRow> = sqlx::query_as(
         "SELECT i.id, i.host_id, i.identity, i.label, i.scanned_at, i.scan_error, \
                 count(c.id) AS components, \
@@ -164,6 +162,10 @@ pub struct ContainerView {
     pub command: Option<String>,
     /// Sicherheitslage aus einem importierten SBOM; leer, wenn keines zum Image passt.
     pub sbom: Option<SbomView>,
+    /// Jüngster Auftrag zur SBOM-Erzeugung (läuft, fertig oder fehlgeschlagen).
+    pub sbom_job: Option<JobView>,
+    /// Warum sich für diesen Container kein SBOM erzeugen lässt (Klartext); leer, wenn es geht.
+    pub sbom_blocked: Option<&'static str>,
     /// Ausgangspunkt für Gruppierung und Benachrichtigung; nicht Teil der Antwort.
     #[serde(skip)]
     pub key: Option<Key>,
@@ -187,6 +189,7 @@ pub async fn load(
     .await?;
     let facts = Facts::load(pool).await?;
     let sboms = sboms(pool, host).await?;
+    let jobs = latest_jobs(pool, host).await?;
     Ok(rows
         .into_iter()
         .map(|r| {
@@ -224,6 +227,15 @@ pub async fn load(
                         .find_map(|d| sboms.get(&(r.host_id, match_key(d))))
                 })
                 .cloned();
+            let sbom_blocked = target_for(
+                &r.image_ref,
+                &r.repo_digests,
+                r.os.as_deref(),
+                r.arch.as_deref(),
+                r.variant.as_deref(),
+            )
+            .err();
+            let sbom_job = jobs.get(&(r.host_id, r.name.clone())).cloned();
             ContainerView {
                 host_id: r.host_id,
                 host_name: r.host_name,
@@ -239,6 +251,8 @@ pub async fn load(
                 checked_at: base.map(|b| b.1),
                 command,
                 sbom,
+                sbom_job,
+                sbom_blocked,
                 key,
             }
         })
@@ -251,10 +265,16 @@ mod tests {
 
     #[test]
     fn images_match_by_docker_rules_or_by_digest() {
-        assert_eq!(match_key("nginx"), match_key("docker.io/library/nginx:latest"));
+        assert_eq!(
+            match_key("nginx"),
+            match_key("docker.io/library/nginx:latest")
+        );
         assert_eq!(match_key("nginx:1.27"), match_key("library/nginx:1.27"));
         assert_ne!(match_key("nginx:1.27"), match_key("nginx:1.26"));
         let d = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-        assert_eq!(match_key(&format!("nginx@{d}")), match_key(&format!("registry.example/other@{d}")));
+        assert_eq!(
+            match_key(&format!("nginx@{d}")),
+            match_key(&format!("registry.example/other@{d}"))
+        );
     }
 }

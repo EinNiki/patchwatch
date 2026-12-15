@@ -17,6 +17,7 @@ pub mod oidc;
 pub mod ratelimit;
 pub mod routes;
 pub mod sbom;
+pub mod sbom_worker;
 pub mod schedule;
 pub mod security;
 pub mod software;
