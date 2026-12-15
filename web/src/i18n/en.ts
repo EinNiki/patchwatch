@@ -1,46 +1,10 @@
 import type { Key } from "./de";
+import { core } from "./locales/en/core.ts";
+import { auth } from "./locales/en/auth.ts";
+import { hosts } from "./locales/en/hosts.ts";
+import { cves } from "./locales/en/cves.ts";
+import { containers } from "./locales/en/containers.ts";
+import { monitoring } from "./locales/en/monitoring.ts";
 
 /** Englische Texte; der Typ erzwingt dieselben Schlüssel wie Deutsch. */
-export const en: Record<Key, string> = {
-  "common.skip": "Skip to content",
-  "common.language": "Language",
-  "common.theme": "Color scheme",
-  "theme.system": "System",
-  "theme.light": "Light",
-  "theme.dark": "Dark",
-  "nav.hosts": "Hosts",
-  "nav.cves": "CVEs",
-  "nav.software": "Software",
-  "nav.containers": "Containers",
-  "nav.checks": "Checks",
-  "nav.grafana": "Grafana",
-  "nav.agents": "Agents",
-  "nav.users": "Users",
-  "nav.notifications": "Notifications",
-  "nav.settings": "Settings",
-  "nav.group.security": "Security",
-  "nav.group.monitoring": "Monitoring",
-  "nav.group.admin": "Administration",
-  "live.live": "Live",
-  "live.connecting": "Connecting …",
-  "live.lost": "Disconnected, reconnecting …",
-  "reg.title": "Private registries",
-  "reg.desc": "Credentials for private container registries so SBOMs can be generated there. Passwords are stored encrypted and never shown again.",
-  "reg.loading": "registries",
-  "reg.empty": "No private registries yet.",
-  "reg.host": "Registry address",
-  "reg.hostHint": "For example registry.example.org or 10.0.0.5:5000, without https:// and without a path.",
-  "reg.user": "Username",
-  "reg.password": "Password or token",
-  "reg.add": "Add",
-  "reg.added": "Registry added.",
-  "reg.delete": "Delete",
-  "reg.deleted": "Registry deleted.",
-  "reg.deleteTitle": "Delete registry {host}?",
-  "reg.deleteText": "Images from this registry can no longer be analysed for an SBOM until the credentials are entered again.",
-  "reg.warn": "The SBOM worker connects to every address listed here, including ones in your internal network. Only add registries you trust.",
-  "reg.by": "by {user}",
-  "common.cancel": "Cancel",
-  "common.failed": "That did not work.",
-  "feeds.title": "Show CVE feed status",
-};
+export const en: Record<Key, string> = { ...core, ...auth, ...hosts, ...cves, ...containers, ...monitoring };

@@ -1,10 +1,10 @@
 "use client";
 
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
-import { de, type Key } from "./de";
-import { en } from "./en";
+import type { Key } from "./de";
+import { DICT, setActiveLang } from "./dict";
 import { format, type Lang, LANG_COOKIE } from "./lang";
-const DICT: Record<Lang, Record<Key, string>> = { de, en };
+export { tr, num, activeLang } from "./dict";
 export { LANGS, LANG_COOKIE, fromAcceptLanguage, parseLang, format } from "./lang";
 export type { Lang } from "./lang";
 
@@ -12,7 +12,10 @@ const Ctx = createContext<{ lang: Lang; setLang: (l: Lang) => void }>({ lang: "d
 
 export function I18nProvider({ initial, children }: { initial: Lang; children: ReactNode }) {
   const [lang, setState] = useState<Lang>(initial);
+  // Beim Rendern gesetzt, damit auch lib/-Code (tr, num, Datumsformate) schon im selben Durchgang die richtige Sprache nutzt.
+  setActiveLang(lang);
   const setLang = useCallback((l: Lang) => {
+    setActiveLang(l);
     setState(l);
     document.documentElement.lang = l;
     // Cookie statt localStorage: der Server liest ihn und rendert gleich in der richtigen Sprache (kein Aufblitzen).

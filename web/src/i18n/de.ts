@@ -1,46 +1,11 @@
-/** Deutsche Texte (Quelle der Schlüssel). Die englische Datei muss genau dieselben Schlüssel haben (Test). */
-export const de = {
-  "common.skip": "Zum Inhalt springen",
-  "common.language": "Sprache",
-  "common.theme": "Farbschema",
-  "theme.system": "System",
-  "theme.light": "Hell",
-  "theme.dark": "Dunkel",
-  "nav.hosts": "Hosts",
-  "nav.cves": "CVEs",
-  "nav.software": "Software",
-  "nav.containers": "Container",
-  "nav.checks": "Checks",
-  "nav.grafana": "Grafana",
-  "nav.agents": "Agents",
-  "nav.users": "Benutzer",
-  "nav.notifications": "Benachrichtigungen",
-  "nav.settings": "Einstellungen",
-  "nav.group.security": "Sicherheit",
-  "nav.group.monitoring": "Monitoring",
-  "nav.group.admin": "Verwaltung",
-  "live.live": "Live",
-  "live.connecting": "Verbinde …",
-  "live.lost": "Getrennt, verbinde neu …",
-  "reg.title": "Private Registries",
-  "reg.desc": "Zugangsdaten für private Container-Registries, damit sich dort SBOMs erzeugen lassen. Die Passwörter werden verschlüsselt gespeichert und nie wieder angezeigt.",
-  "reg.loading": "Registries",
-  "reg.empty": "Noch keine privaten Registries eingetragen.",
-  "reg.host": "Registry-Adresse",
-  "reg.hostHint": "Zum Beispiel registry.example.org oder 10.0.0.5:5000, ohne https:// und ohne Pfad.",
-  "reg.user": "Benutzername",
-  "reg.password": "Passwort oder Token",
-  "reg.add": "Hinzufügen",
-  "reg.added": "Registry eingetragen.",
-  "reg.delete": "Löschen",
-  "reg.deleted": "Registry gelöscht.",
-  "reg.deleteTitle": "Registry {host} löschen?",
-  "reg.deleteText": "Danach lassen sich Images dieser Registry nicht mehr per SBOM auswerten, bis die Zugangsdaten neu eingetragen sind.",
-  "reg.warn": "Der SBOM-Worker verbindet sich mit jeder hier eingetragenen Adresse, auch in deinem internen Netz. Trage nur Registries ein, denen du vertraust.",
-  "reg.by": "von {user}",
-  "common.cancel": "Abbrechen",
-  "common.failed": "Das hat nicht geklappt.",
-  "feeds.title": "Zustand der CVE-Feeds anzeigen",
-} as const;
+/** Deutsche Texte (Quelle der Schlüssel), nach Bereichen in locales/de. Die englische Seite muss dieselben Schlüssel haben (Typ + Test). */
+import { core } from "./locales/de/core.ts";
+import { auth } from "./locales/de/auth.ts";
+import { hosts } from "./locales/de/hosts.ts";
+import { cves } from "./locales/de/cves.ts";
+import { containers } from "./locales/de/containers.ts";
+import { monitoring } from "./locales/de/monitoring.ts";
+
+export const de = { ...core, ...auth, ...hosts, ...cves, ...containers, ...monitoring } as const;
 
 export type Key = keyof typeof de;

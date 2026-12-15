@@ -13,3 +13,26 @@ export async function load(url, context, nextLoad) {
   }
   return nextLoad(url, context);
 }
+
+/** Auflösung wie in der App: "@/…" zeigt auf src/, Importe ohne Endung finden die .ts-Datei (Tests laden lib/-Module direkt). */
+export async function resolve(specifier, context, nextResolve) {
+  try {
+    return await nextResolve(specifier, context);
+  } catch (err) {
+    const base = specifier.startsWith("@/")
+      ? new URL(`../src/${specifier.slice(2)}`, import.meta.url)
+      : specifier.startsWith(".") && context.parentURL
+        ? new URL(specifier, context.parentURL)
+        : null;
+    if (base) {
+      for (const ext of [".ts", "/index.ts"]) {
+        try {
+          return await nextResolve(base.href + ext, context);
+        } catch {
+          /* nächste Endung */
+        }
+      }
+    }
+    throw err;
+  }
+}
