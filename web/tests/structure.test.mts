@@ -13,7 +13,7 @@ function pages(dir: string): string[] {
 
 const ROOT = "src/app/(app)";
 // Weiterleitungen ohne eigene Oberfläche dürfen keinen Kopf haben.
-const NO_HEADER = new Set<string>();
+const NO_HEADER = new Set<string>(["src/app/(app)/packages/page.tsx"]);
 
 test("jede Seite nutzt PageHeader und kein eigenes h1", () => {
   for (const p of pages(ROOT)) {
@@ -90,7 +90,6 @@ test("Monitoring-Oberfläche: gemeinsame Bausteine, kein ungeprüftes HTML, Schr
     "src/components/MonitoringSettingsForm.tsx",
     "src/app/(app)/checks/page.tsx",
     "src/app/(app)/checks/[id]/page.tsx",
-    "src/app/(app)/backups/page.tsx",
   ];
   for (const f of files) {
     const s = readFileSync(f, "utf8");

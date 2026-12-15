@@ -78,7 +78,9 @@ pub struct Edit {
     identity: Option<Option<String>>,
 }
 
-fn double_option<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
+fn double_option<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Option<String>>, D::Error> {
     Option::<String>::deserialize(d).map(Some)
 }
 
@@ -93,10 +95,14 @@ pub async fn edit(
     if let Some(label) = &input.label {
         sbom::text(label, 200).map_err(ApiError::BadRequest)?;
         if label.trim().is_empty() {
-            return Err(ApiError::BadRequest("Die Bezeichnung darf nicht leer sein.".into()));
+            return Err(ApiError::BadRequest(
+                "Die Bezeichnung darf nicht leer sein.".into(),
+            ));
         }
     }
-    let identity = input.identity.map(|i| i.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()));
+    let identity = input
+        .identity
+        .map(|i| i.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()));
     if let Some(Some(identity)) = &identity {
         sbom::text(identity, 512).map_err(ApiError::BadRequest)?;
     }
