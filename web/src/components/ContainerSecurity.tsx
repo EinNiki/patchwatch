@@ -1,51 +1,34 @@
-import Link from "next/link";
 import { Button } from "@/components/Controls";
 import { StatusBadge } from "@/components/StatusBadge";
-import { FindingLink } from "@/components/FindingLinks";
 import { securityView } from "@/lib/containers";
 import type { ContainerItem } from "@/lib/types";
 
 /**
- * Zelle „Sicherheit“: Chip, die ersten CVEs als Links und `+N` für das Fenster mit allen (wie auf der Software-Seite).
- * Ohne SBOM steht ehrlich „Kein SBOM“ mit Weg zum Import.
+ * Zelle „Sicherheit“: immer genau eine Zeile (Chip plus ein Knopf), damit alle Zeilen der Tabelle gleich hoch sind.
+ * Mit Funden öffnet der Knopf die Liste der CVEs, ohne SBOM erzeugt er eines. Erklärungen stehen im Fenster.
  */
 export function ContainerSecurity({ item, onOpen, onSbom, canSbom }: { item: ContainerItem; onOpen: (c: ContainerItem) => void; onSbom: (c: ContainerItem) => void; canSbom: boolean }) {
-  const job = item.sbom_job;
-  const running = job?.status === "queued" || job?.status === "running";
+  const running = item.sbom_job?.status === "queued" || item.sbom_job?.status === "running";
   const v = securityView(item.sbom);
-  const found = item.sbom?.findings ?? [];
-  // Gleiche Kennung mehrfach (mehrere Komponenten): einmal zeigen.
-  const ids = [...new Set(found.map((f) => f.id))];
-  const extra = ids.length - 2;
+  // Gleiche Kennung mehrfach (mehrere Komponenten): einmal zählen.
+  const cves = new Set((item.sbom?.findings ?? []).map((f) => f.id)).size;
+  const btn = "w-auto! min-w-10 px-2!";
   return (
-    <div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <StatusBadge info={v.info} />
-        {item.sbom ? null : running ? (
-          <Button size="icon" className="w-auto! min-w-10 px-2!" aria-haspopup="dialog" aria-label={`Wird erzeugt: SBOM für ${item.name}, Stand anzeigen`} onClick={() => onSbom(item)}>
-            Wird erzeugt
-          </Button>
-        ) : canSbom && !item.sbom_blocked ? (
-          <Button size="icon" className="w-auto! min-w-10 px-2!" aria-haspopup="dialog" aria-label={`SBOM erzeugen für ${item.name}`} onClick={() => onSbom(item)}>
-            SBOM erzeugen
-          </Button>
-        ) : null}
-        {ids.slice(0, 2).map((id) => {
-          const f = found.find((x) => x.id === id)!;
-          return <FindingLink key={id} finding={{ id, url: f.url, source: "osv", status: "vulnerable", fix_version: null, reason: "" }} />;
-        })}
-        {ids.length ? (
-          <Button size="icon" className="ml-auto w-auto! min-w-10 px-2! max-md:ml-0" aria-haspopup="dialog" aria-label={`${extra > 0 ? `+${extra}` : ids.length} ${extra > 0 ? "weitere Meldungen" : ids.length === 1 ? "Meldung" : "Meldungen"} zu ${item.name} anzeigen`} onClick={() => onOpen(item)}>
-            {extra > 0 ? `+${extra}` : ids.length}
-          </Button>
-        ) : null}
-      </div>
-      {item.sbom ? (
-        v.detail ? <p className="mt-1 max-w-prose text-xs text-fg3">{v.detail}</p> : null
-      ) : (
-        // Ohne SBOM nur der Weg dorthin; die Erklärung steht im Fenster (sonst wiederholt sie sich in jeder Zeile).
-        <p className="mt-1 whitespace-nowrap text-xs"><Link href="/software">SBOM importieren</Link></p>
-      )}
+    <div className="flex flex-nowrap items-center gap-2 whitespace-nowrap">
+      <StatusBadge info={v.info} />
+      {cves > 0 ? (
+        <Button size="icon" className={btn} aria-haspopup="dialog" aria-label={`${cves} ${cves === 1 ? "CVE" : "CVEs"} zu ${item.name} anzeigen`} onClick={() => onOpen(item)}>
+          {cves} {cves === 1 ? "CVE" : "CVEs"}
+        </Button>
+      ) : item.sbom ? null : running ? (
+        <Button size="icon" className={btn} aria-haspopup="dialog" aria-label={`Wird erzeugt: SBOM für ${item.name}, Stand anzeigen`} onClick={() => onSbom(item)}>
+          Wird erzeugt
+        </Button>
+      ) : canSbom && !item.sbom_blocked ? (
+        <Button size="icon" className={btn} aria-haspopup="dialog" aria-label={`SBOM erzeugen für ${item.name}`} onClick={() => onSbom(item)}>
+          SBOM erzeugen
+        </Button>
+      ) : null}
     </div>
   );
 }

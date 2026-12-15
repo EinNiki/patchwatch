@@ -42,7 +42,11 @@ pub struct SbomFinding {
 /// Angabe). Ohne SBOM gibt es keine Aussage: patchwatch liest keine Pakete aus Images und zieht keine Images.
 #[derive(Serialize, Clone)]
 pub struct SbomView {
+    /// Schlüssel des Inventars (für Bearbeiten und Entfernen über `/hosts/{id}/inventories/{key}`).
+    pub key: String,
     pub label: String,
+    /// Die Zuordnung (Image-Angabe), unter der das SBOM zum Container gehört.
+    pub identity: String,
     pub components: i64,
     /// Komponenten, für die die OSV-Prüfung eine Aussage hat (Fund oder „keine bekannten Meldungen“). Der Rest, etwa
     /// Betriebssystempakete, wurde nicht bewertet; das ist kein „sauber“.
@@ -57,6 +61,7 @@ pub struct SbomView {
 struct SbomRow {
     id: i64,
     host_id: i64,
+    inventory_key: String,
     identity: String,
     label: String,
     scanned_at: Option<DateTime<Utc>>,
@@ -86,7 +91,7 @@ fn match_key(image: &str) -> String {
 /// Importierte Container-SBOMs je Host, nach Image-Schlüssel (ein Bündel Abfragen für alle Container).
 async fn sboms(pool: &PgPool, host: Option<i64>) -> sqlx::Result<HashMap<(i64, String), SbomView>> {
     let rows: Vec<SbomRow> = sqlx::query_as(
-        "SELECT i.id, i.host_id, i.identity, i.label, i.scanned_at, i.scan_error, \
+        "SELECT i.id, i.host_id, i.inventory_key, i.identity, i.label, i.scanned_at, i.scan_error, \
                 count(c.id) AS components, \
                 count(c.id) FILTER (WHERE c.assessment IN ('vulnerable', 'no_known_findings')) AS assessed, \
                 count(c.id) FILTER (WHERE c.assessment = 'vulnerable') AS vulnerable \
@@ -130,6 +135,8 @@ async fn sboms(pool: &PgPool, host: Option<i64>) -> sqlx::Result<HashMap<(i64, S
         .into_iter()
         .map(|r| {
             let view = SbomView {
+                key: r.inventory_key,
+                identity: r.identity.clone(),
                 label: r.label,
                 components: r.components,
                 assessed: r.assessed,

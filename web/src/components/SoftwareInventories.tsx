@@ -7,6 +7,7 @@ import { Button, TextInput } from "./Controls";
 import { Dialog } from "./Dialog";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ErrorNote } from "./States";
+import { SbomEditDialog } from "./SbomEditDialog";
 import { RelTime } from "./RelTime";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
@@ -31,6 +32,7 @@ export function SoftwareInventories({ hosts, hostFilter, onChanged }: {
   const [listOpen, setListOpen] = useState(false);
   const [replacing, setReplacing] = useState<Inventory | null>(null);
   const [removing, setRemoving] = useState<Inventory | null>(null);
+  const [editing, setEditing] = useState<Inventory | null>(null);
   const [host, setHost] = useState("");
   const [key, setKey] = useState("");
   const [label, setLabel] = useState("");
@@ -98,7 +100,7 @@ export function SoftwareInventories({ hosts, hostFilter, onChanged }: {
           </div>
           <div className="flex flex-wrap gap-2">
             {mayScan ? <Button busy={busy === `scan:${item.id}`} disabled={busy !== null && busy !== `scan:${item.id}` || !inventories.data?.osv_ready} onClick={() => void scan(item)}>Bei OSV prüfen</Button> : null}
-            {mayWrite ? <><Button disabled={busy !== null} onClick={() => { setListOpen(false); start(item); }}>Ersetzen</Button><Button disabled={busy !== null} onClick={() => { setListOpen(false); setRemoving(item); }}>Entfernen</Button></> : null}
+            {mayWrite ? <><Button disabled={busy !== null} onClick={() => { setListOpen(false); setEditing(item); }}>Bearbeiten</Button><Button disabled={busy !== null} onClick={() => { setListOpen(false); start(item); }}>Ersetzen</Button><Button disabled={busy !== null} onClick={() => { setListOpen(false); setRemoving(item); }}>Entfernen</Button></> : null}
           </div>
         </li>)}</ul>
       </> : null}
@@ -122,6 +124,7 @@ export function SoftwareInventories({ hosts, hostFilter, onChanged }: {
         <div className="flex justify-end gap-2"><Button disabled={!!busy} onClick={() => setOpen(false)}>Abbrechen</Button><Button variant="primary" type="submit" busy={busy === "import"}>Importieren</Button></div>
       </form>
     </Dialog>
+    <SbomEditDialog inventory={editing ? { host_id: editing.host_id, key: editing.inventory_key, label: editing.label, identity: editing.identity } : null} onClose={() => setEditing(null)} onChanged={() => void reload()} />
     <ConfirmDialog open={!!removing} title="Inventar entfernen" confirmLabel="Entfernen" danger onCancel={() => { if (!busy) setRemoving(null); }} onConfirm={() => { if (!busy) void remove(); }}>
       Das Inventar „{removing?.label}“ und seine Komponenten werden entfernt. Du kannst es aus einer SBOM erneut importieren.
     </ConfirmDialog>

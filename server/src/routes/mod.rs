@@ -175,6 +175,7 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/hosts/{id}/inventories/{key}",
             put(inventories::put)
+                .patch(inventories::edit)
                 .delete(inventories::remove)
                 .layer(axum::extract::DefaultBodyLimit::max(crate::sbom::MAX_BODY)),
         )

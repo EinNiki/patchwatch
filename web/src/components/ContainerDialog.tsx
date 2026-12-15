@@ -12,7 +12,7 @@ import { Button } from "@/components/Controls";
 import type { ContainerItem, SbomWorker } from "@/lib/types";
 
 /** Pop-out-Fenster zu einem Container: Image, Version gegen die Registry (mit Befehl zum Kopieren) und alle CVEs. */
-export function ContainerDialog({ item, onClose, onSbom, worker }: { item: ContainerItem | null; onClose: () => void; onSbom?: (c: ContainerItem) => void; worker?: SbomWorker }) {
+export function ContainerDialog({ item, onClose, onSbom, onEdit, worker }: { item: ContainerItem | null; onClose: () => void; onSbom?: (c: ContainerItem) => void; onEdit?: (c: ContainerItem) => void; worker?: SbomWorker }) {
   const sec = item ? securityView(item.sbom) : null;
   return (
     <Dialog open={!!item} wide tall sizeKey="container-details" title={item ? `Container ${item.name}` : "Container"} onClose={onClose}>
@@ -55,11 +55,20 @@ export function ContainerDialog({ item, onClose, onSbom, worker }: { item: Conta
             </div>
             <div className="mb-2 flex flex-col items-start gap-1">
               {item.sbom_blocked ? (
-                <p className="max-w-prose text-xs text-fg2">SBOM erzeugen ist hier nicht möglich: {item.sbom_blocked}</p>
-              ) : onSbom ? (
-                <Button onClick={() => onSbom(item)} aria-haspopup="dialog">
-                  {item.sbom ? "SBOM neu erzeugen" : "SBOM erzeugen"}
-                </Button>
+                <p className="max-w-prose text-xs text-fg2">SBOM erzeugen ist hier nicht möglich: {item.sbom_blocked} Ein SBOM lässt sich weiter unter <Link href="/software">Software</Link> importieren.</p>
+              ) : onSbom || (item.sbom && onEdit) ? (
+                <div className="flex flex-wrap gap-2">
+                  {onSbom ? (
+                    <Button onClick={() => onSbom(item)} aria-haspopup="dialog">
+                      {item.sbom ? "SBOM neu erzeugen" : "SBOM erzeugen"}
+                    </Button>
+                  ) : null}
+                  {item.sbom && onEdit ? (
+                    <Button onClick={() => onEdit(item)} aria-haspopup="dialog">
+                      SBOM bearbeiten
+                    </Button>
+                  ) : null}
+                </div>
               ) : worker && !worker.configured ? (
                 <p className="max-w-prose text-xs text-fg2">SBOM erzeugen ist nicht eingerichtet (SBOM-Worker, siehe README). Ein SBOM lässt sich weiter unter Software importieren.</p>
               ) : (

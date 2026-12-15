@@ -492,7 +492,11 @@ export interface ContainerFinding {
 
 /** Sicherheitslage aus einem importierten SBOM (Art „container“, passende Image-Angabe). */
 export interface ContainerSbom {
+  /** Schlüssel des Inventars (für Bearbeiten und Entfernen). */
+  key: string;
   label: string;
+  /** Zuordnung zum Container (Image-Angabe). */
+  identity: string;
   components: number;
   /** Komponenten mit Aussage (Fund oder „keine bekannten Meldungen“); der Rest wurde nicht bewertet. */
   assessed: number;

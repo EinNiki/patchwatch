@@ -299,6 +299,12 @@ fn matrix() -> Vec<(Method, &'static str, Permission, bool)> {
             false,
         ),
         (
+            Method::PATCH,
+            "/api/v1/hosts/1/inventories/nope",
+            HostsWrite,
+            true,
+        ),
+        (
             Method::DELETE,
             "/api/v1/hosts/1/inventories/nope",
             HostsWrite,

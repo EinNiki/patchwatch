@@ -70,6 +70,56 @@ pub async fn put(
     store(&st, host_id, &key, input).await
 }
 
+#[derive(Deserialize)]
+pub struct Edit {
+    label: Option<String>,
+    /// `Some("")` oder `null` entfernt die Zuordnung; fehlt das Feld, bleibt sie unverändert.
+    #[serde(default, deserialize_with = "double_option")]
+    identity: Option<Option<String>>,
+}
+
+fn double_option<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(d).map(Some)
+}
+
+/// Bezeichnung und Zuordnung (Image oder Ort) eines Inventars ändern, ohne das SBOM neu hochzuladen. Die Komponenten und
+/// das Prüfergebnis bleiben; nur die Zuordnung zu einem Container ändert sich.
+pub async fn edit(
+    _: CsrfAuthed<authz::p::HostsWrite>,
+    State(st): State<AppState>,
+    Path((host_id, key)): Path<(i64, String)>,
+    Json(input): Json<Edit>,
+) -> ApiResult<StatusCode> {
+    if let Some(label) = &input.label {
+        sbom::text(label, 200).map_err(ApiError::BadRequest)?;
+        if label.trim().is_empty() {
+            return Err(ApiError::BadRequest("Die Bezeichnung darf nicht leer sein.".into()));
+        }
+    }
+    let identity = input.identity.map(|i| i.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()));
+    if let Some(Some(identity)) = &identity {
+        sbom::text(identity, 512).map_err(ApiError::BadRequest)?;
+    }
+    let mut tx = st.pool.begin().await?;
+    let done = sqlx::query(
+        "UPDATE software_inventories SET label = COALESCE($3, label), \
+         identity = CASE WHEN $4 THEN $5 ELSE identity END WHERE host_id = $1 AND inventory_key = $2",
+    )
+    .bind(host_id)
+    .bind(&key)
+    .bind(input.label.as_deref().map(str::trim))
+    .bind(identity.is_some())
+    .bind(identity.clone().flatten())
+    .execute(&mut *tx)
+    .await?;
+    if done.rows_affected() == 0 {
+        return Err(ApiError::NotFound);
+    }
+    crate::live::notify(&mut tx, "software_inventory", Some(host_id), None).await;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// CI uploads are bound to the host owning the token; no host ID is accepted in the request.
 pub async fn agent_put(
     State(st): State<AppState>,
