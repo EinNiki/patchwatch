@@ -917,6 +917,14 @@ pub async fn run_source(
     if let Some(refused) = manual_gate(&st, &name, confirm).await? {
         return Ok(refused);
     }
+    // OSV fragt je Host-Kernel nur einmal je Zeitfenster (der Cursor stimmt dann überein). Ein Klick auf "Abrufen" soll
+    // aber wirklich anfragen: der Cursor wird geleert (nur für diese eine Quelle; die Mindestabstände gelten weiter).
+    if name == "osv" {
+        sqlx::query("UPDATE feed_state SET cursor = NULL WHERE source = $1")
+            .bind(&name)
+            .execute(&st.pool)
+            .await?;
+    }
     match runs::start(&st.pool, &name, Trigger::Manual, Some(&admin.username)).await? {
         Start::Running(id) => Ok(already_running(id)),
         Start::Created(id) => {

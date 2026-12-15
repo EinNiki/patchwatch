@@ -130,6 +130,14 @@ Abbruch; kein `sha256sum -c`). Zusätzlich muss die minisign-Signatur (`.minisig
 öffentlichen Schlüssel passen. Dafür wird das Paket `minisign` benötigt (`apt install minisign`). Fehlt der Schlüssel
 oder minisign, wird **nichts installiert**.
 
+### Den Server-Rechner selbst überwachen
+
+Der Rechner, auf dem patchwatch läuft, wird wie jeder andere Host überwacht: Installiere dort den normalen Agent
+(`sh install.sh --server-url http://127.0.0.1:8080`) und lege den Host in der Oberfläche unter *Agents* an. Einen Agent im
+Server-Container gibt es bewusst nicht: Ein Container sieht die Paketdatenbank, die Updates und die Docker-Container des
+Hosts nicht, und sie hineinzureichen würde dem Server mehr Zugriff geben als nötig. Der Agent läuft getrennt, nur lesend
+und mit eigenem Token.
+
 ### Agent einrichten: Schritt für Schritt und Beispiele
 
 [▶ Video: Agent in der Oberfläche hinzufügen](docs/media/agent-hinzufuegen.webm) (1920 × 1080, 60 Bilder/s)
