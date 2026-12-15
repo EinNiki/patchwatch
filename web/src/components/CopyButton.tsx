@@ -80,7 +80,7 @@ export function CodeField({ text, label = "Befehl kopieren", inline = false, cla
   }
   return (
     <span className={`${inline ? "inline-flex" : "flex"} max-w-full min-w-0 items-start gap-1 rounded-[3px] border border-line bg-sunk py-0.5 pl-2 pr-1 align-middle ${className}`}>
-      <code ref={code} className="mono min-w-0 flex-1 break-all py-px leading-5 text-fg">
+      <code ref={code} data-selectable className="mono min-w-0 flex-1 break-all py-px leading-5 text-fg">
         {text}
       </code>
       <CopyButton text={text} label={label} onSelect={select} />

@@ -83,7 +83,7 @@ export function TwoFactorForm() {
         <div role="note" className="flex flex-col gap-2 rounded-xs border border-line bg-sunk p-3">
           <p className="m-0 font-semibold">Wiederherstellungscodes – nur jetzt sichtbar</p>
           <p className="m-0 text-sm text-fg2">Bewahre sie sicher auf. Jeder Code funktioniert einmal, falls dein Authenticator fehlt.</p>
-          <ul className="m-0 grid list-none grid-cols-1 gap-x-6 gap-y-1 p-0 font-mono text-sm min-[420px]:grid-cols-2">
+          <ul data-selectable className="m-0 grid list-none grid-cols-1 gap-x-6 gap-y-1 p-0 font-mono text-sm min-[420px]:grid-cols-2">
             {codes.map((c) => (
               <li key={c}>{c}</li>
             ))}
@@ -122,7 +122,7 @@ export function TwoFactorForm() {
             <img src={setup.qr} width={192} height={192} alt="QR-Code zum Einrichten der Authenticator-App" className="rounded-xs border border-line bg-white" />
             <p className="m-0 text-sm [overflow-wrap:anywhere]">
               <span className="block text-fg3">Schlüssel</span>
-              <code className="font-mono">{setup.secret}</code>
+              <code data-selectable className="font-mono">{setup.secret}</code>
             </p>
           </div>
           <div className="flex flex-wrap items-end gap-3">

@@ -157,7 +157,7 @@ export default function CheckDetailPage() {
               ]),
             ]}
           />
-          {s.long_output ? <pre className="m-0 max-h-48 overflow-auto border-t border-line bg-sunk px-3 py-2 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{s.long_output}</pre> : null}
+          {s.long_output ? <pre data-selectable className="m-0 max-h-48 overflow-auto border-t border-line bg-sunk px-3 py-2 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{s.long_output}</pre> : null}
         </Panel>
         <Panel title="Aktionen">
           <div className="flex flex-col items-stretch gap-2 p-3 [&>button]:w-full">
