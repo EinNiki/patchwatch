@@ -153,7 +153,11 @@ pub async fn check(
         let Some(key) = &c.key else { continue };
         if matches!(
             c.verdict,
-            Verdict::Pinned | Verdict::Unsupported | Verdict::Incomparable
+            Verdict::Pinned
+                | Verdict::Unsupported
+                | Verdict::Incomparable
+                | Verdict::NoLocalDigest
+                | Verdict::NotPublic
         ) {
             continue;
         }

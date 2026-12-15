@@ -467,4 +467,46 @@ mod tests {
         }
         assert_eq!(compose_command(None), None);
     }
+
+    #[test]
+    fn not_public_images_are_neither_errors_nor_updates() {
+        let d = vec![format!("nginx@{D1}")];
+        let b = Base {
+            status: "not_public".into(),
+            error: Some("Kein anonymer Zugriff (privates Image?)".into()),
+            ..Base::default()
+        };
+        let v = evaluate(&local("nginx:latest", &d, CFG), Some(&b), None);
+        assert_eq!(v, Verdict::NotPublic);
+        assert!(!v.is_update());
+    }
+
+    #[test]
+    fn containerd_store_ids_that_equal_the_platform_manifest_count_as_current() {
+        // Mit dem containerd-Image-Store steht lokal der Manifest-Digest statt des Konfigurations-Digests.
+        let d = vec![format!("nginx@{D1}")];
+        let p = PlatformFacts {
+            status: "ok".into(),
+            config_digest: Some(CFG.into()),
+            manifest_digest: Some(D1.into()),
+        };
+        assert_eq!(
+            evaluate(
+                &local("nginx:latest", &d, D2),
+                Some(&ok_base(D2, "index")),
+                Some(&p)
+            ),
+            Verdict::Current
+        );
+    }
+
+    #[test]
+    fn no_local_digest_wins_over_a_pending_or_failed_registry_check() {
+        for base in [None, Some(Base { status: "not_public".into(), ..Base::default() })] {
+            assert_eq!(
+                evaluate(&local("app:1.0", &[], CFG), base.as_ref(), None),
+                Verdict::NoLocalDigest
+            );
+        }
+    }
 }

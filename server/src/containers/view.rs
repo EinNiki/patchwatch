@@ -244,3 +244,17 @@ pub async fn load(
         })
         .collect())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::match_key;
+
+    #[test]
+    fn images_match_by_docker_rules_or_by_digest() {
+        assert_eq!(match_key("nginx"), match_key("docker.io/library/nginx:latest"));
+        assert_eq!(match_key("nginx:1.27"), match_key("library/nginx:1.27"));
+        assert_ne!(match_key("nginx:1.27"), match_key("nginx:1.26"));
+        let d = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        assert_eq!(match_key(&format!("nginx@{d}")), match_key(&format!("registry.example/other@{d}")));
+    }
+}

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { countOutdated, dockerNotice, matchesFilter, verdictGroup, verdictView } from "../src/lib/containers.ts";
+import { countOutdated, dockerNotice, matchesFilter, securityView, verdictGroup, verdictView } from "../src/lib/containers.ts";
 import type { ContainerItem, ContainerVerdict } from "../src/lib/types.ts";
 
 const kinds: ContainerVerdict[] = [
@@ -27,7 +27,7 @@ test("Jede Bewertung hat Chip mit Symbol und Text; Unbekanntes ist nie „aktuel
 });
 
 test("Nicht prüfbar nennt den Grund, nie geraten", () => {
-  for (const s of ["unsupported", "pending", "deferred", "incomparable", "incomplete", "no_local_digest"] as const) {
+  for (const s of ["unsupported", "pending", "deferred", "incomparable", "incomplete", "no_local_digest", "not_public"] as const) {
     const { info, detail } = verdictView({ status: s });
     assert.ok(info.tone === "unknown", s);
     assert.ok(detail && detail.length > 10, s);
@@ -66,4 +66,15 @@ test("Hinweise zu Docker: aus, nicht erreichbar mit Grund, ok ohne Hinweis", () 
 test("Zähler der veralteten Container", () => {
   const c = (verdict: ContainerVerdict) => ({ verdict }) as ContainerItem;
   assert.equal(countOutdated([c(kinds[0]!), c(kinds[1]!), c(kinds[2]!), c(kinds[3]!)]), 2);
+});
+
+test("Sicherheitslage: ohne SBOM oder ohne bewertbare Komponenten nie „sauber“", () => {
+  assert.equal(securityView(null).info.label, "Kein SBOM");
+  const base = { label: "x", components: 10, assessed: 0, vulnerable: 0, scanned_at: "2026-12-01T00:00:00Z", scan_error: null, findings: [] };
+  assert.equal(securityView(base).info.label, "Nicht bewertbar");
+  assert.equal(securityView({ ...base, scanned_at: null }).info.label, "Noch nicht geprüft");
+  const some = securityView({ ...base, assessed: 4 });
+  assert.equal(some.info.label, "In OSV keine Treffer");
+  assert.notEqual(some.info.tone, "ok", "keine Treffer ist kein Nachweis");
+  assert.equal(securityView({ ...base, assessed: 4, vulnerable: 2 }).info.tone, "crit");
 });

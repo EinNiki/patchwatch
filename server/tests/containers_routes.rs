@@ -234,14 +234,15 @@ async fn host_and_overview_show_verdicts(pool: PgPool) {
     assert!(shop2["command"].is_null());
 
     let all = call(&app, Method::GET, "/api/v1/containers", &s.h(), None).await;
-    assert_eq!(all.json["total"], 2, "zwei Images");
-    assert_eq!(all.json["outdated_images"], 1);
+    assert_eq!(all.json["total"], 3, "drei Container, einzeln");
+    assert_eq!(all.json["counts"]["all"], 3);
+    assert_eq!(all.json["counts"]["updates"], 2);
+    assert_eq!(all.json["counts"]["hosts"], 2);
     assert_eq!(
-        all.json["items"][0]["image"], "app:latest",
+        all.json["items"][0]["verdict"]["status"], "update_available",
         "Updates zuerst"
     );
-    assert_eq!(all.json["items"][0]["updates"], 2);
-    assert_eq!(all.json["items"][0]["hosts"], 2);
+    assert_eq!(all.json["items"][2]["image"], "registry.example.org/x/db:1.0.0");
     let only = call(
         &app,
         Method::GET,
@@ -250,7 +251,8 @@ async fn host_and_overview_show_verdicts(pool: PgPool) {
         None,
     )
     .await;
-    assert_eq!(only.json["total"], 1);
+    assert_eq!(only.json["total"], 2);
+    assert_eq!(only.json["counts"]["all"], 3, "Zähler gelten für die Suche, nicht für den Filter");
     let q = call(
         &app,
         Method::GET,
