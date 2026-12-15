@@ -74,3 +74,21 @@ zusätzlich das CSRF-Token, ist je Konto begrenzt (6 je Minute) und je Image auf
 `POST /containers/sbom` (Auftrag anlegen) braucht zusätzlich `hosts.write`, weil das SBOM als Inventar des Hosts gespeichert wird;
 `GET /containers/sbom/{id}` (Stand) braucht `containers.read`. Anzahl der CVEs im Ergebnis zeigt nur, wer `cves.read` hat.
 Aufträge sind nie automatisch: weder Zeitplan noch Ereignis löst einen aus.
+
+## Private Registries (SBOM-Erzeugung)
+
+Für Images aus privaten Registries trägt ein Administrator (Recht `registries.manage`, nur Administratoren) unter
+*Einstellungen → Private Registries* Adresse, Benutzername und Passwort oder Token ein.
+
+- **Speicherung:** Das Passwort liegt verschlüsselt in der Datenbank (XChaCha20-Poly1305 mit `PATCHWATCH_SECRET_KEY`, der
+  Registry-Host geht als Associated Data ein). Ohne Schlüssel lässt sich nichts speichern. Keine Antwort der Oberfläche
+  enthält das Passwort; es lässt sich nur löschen und neu anlegen.
+- **Weitergabe:** Nur der SBOM-Worker bekommt es, nur zusammen mit einem Auftrag und nur für den Host, bei dem das Image liegt.
+  Der Worker schreibt es in eine Docker-Konfiguration (Ordner 0700 unter `/tmp`, Datei 0600), startet syft damit und löscht
+  sie danach. Es steht nie in Argumenten, Umgebung, Protokollen oder Fehlertexten.
+- **Reichweite:** Der Worker darf nur die Hosts erreichen, die ein Administrator eingetragen hat (zusätzlich zu Docker Hub,
+  ghcr.io und quay.io). Das gilt auch für Adressen im internen Netz; deshalb: nur Registries eintragen, denen du vertraust.
+  Der Worker prüft jedes Ziel selbst noch einmal und akzeptiert einen zusätzlichen Host nur, wenn der Server für genau
+  diesen Host Zugangsdaten mitgeschickt hat.
+- **Nicht unterstützt:** Registries ohne gültiges TLS-Zertifikat und unverschlüsseltes HTTP.
+- **Protokoll:** Anlegen und Löschen stehen im Aktivitätsprotokoll (`registries.created`, `registries.deleted`).

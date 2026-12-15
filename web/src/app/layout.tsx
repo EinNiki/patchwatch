@@ -8,7 +8,8 @@ import { ToastProvider } from "@/components/Toaster";
 import { LoginTransition } from "@/components/LoginTransition";
 import { NoDrag } from "@/components/NoDrag";
 import { cookies, headers } from "next/headers";
-import { fromAcceptLanguage, I18nProvider, LANG_COOKIE, parseLang } from "@/i18n";
+import { I18nProvider } from "@/i18n";
+import { fromAcceptLanguage, LANG_COOKIE, parseLang } from "@/i18n/lang";
 import { de } from "@/i18n/de";
 import { en } from "@/i18n/en";
 
