@@ -108,7 +108,7 @@ export function ContainerTable({
                   <td data-label={t("containers.table.version")} className="stacked:flex-[1_0_100%]">
                     <div className={`flex items-center gap-x-2 gap-y-1 ${showHost ? "flex-nowrap whitespace-nowrap" : "flex-wrap"}`}>
                       {/* In der Liste liegt der Chip in einem Slot fester Breite, damit die Knöpfe in einer Spalte stehen. */}
-                      <span className={showHost ? "inline-flex w-[13.5rem] shrink-0" : "inline-flex"}><StatusBadge info={v.info} /></span>
+                      <span className={showHost ? "inline-flex w-[12.5rem] shrink-0" : "inline-flex"}><StatusBadge info={v.info} /></span>
                       {it.command ? (
                         <Button size="icon" className="w-auto! min-w-10 px-2!" aria-haspopup="dialog" aria-label={t("containers.table.commandAria", { name: it.name })} title={t("containers.table.commandTitle")} onClick={() => setDetails(idOf(it))}>
                           {t("containers.table.command")}

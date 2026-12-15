@@ -5,6 +5,7 @@ import { activeLang } from "./dict";
  * die für Benutzer sichtbaren bei englischer Oberfläche ersetzt. Unbekannte Texte bleiben unverändert (nie raten).
  */
 const EN: Record<string, string> = {
+  "Wie oft sich der Agent meldet, steht in dessen agent.toml (Standard: alle 15 Minuten).": "How often the agent reports is set in its agent.toml (default: every 15 minutes).",
   "Aktiviere zuerst eine OSV-Quelle unter CVEs → Quellen.": "Enable an OSV source first under CVEs → Sources.",
   "Aktuelles Passwort ist falsch": "The current password is wrong",
   "Benutzername ungültig.": "Invalid username.",

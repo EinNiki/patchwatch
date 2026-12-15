@@ -12,6 +12,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { ErrorNote, Loading } from "@/components/States";
 import { LanguageSelect, ThemeSelect } from "@/components/ThemeSelect";
 import { useT } from "@/i18n";
+import { translateServer } from "@/i18n/serverMessages";
 import { RegistriesForm } from "@/components/RegistriesForm";
 import { RelTime } from "@/components/RelTime";
 import { Mono } from "@/components/Version";
@@ -227,7 +228,7 @@ function Schedules() {
           {t("auth.set.hostsNote")}
           {rs.last_run ? <> {t("auth.set.lastRequest")} <RelTime iso={rs.last_run} />.</> : null}
         </p>
-        <p className="text-xs text-fg3">{d.checkin_interval_hint}</p>
+        <p className="text-xs text-fg3">{translateServer(d.checkin_interval_hint)}</p>
       </fieldset>
 
       <fieldset className="flex flex-col gap-3">

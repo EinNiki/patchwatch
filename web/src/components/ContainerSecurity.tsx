@@ -17,7 +17,7 @@ export function ContainerSecurity({ item, onOpen, onSbom, canSbom, aligned = fal
   const btn = "w-auto! min-w-10 px-2!";
   return (
     <div className={`flex items-center gap-x-2 gap-y-1 ${aligned ? "flex-nowrap whitespace-nowrap" : "flex-wrap"}`}>
-      <span className={aligned ? "inline-flex w-[10.5rem] shrink-0" : "inline-flex"}><StatusBadge info={v.info} /></span>
+      <span className={aligned ? "inline-flex w-[9.5rem] shrink-0" : "inline-flex"}><StatusBadge info={v.info} /></span>
       {cves > 0 ? (
         <Button size="icon" className={btn} aria-haspopup="dialog" aria-label={t("containers.sec.showCves", { n: cves, unit: t(cves === 1 ? "containers.sec.cveOne" : "containers.sec.cveMany"), name: item.name })} onClick={() => onOpen(item)}>
           {cves} {t(cves === 1 ? "containers.sec.cveOne" : "containers.sec.cveMany")}
