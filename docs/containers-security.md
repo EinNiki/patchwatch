@@ -18,8 +18,17 @@ Docker (Socket oder Socket-Proxy) --GET--> Agent --HTTPS POST /api/v1/report (Bl
   **Nie:** Umgebungsvariablen, Mounts, Befehle, übrige Labels, Netzwerk, Logs. Test mit einer Fixture, die solche Felder mit
   Erkennungswörtern enthält: kein Wort davon im serialisierten Bericht.
 - **Server → Registry:** anonym, nur https, nur `docker.io` (`registry-1.docker.io`, Token von `auth.docker.io`), `ghcr.io`,
-  `quay.io`. Keine Anmeldedaten, keine privaten Registries.
-- **Server → Oberfläche:** Anzeige und ein Text zum Kopieren. Es gibt **keine** Route, die ein Image zieht, einen Container
+  `quay.io`. Keine Anmeldedaten, keine privaten Registries (auch nicht beim SBOM-Erzeugen).
+- **SBOM-Worker → Registry (nur auf Knopfdruck):** Der Worker liest mit syft die Schichten eines Images, **nicht** der Server und
+  nicht der Agent. syft hat einen eigenen HTTP-Client und umgeht deshalb die Adressprüfung von `notify::ssrf`; **die einzige
+  Sperre ist die Eingabe**: Ziel nur `docker.io`, `ghcr.io`, `quay.io` mit `@sha256:`-Digest und `linux/…`-Plattform. Der Server
+  baut das Ziel aus der Meldung des Agents und prüft es; der Worker prüft es **noch einmal** und vertraut dem Server nicht blind.
+  syft läuft mit festen Argumenten, ohne Shell, mit leerer Umgebung, ohne Netzwerkzugriff außer dem Abruf, 10 Minuten Frist, Ausgabe
+  ≤ 8 MiB. Das ist eine bewusste Änderung der früheren Aussage „patchwatch zieht nie ein Image“: Es gilt jetzt „nie von selbst“.
+- **Server ↔ Worker:** Bearer-Token (`PATCHWATCH_SBOM_WORKER_TOKEN`, ≥ 32 Zeichen, konstante Zeit verglichen). Ohne Token gibt es
+  die Routen nicht (404). Der Worker hat keine Datenbank- und Schlüsselwerte; das Ergebnis geht über die Server-API durch dieselbe
+  SBOM-Prüfung wie ein Import.
+- **Server → Oberfläche:** Anzeige und ein Text zum Kopieren. Es gibt **keine** Route, die ein Image direkt zieht (nur den Auftrag an den Worker), einen Container
   startet, stoppt oder ändert, und keine, die einen Befehl ausführt.
 
 ## Annahmen
@@ -61,3 +70,7 @@ Docker (Socket oder Socket-Proxy) --GET--> Agent --HTTPS POST /api/v1/report (Bl
 `containers.read` (Container und Bewertung sehen, auch die Zeile in der Hostliste) und `containers.check` (Prüfung anstoßen,
 setzt `containers.read` voraus). Jede Route nennt ihr Recht (Rechte-Matrix im Test `server/tests/users.rs`); der Anstoß braucht
 zusätzlich das CSRF-Token, ist je Konto begrenzt (6 je Minute) und je Image auf 5 Minuten Abstand.
+
+`POST /containers/sbom` (Auftrag anlegen) braucht zusätzlich `hosts.write`, weil das SBOM als Inventar des Hosts gespeichert wird;
+`GET /containers/sbom/{id}` (Stand) braucht `containers.read`. Anzahl der CVEs im Ergebnis zeigt nur, wer `cves.read` hat.
+Aufträge sind nie automatisch: weder Zeitplan noch Ereignis löst einen aus.

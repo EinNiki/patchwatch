@@ -332,13 +332,24 @@ Drosselung; Aussagen zu deren Grenzen werden nicht gemacht.
 - **Oberfläche:** Host-Seite → Reiter **Container**, Menüpunkt **Container** (alle Container mit Zustand, Version und CVEs; Filter laufend, mit Update, mit CVEs), in der
   Hostliste die Zeile „Container: n veraltet“ (nur bei aktiver Erfassung). Zum Aktualisieren zeigt die Oberfläche **nur Text**
   zum Kopieren: `docker compose pull <Dienst> && docker compose up -d <Dienst>` (Dienstname gegen `^[A-Za-z0-9._-]{1,64}$`
-  geprüft). patchwatch zieht nie ein Image und startet, stoppt oder ändert nie einen Container.
+  geprüft). patchwatch startet, stoppt oder ändert nie einen Container. Ein Image wird nur gelesen, wenn jemand ausdrücklich **„SBOM erzeugen“** wählt (siehe unten).
 - **CVEs zu Containern:** Die Docker-Schnittstelle liefert nur Namen und Versionen, nicht die Pakete im Image; patchwatch
   liest keine Pakete aus Images. Eine CVE-Aussage gibt es deshalb für Container, zu denen ein **SBOM importiert** ist
   (Software → SBOM importieren, Art „Docker-Image“, Image-Angabe wie `nginx:1.27`; die Zuordnung geht über Host und
   Image-Angabe). Die Liste zeigt die Funde der OSV-Prüfung; Komponenten, die OSV so nicht prüfen kann (z. B. Betriebssystempakete),
   stehen als „nicht prüfbar“, nie als „sauber“. Ohne SBOM steht „Kein SBOM“. Images, die lokal gebaut wurden (ohne Registry-Digest),
   werden nicht bei der Registry angefragt und als „Lokal gebaut“ gezeigt.
+- **SBOM erzeugen (optional, nur auf Knopfdruck):** In der Spalte „Sicherheit“ (und im Container-Fenster) steht bei Containern ohne SBOM
+  **SBOM erzeugen**. Vorher erscheint eine Warnung mit allem, was passiert: Ein getrennter **SBOM-Worker** liest das Image bei der
+  Registry (die Schichten werden geladen, beim Docker Hub zählt das gegen das anonyme Abruflimit), erzeugt mit [syft](https://github.com/anchore/syft)
+  eine Stückliste und gibt sie an den Server zurück; der importiert sie als Inventar des Hosts und prüft sie bei OSV (Paketnamen und
+  Versionen gehen an osv.dev). Danach öffnet sich ein Fenster mit dem laufenden Stand und am Ende dem Ergebnis. Das Image wird nur
+  gelesen, nie ausgeführt. Es geht nur für Images mit Registry-Digest von Docker Hub, ghcr.io und quay.io (öffentlich) und Linux;
+  Selbstgebautes und Privates zeigt den Grund. OSV kann Alpine-, Debian- und Sprachpakete prüfen (Ubuntu und andere nicht).
+  Einrichtung: `PATCHWATCH_SBOM_WORKER_TOKEN` (mind. 32 Zeichen, `openssl rand -hex 32`) in der `.env` setzen, dann
+  `docker compose --profile sbom up -d`. Ohne Token ist die Funktion aus. Rechte: `containers.check` **und** `hosts.write`; höchstens
+  30 Aufträge je Stunde und 20 wartende, einer zur Zeit. Der Worker ist ein eigener Container ohne Datenbank, ohne `.env`, ohne
+  Schreibrechte (nur `/tmp`), er bekommt nur die Server-Adresse und das Token.
 - **Ereignis „Neues Image verfügbar“:** einmal je Image und neuem Stand, **standardmäßig aus**.
 - **Bewertungsregeln:** Container-Aussagen sind Hinweise und ändern **keinen** Host-Status und keine CVE-Bewertung. Docker-Daten
   sind sichtbar, solange der Host sie in den letzten 7 Tagen gemeldet hat; nichts wird gelöscht (Migration 0028 ist additiv).
