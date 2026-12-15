@@ -20,7 +20,7 @@ export function ThemeSelect() {
   const t = useT();
   const [theme, setTheme] = useState<Theme>(() => (typeof window === "undefined" ? "system" : readTheme()));
   return (
-    <label className="flex items-center gap-1.5 text-xs text-fg2">
+    <label className="flex items-center gap-1.5 whitespace-nowrap text-xs text-fg2">
       {t("common.theme")}
       <Select
         className="w-auto min-w-24 text-xs"
@@ -54,7 +54,7 @@ export function LanguageSelect() {
   const t = useT();
   const { lang, setLang } = useLang();
   return (
-    <label className="flex items-center gap-1.5 text-xs text-fg2">
+    <label className="flex items-center gap-1.5 whitespace-nowrap text-xs text-fg2">
       {t("common.language")}
       <Select className="w-auto min-w-24 text-xs" value={lang} onChange={(e) => setLang(e.target.value as Lang)}>
         {LANGS.map((l) => (
