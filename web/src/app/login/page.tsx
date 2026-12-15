@@ -582,12 +582,6 @@ export default function LoginPage() {
       tabIndex={-1}
       // Hintergrund: kräftige Akzent-Glows oben links und unten rechts plus Punktraster (aus den Design-Token, hell und dunkel passend).
       className="relative flex min-h-dvh flex-col items-center justify-center overflow-hidden px-4 py-10"
-      // Markierten Text nicht wegziehen lassen (sähe wie ein Fehler aus); Eingabefelder bleiben ausgenommen.
-      onDragStart={(e) => {
-        const t = e.target as Node;
-        const el = t instanceof Element ? t : t.parentElement;
-        if (!el?.closest("input, textarea")) e.preventDefault();
-      }}
       style={{ ...LOGIN_BG, "--base": afterLogout ? "450ms" : "0ms" } as React.CSSProperties}
     >
       <Orbits converge={leaving} />

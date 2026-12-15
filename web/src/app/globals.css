@@ -889,43 +889,7 @@ summary {
    wie die Größe. Der Knopf bleibt 32 px hoch (mobil 44 px); ein unsichtbares ::before am Knopf selbst (also ohne zweites Klickziel)
    vergrößert die Fläche um --hit-y oben/unten (6 px: 32 → 44) und --hit-x seitlich (4 px = die Hälfte der üblichen 8 px Lücke, daher
    nie Überlappung mit dem Nachbarn). Hover, Fokus und Aktiv-Zustand greifen auch auf der erweiterten Fläche, weil sie zum Knopf gehört. */
-/* Die Oberfläche ist eine App, kein Dokument: Text lässt sich nicht markieren und zeigt keinen Textcursor (Pfeil statt I-Balken).
-   Markierbar bleiben nur Eingabefelder und Codefelder (`code`, `pre`: Befehle und Token, die kopiert werden), sowie Bereiche
-   mit der Klasse `selectable`. Links behalten ihren Zeigefinger (die Browser-Vorgabe für Links ist spezifischer). */
-html {
-  -webkit-user-select: none;
-  user-select: none;
-  cursor: default;
-}
-input,
-textarea,
-select,
-[contenteditable="true"],
-code,
-pre,
-.selectable,
-.selectable * {
-  -webkit-user-select: text;
-  user-select: text;
-}
 @layer components {
-/* Bedienelemente und Statusangaben sind keine Fließtexte: kein Textcursor, kein Markieren (gilt für alle Chips, Knöpfe,
-   Tabellenköpfe und Reiter). Inhalte wie Namen, Versionen und Befehle in den Zellen bleiben markierbar. */
-.chip-fade,
-[class*="h-(--chip-h)"],
-button,
-summary,
-[role="tab"],
-.tbl th {
-  -webkit-user-select: none;
-  user-select: none;
-  cursor: default;
-}
-button:not(:disabled),
-summary,
-[role="tab"] {
-  cursor: pointer;
-}
 :where(button) {
   position: relative;
   --hit-x: 4px;

@@ -6,6 +6,7 @@ import "@fontsource/ibm-plex-mono/500.css";
 import "./globals.css";
 import { ToastProvider } from "@/components/Toaster";
 import { LoginTransition } from "@/components/LoginTransition";
+import { NoDrag } from "@/components/NoDrag";
 
 export const metadata: Metadata = {
   title: { default: "patchwatch", template: "%s · patchwatch" },
@@ -37,6 +38,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </a>
         <ToastProvider>{children}</ToastProvider>
         <LoginTransition />
+        <NoDrag />
       </body>
     </html>
   );
