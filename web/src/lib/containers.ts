@@ -1,6 +1,6 @@
 // Reine Logik der Container-Ansicht (ohne React, damit sie mit `npm test` geprüft werden kann).
 import type { StatusInfo } from "./status.ts";
-import type { ContainerItem, ContainerVerdict, HostContainersResponse } from "./types.ts";
+import type { ContainerItem, ContainerSbom, ContainerVerdict, HostContainersResponse } from "./types.ts";
 
 /** Gruppen für den Filter: was der Nutzer unterscheiden will (aktuell, neues Image, neue Version, gepinnt, nicht prüfbar, Fehler). */
 export type VerdictGroup = "current" | "image" | "version" | "pinned" | "unchecked" | "error";
@@ -61,6 +61,7 @@ const UNCHECKED_REASON: Record<string, string> = {
   incomparable: "Der Tag ist keine vergleichbare Version (Datum, Hash oder Vorabversion).",
   incomplete: "Die Tag-Liste der Registry ist unvollständig; ein Vergleich wäre unsicher.",
   no_local_digest: "Lokal ist kein Registry-Digest bekannt (selbst gebaut oder nie gezogen).",
+  not_public: "Die Registry kennt dieses Image nicht oder gibt es nicht anonym heraus (selbst gebaut oder privat).",
 };
 
 export interface VerdictView {
@@ -88,8 +89,12 @@ export function verdictView(v: ContainerVerdict): VerdictView {
       return { info: chip("Gepinnt", "unknown", "pending", 5), detail: "Mit Digest festgelegt, wird bewusst nicht verglichen." };
     case "error":
       return { info: chip("Fehler", "warn", "warn", 2), detail: v.text };
+    case "no_local_digest":
+      return { info: chip("Lokal gebaut", "unknown", "pending", 4), detail: UNCHECKED_REASON.no_local_digest ?? null };
+    case "not_public":
+      return { info: chip("Nicht öffentlich", "unknown", "pending", 4), detail: UNCHECKED_REASON.not_public ?? null };
     default:
-      return { info: chip("Nicht prüfbar", "unknown", "unknown", 4), detail: UNCHECKED_REASON[v.status] ?? null };
+      return { info: chip("Nicht prüfbar", "unknown", "pending", 4), detail: UNCHECKED_REASON[v.status] ?? null };
   }
 }
 
@@ -113,4 +118,47 @@ export function dockerNotice(d: HostContainersResponse["docker"]): { title: stri
 
 export function countOutdated(items: ContainerItem[]): number {
   return items.filter((c) => matchesFilter(c.verdict, "updates")).length;
+}
+
+const STATE_LABEL: Record<string, string> = {
+  running: "Läuft",
+  exited: "Beendet",
+  created: "Erstellt",
+  paused: "Pausiert",
+  restarting: "Startet neu",
+  removing: "Wird entfernt",
+  dead: "Defekt",
+};
+
+/** Zustand des Containers laut Docker: Symbol + Text (nie nur Farbe); Neustartschleifen und defekte Container fallen auf. */
+export function stateInfo(state: string): StatusInfo {
+  const label = STATE_LABEL[state] ?? state;
+  if (state === "running") return { label, tone: "ok", icon: "ok", rank: 3 };
+  if (state === "restarting" || state === "dead") return { label, tone: "warn", icon: "warn", rank: 1 };
+  return { label, tone: "unknown", icon: "pending", rank: 4 };
+}
+
+export interface SecurityView {
+  info: StatusInfo;
+  /** Erklärung unter dem Chip. */
+  detail: string | null;
+}
+
+/**
+ * Sicherheitslage eines Containers. Ohne SBOM oder ohne bewertbare Komponenten gibt es keine Aussage, und das steht
+ * so da: nie „sauber“, wenn nur nichts geprüft wurde.
+ */
+export function securityView(sbom: ContainerSbom | null): SecurityView {
+  const chip = (label: string, tone: StatusInfo["tone"], icon: StatusInfo["icon"], rank: number): StatusInfo => ({ label, tone, icon, rank });
+  if (!sbom) return { info: chip("Kein SBOM", "unknown", "pending", 3), detail: "Zu diesem Image ist kein SBOM importiert; ohne Paketliste gibt es keine CVE-Aussage." };
+  const n = sbom.vulnerable;
+  if (n > 0) return { info: chip(n === 1 ? "1 verwundbare Komponente" : `${n} verwundbare Komponenten`, "crit", "crit", 0), detail: null };
+  if (sbom.scan_error) return { info: chip("Prüfung unvollständig", "unknown", "pending", 2), detail: sbom.scan_error };
+  if (!sbom.scanned_at) return { info: chip("Noch nicht geprüft", "unknown", "pending", 2), detail: "Das SBOM ist importiert, die OSV-Prüfung steht noch aus (Software → Inventare)." };
+  if (sbom.assessed === 0) return { info: chip("Nicht bewertbar", "unknown", "pending", 2), detail: `Keine der ${sbom.components} Komponenten ist bei OSV prüfbar (z. B. Betriebssystempakete).` };
+  const rest = sbom.components - sbom.assessed;
+  return {
+    info: chip("In OSV keine Treffer", "unknown", "pending", 2),
+    detail: `${sbom.assessed} von ${sbom.components} Komponenten bewertet${rest > 0 ? `, ${rest} nicht prüfbar` : ""}. Das ist kein Nachweis für Sicherheit.`,
+  };
 }

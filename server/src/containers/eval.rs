@@ -23,6 +23,9 @@ pub struct Base {
 pub struct PlatformFacts {
     pub status: String,
     pub config_digest: Option<String>,
+    /// Digest des Manifests der Host-Plattform. Mit dem containerd-Image-Store steht lokal dieser (oder der Index-)Digest
+    /// statt des Konfigurations-Digests in `ImageID`; beides gilt deshalb als Treffer.
+    pub manifest_digest: Option<String>,
 }
 
 /// Lokaler Stand eines Containers.
@@ -64,6 +67,8 @@ pub enum Verdict {
     Incomplete,
     /// Lokal kein Registry-Digest bekannt (lokal gebaut oder nie gezogen).
     NoLocalDigest,
+    /// Die Registry kennt das Image nicht oder lässt anonym niemanden heran: lokal gebaut oder privat. Kein Fehler.
+    NotPublic,
 }
 
 impl Verdict {
@@ -108,11 +113,17 @@ fn verdict_for(
     if kind == Kind::Incomparable {
         return Verdict::Incomparable;
     }
+    // Ohne Registry-Digest wurde das Image lokal gebaut oder nie gezogen: Die Registry kann dazu nichts sagen (und wird
+    // gar nicht erst gefragt, siehe Worker).
+    if local.repo_digests.iter().all(|d| digest_part(d).is_empty()) {
+        return Verdict::NoLocalDigest;
+    }
     let Some(base) = base else {
         return Verdict::Pending;
     };
     match base.status.as_str() {
         "deferred" => return Verdict::Deferred,
+        "not_public" => return Verdict::NotPublic,
         "ok" => {}
         _ => {
             return Verdict::Error {
@@ -159,9 +170,11 @@ fn verdict_for(
                 return match platform {
                     Some(p)
                         if p.status == "ok"
-                            && p.config_digest
-                                .as_deref()
-                                .is_some_and(|c| c == local.image_id) =>
+                            && (p.config_digest.as_deref() == Some(local.image_id)
+                                || p.manifest_digest.as_deref().is_some_and(|m| {
+                                    m == local.image_id
+                                        || local.repo_digests.iter().any(|d| digest_part(d) == m)
+                                })) =>
                     {
                         Verdict::Current
                     }
@@ -248,6 +261,7 @@ mod tests {
         let p = PlatformFacts {
             status: "ok".into(),
             config_digest: Some(CFG.into()),
+            ..PlatformFacts::default()
         };
         assert_eq!(
             evaluate(
@@ -265,6 +279,7 @@ mod tests {
         let p = PlatformFacts {
             status: "ok".into(),
             config_digest: Some(D2.into()),
+            ..PlatformFacts::default()
         };
         assert_eq!(
             evaluate(
@@ -294,6 +309,7 @@ mod tests {
         let failed = PlatformFacts {
             status: "error".into(),
             config_digest: None,
+            ..PlatformFacts::default()
         };
         assert_eq!(
             evaluate(
@@ -309,7 +325,7 @@ mod tests {
 
     #[test]
     fn fixed_versions_report_patch_minor_and_major_apart() {
-        let d: Vec<String> = vec![];
+        let d: Vec<String> = vec![format!("postgres@{D1}")];
         let mut b = Base {
             status: "ok".into(),
             ..Base::default()

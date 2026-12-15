@@ -5,7 +5,9 @@ use super::reference;
 use super::worker::{Facts, Key, VISIBLE_DAYS};
 use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
+use serde_json::Value;
 use sqlx::PgPool;
+use std::collections::HashMap;
 
 #[derive(sqlx::FromRow)]
 struct Row {
@@ -26,6 +28,123 @@ struct Row {
     last_seen: DateTime<Utc>,
 }
 
+/// Ein Fund aus dem zugeordneten SBOM (nur das, was die Liste zeigt).
+#[derive(Serialize, Clone)]
+pub struct SbomFinding {
+    pub id: String,
+    pub package: String,
+    pub version: Option<String>,
+    pub url: Option<String>,
+}
+
+/// Sicherheitslage eines Containers aus einem importierten SBOM (Inventar der Art „container“ mit passender Image-
+/// Angabe). Ohne SBOM gibt es keine Aussage: patchwatch liest keine Pakete aus Images und zieht keine Images.
+#[derive(Serialize, Clone)]
+pub struct SbomView {
+    pub label: String,
+    pub components: i64,
+    /// Komponenten, für die die OSV-Prüfung eine Aussage hat (Fund oder „keine bekannten Meldungen“). Der Rest, etwa
+    /// Betriebssystempakete, wurde nicht bewertet; das ist kein „sauber“.
+    pub assessed: i64,
+    pub vulnerable: i64,
+    pub scanned_at: Option<DateTime<Utc>>,
+    pub scan_error: Option<String>,
+    pub findings: Vec<SbomFinding>,
+}
+
+#[derive(sqlx::FromRow)]
+struct SbomRow {
+    id: i64,
+    host_id: i64,
+    identity: String,
+    label: String,
+    scanned_at: Option<DateTime<Utc>>,
+    scan_error: Option<String>,
+    components: i64,
+    assessed: i64,
+    vulnerable: i64,
+}
+
+/// Schlüssel zum Zuordnen: Registry/Repository:Tag nach den Docker-Regeln (`nginx` = `docker.io/library/nginx:latest`).
+fn match_key(image: &str) -> String {
+    // Mit Digest angegeben (`repo@sha256:…`): der Digest allein ist die Identität (er legt den Inhalt fest).
+    if let Some((_, d)) = image.trim().rsplit_once('@') {
+        return format!("digest:{}", d.to_lowercase());
+    }
+    match reference::parse(image) {
+        Some(p) if p.digest.is_none() => format!(
+            "{}/{}:{}",
+            p.registry,
+            p.repository,
+            p.tag.as_deref().unwrap_or("latest")
+        ),
+        _ => image.trim().to_lowercase(),
+    }
+}
+
+/// Importierte Container-SBOMs je Host, nach Image-Schlüssel (ein Bündel Abfragen für alle Container).
+async fn sboms(
+    pool: &PgPool,
+    host: Option<i64>,
+) -> sqlx::Result<HashMap<(i64, String), SbomView>> {
+    let rows: Vec<SbomRow> = sqlx::query_as(
+        "SELECT i.id, i.host_id, i.identity, i.label, i.scanned_at, i.scan_error, \
+                count(c.id) AS components, \
+                count(c.id) FILTER (WHERE c.assessment IN ('vulnerable', 'no_known_findings')) AS assessed, \
+                count(c.id) FILTER (WHERE c.assessment = 'vulnerable') AS vulnerable \
+         FROM software_inventories i LEFT JOIN software_components c ON c.inventory_id = i.id \
+         WHERE i.kind = 'container' AND i.identity IS NOT NULL AND ($1::bigint IS NULL OR i.host_id = $1) \
+         GROUP BY i.id",
+    )
+    .bind(host)
+    .fetch_all(pool)
+    .await?;
+    if rows.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
+    // Funde aller betroffenen Komponenten; je Inventar höchstens 200, die Zahl (`vulnerable`) bleibt die wahre.
+    let found: Vec<(i64, String, Option<String>, Value)> = sqlx::query_as(
+        "SELECT c.inventory_id, c.name, c.version, c.findings FROM software_components c \
+         WHERE c.inventory_id = ANY($1) AND c.assessment = 'vulnerable' ORDER BY c.inventory_id, c.name",
+    )
+    .bind(&ids)
+    .fetch_all(pool)
+    .await?;
+    let mut per: HashMap<i64, Vec<SbomFinding>> = HashMap::new();
+    for (inv, package, version, findings) in found {
+        let list = per.entry(inv).or_default();
+        for f in findings.as_array().into_iter().flatten() {
+            let Some(id) = f.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            if list.len() < 200 {
+                list.push(SbomFinding {
+                    id: id.to_owned(),
+                    package: package.clone(),
+                    version: version.clone(),
+                    url: f.get("url").and_then(Value::as_str).map(str::to_owned),
+                });
+            }
+        }
+    }
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let view = SbomView {
+                label: r.label,
+                components: r.components,
+                assessed: r.assessed,
+                vulnerable: r.vulnerable,
+                scanned_at: r.scanned_at,
+                scan_error: r.scan_error,
+                findings: per.remove(&r.id).unwrap_or_default(),
+            };
+            ((r.host_id, match_key(&r.identity)), view)
+        })
+        .collect())
+}
+
 #[derive(Serialize)]
 pub struct ContainerView {
     pub host_id: i64,
@@ -43,6 +162,8 @@ pub struct ContainerView {
     pub checked_at: Option<DateTime<Utc>>,
     /// Nur zum Kopieren; wird nie ausgeführt.
     pub command: Option<String>,
+    /// Sicherheitslage aus einem importierten SBOM; leer, wenn keines zum Image passt.
+    pub sbom: Option<SbomView>,
     /// Ausgangspunkt für Gruppierung und Benachrichtigung; nicht Teil der Antwort.
     #[serde(skip)]
     pub key: Option<Key>,
@@ -65,6 +186,7 @@ pub async fn load(
     .fetch_all(pool)
     .await?;
     let facts = Facts::load(pool).await?;
+    let sboms = sboms(pool, host).await?;
     Ok(rows
         .into_iter()
         .map(|r| {
@@ -93,6 +215,15 @@ pub async fn load(
                 .is_update()
                 .then(|| compose_command(r.compose_service.as_deref()))
                 .flatten();
+            // Zuerst über Image:Tag, dann über einen der lokalen Digests des Images.
+            let sbom = sboms
+                .get(&(r.host_id, match_key(&r.image_ref)))
+                .or_else(|| {
+                    r.repo_digests
+                        .iter()
+                        .find_map(|d| sboms.get(&(r.host_id, match_key(d))))
+                })
+                .cloned();
             ContainerView {
                 host_id: r.host_id,
                 host_name: r.host_name,
@@ -107,6 +238,7 @@ pub async fn load(
                 verdict,
                 checked_at: base.map(|b| b.1),
                 command,
+                sbom,
                 key,
             }
         })

@@ -13,14 +13,14 @@ use axum::Json;
 use chrono::{Duration, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 /// Mindestabstand zwischen zwei manuellen Prüfungen derselben Referenz.
 const MIN_RECHECK: Duration = Duration::minutes(5);
 
 /// Container eines Hosts mit Bewertung. Ohne aktivierte Docker-Erfassung (`docker: null`) gibt es keine Container.
 pub async fn host_containers(
-    _: Authed<authz::p::ContainersRead>,
+    user: Authed<authz::p::ContainersRead>,
     State(st): State<AppState>,
     Path(id): Path<i64>,
 ) -> ApiResult<Json<Value>> {
@@ -36,7 +36,8 @@ pub async fn host_containers(
     .fetch_optional(&st.pool)
     .await?;
     let (state, reason, checked) = head.ok_or(ApiError::NotFound)?;
-    let items = view::load(&st.pool, Some(id), Utc::now()).await?;
+    let mut items = view::load(&st.pool, Some(id), Utc::now()).await?;
+    hide_findings(&mut items, user.0.can(authz::Permission::CvesRead));
     let outdated = items.iter().filter(|c| c.verdict.is_update()).count();
     Ok(Json(json!({
         "docker": state.map(|s| json!({"state": s, "reason": reason, "checked_at": checked})),
@@ -48,71 +49,77 @@ pub async fn host_containers(
 #[derive(Deserialize)]
 pub struct OverviewQuery {
     q: Option<String>,
-    /// `1` = nur Images mit neuerem Stand.
+    /// `1` = nur Container mit neuerem Image oder neuer Version.
     update: Option<u8>,
+    /// `1` = nur Container mit bekannten CVEs aus einem zugeordneten SBOM.
+    cve: Option<u8>,
+    /// `1` = nur laufende Container.
+    running: Option<u8>,
     limit: Option<usize>,
     offset: Option<usize>,
 }
 
-/// Container über alle Hosts, nach Image gruppiert (Updates zuerst).
+/// Ohne `cves.read` bleiben die Funde aus dem SBOM verborgen (wie auf der Software-Seite).
+fn hide_findings(items: &mut [ContainerView], visible: bool) {
+    if !visible {
+        for c in items {
+            c.sbom = None;
+        }
+    }
+}
+
+/// Alle Container aller Hosts (Probleme zuerst: CVEs, dann neuere Images, dann laufende), mit Zählern für die Köpfe der
+/// Seite. Die Zähler gelten für die Suche, nicht für die Filter, damit die Knöpfe ihre Zahl behalten.
 pub async fn overview(
-    _: Authed<authz::p::ContainersRead>,
+    user: Authed<authz::p::ContainersRead>,
     State(st): State<AppState>,
     Query(q): Query<OverviewQuery>,
 ) -> ApiResult<Json<Value>> {
-    let all = view::load(&st.pool, None, Utc::now()).await?;
+    let mut all = view::load(&st.pool, None, Utc::now()).await?;
+    hide_findings(&mut all, user.0.can(authz::Permission::CvesRead));
     let needle =
         q.q.as_deref()
             .map(str::trim)
             .filter(|t| !t.is_empty())
             .map(str::to_lowercase);
-    let mut groups: BTreeMap<String, Vec<&ContainerView>> = BTreeMap::new();
-    for c in &all {
-        let hit = needle.as_ref().is_none_or(|n| {
+    all.retain(|c| {
+        needle.as_ref().is_none_or(|n| {
             [&c.image, &c.name, &c.host_name]
                 .iter()
                 .any(|f| f.to_lowercase().contains(n))
-        });
-        if hit {
-            groups.entry(c.image.clone()).or_default().push(c);
-        }
-    }
-    let mut items: Vec<Value> = groups
-        .into_iter()
-        .map(|(image, cs)| {
-            let updates = cs.iter().filter(|c| c.verdict.is_update()).count();
-            // Aussage des Images: der erste Container mit Update, sonst der erste.
-            let lead = cs.iter().find(|c| c.verdict.is_update()).unwrap_or(&cs[0]);
-            let hosts: BTreeSet<i64> = cs.iter().map(|c| c.host_id).collect();
-            json!({
-                "image": image,
-                "verdict": lead.verdict,
-                "checked_at": lead.checked_at,
-                "updates": updates,
-                "hosts": hosts.len(),
-                "containers": cs,
-            })
         })
-        .collect();
-    if q.update == Some(1) {
-        items.retain(|i| i["updates"].as_u64().unwrap_or(0) > 0);
-    }
-    // Updates zuerst, dann nach Image (die Gruppierung liefert schon Bildnamen in Reihenfolge).
-    items.sort_by_key(|i| std::cmp::Reverse(i["updates"].as_u64().unwrap_or(0)));
-    let total = items.len();
-    let outdated = items
-        .iter()
-        .filter(|i| i["updates"].as_u64().unwrap_or(0) > 0)
-        .count();
+    });
+    let vulnerable = |c: &ContainerView| c.sbom.as_ref().is_some_and(|s| s.vulnerable > 0);
+    let running = |c: &ContainerView| c.state == "running";
+    let hosts: BTreeSet<i64> = all.iter().map(|c| c.host_id).collect();
+    let counts = json!({
+        "all": all.len(),
+        "running": all.iter().filter(|c| running(c)).count(),
+        "updates": all.iter().filter(|c| c.verdict.is_update()).count(),
+        "vulnerable": all.iter().filter(|c| vulnerable(c)).count(),
+        "without_sbom": all.iter().filter(|c| c.sbom.is_none()).count(),
+        "hosts": hosts.len(),
+    });
+    all.retain(|c| {
+        (q.update != Some(1) || c.verdict.is_update())
+            && (q.cve != Some(1) || vulnerable(c))
+            && (q.running != Some(1) || running(c))
+    });
+    all.sort_by_key(|c| {
+        (
+            std::cmp::Reverse(vulnerable(c)),
+            std::cmp::Reverse(c.verdict.is_update()),
+            std::cmp::Reverse(running(c)),
+        )
+    });
+    let total = all.len();
     let limit = q.limit.unwrap_or(50).clamp(1, 200);
-    let items: Vec<Value> = items
+    let items: Vec<ContainerView> = all
         .into_iter()
         .skip(q.offset.unwrap_or(0))
         .take(limit)
         .collect();
-    Ok(Json(
-        json!({ "items": items, "total": total, "outdated_images": outdated }),
-    ))
+    Ok(Json(json!({ "items": items, "total": total, "counts": counts })))
 }
 
 #[derive(Deserialize)]

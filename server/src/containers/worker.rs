@@ -49,7 +49,8 @@ pub type Key = (String, String, String);
 async fn wanted(pool: &PgPool, now: DateTime<Utc>) -> sqlx::Result<BTreeMap<Key, Vec<Wanted>>> {
     let rows: Vec<Wanted> = sqlx::query_as(
         "SELECT DISTINCT c.image_ref, c.repo_digests, c.os, c.arch, c.variant FROM host_containers c \
-         JOIN hosts h ON h.id = c.host_id WHERE c.last_seen > $1 AND h.docker_state = 'ok' AND c.image_ref <> ''",
+         JOIN hosts h ON h.id = c.host_id WHERE c.last_seen > $1 AND h.docker_state = 'ok' AND c.image_ref <> '' \
+         AND cardinality(c.repo_digests) > 0",
     )
     .bind(now - Duration::days(VISIBLE_DAYS))
     .fetch_all(pool)
@@ -344,11 +345,18 @@ pub async fn run_due(
                 if matches!(e, RegError::Throttled { .. }) {
                     throttled.insert(key.0.clone());
                 }
+                // Nicht gefunden oder kein anonymer Zugriff: meist ein lokal gebautes oder privates Image. Das ist kein
+                // Fehler der Registry und wird nicht alle 30 Minuten wiederholt (spart Abrufe), sondern im normalen Takt.
+                let status = if matches!(e, RegError::NotFound | RegError::Unauthorized) {
+                    "not_public"
+                } else {
+                    "error"
+                };
                 store_base(
                     pool,
                     key,
                     now,
-                    "error",
+                    status,
                     Some(&e.text()),
                     None,
                     None,
@@ -391,13 +399,14 @@ struct FactRow {
     newest_major: Option<String>,
     tags_incomplete: bool,
     platform_config_digest: Option<String>,
+    platform_digest: Option<String>,
 }
 
 impl Facts {
     pub async fn load(pool: &PgPool) -> sqlx::Result<Self> {
         let rows: Vec<FactRow> = sqlx::query_as(
             "SELECT registry, repository, tag, platform, checked_at, status, error, registry_digest, manifest_kind, \
-             newest_patch, newest_minor, newest_major, tags_incomplete, platform_config_digest FROM container_image_checks",
+             newest_patch, newest_minor, newest_major, tags_incomplete, platform_config_digest, platform_digest FROM container_image_checks",
         )
         .fetch_all(pool)
         .await?;
@@ -421,6 +430,7 @@ impl Facts {
                     platform: PlatformFacts {
                         status: r.status,
                         config_digest: r.platform_config_digest,
+                        manifest_digest: r.platform_digest,
                     },
                     checked_at: r.checked_at,
                 };

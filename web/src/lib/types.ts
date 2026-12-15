@@ -477,10 +477,30 @@ export interface PackageOverviewRow {
 
 /** Bewertung eines Containers (`status` benennt die Art; siehe README „Bewertungsregeln“). */
 export type ContainerVerdict =
-  | { status: "pinned" | "unsupported" | "pending" | "deferred" | "current" | "incomparable" | "incomplete" | "no_local_digest" }
+  | { status: "pinned" | "unsupported" | "pending" | "deferred" | "current" | "incomparable" | "incomplete" | "no_local_digest" | "not_public" }
   | { status: "error"; text: string }
   | { status: "update_available"; platform_confirmed: boolean }
   | { status: "newer_version"; patch: string | null; minor: string | null; major: string | null };
+
+/** Fund aus dem zugeordneten SBOM eines Containers. */
+export interface ContainerFinding {
+  id: string;
+  package: string;
+  version: string | null;
+  url: string | null;
+}
+
+/** Sicherheitslage aus einem importierten SBOM (Art „container“, passende Image-Angabe). */
+export interface ContainerSbom {
+  label: string;
+  components: number;
+  /** Komponenten mit Aussage (Fund oder „keine bekannten Meldungen“); der Rest wurde nicht bewertet. */
+  assessed: number;
+  vulnerable: number;
+  scanned_at: string | null;
+  scan_error: string | null;
+  findings: ContainerFinding[];
+}
 
 export interface ContainerItem {
   host_id: number;
@@ -497,6 +517,8 @@ export interface ContainerItem {
   checked_at: string | null;
   /** Nur zum Kopieren; patchwatch führt ihn nie aus. */
   command: string | null;
+  /** `null`: kein SBOM zu diesem Image importiert (oder keine Berechtigung `cves.read`). */
+  sbom: ContainerSbom | null;
 }
 
 /** `GET /hosts/{id}/containers`; `docker` ist `null`, wenn die Erfassung auf dem Host nicht aktiviert ist. */
@@ -506,18 +528,9 @@ export interface HostContainersResponse {
   outdated: number;
 }
 
-/** `GET /containers`: ein Eintrag je Image. */
-export interface ContainerImageGroup {
-  image: string;
-  verdict: ContainerVerdict;
-  checked_at: string | null;
-  updates: number;
-  hosts: number;
-  containers: ContainerItem[];
-}
-
+/** `GET /containers`: alle Container (Probleme zuerst); die Zähler gelten für die Suche, nicht für die Filter. */
 export interface ContainersOverview {
-  items: ContainerImageGroup[];
+  items: ContainerItem[];
   total: number;
-  outdated_images: number;
+  counts: { all: number; running: number; updates: number; vulnerable: number; without_sbom: number; hosts: number };
 }

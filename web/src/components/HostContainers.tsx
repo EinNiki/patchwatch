@@ -7,15 +7,18 @@ import { toast } from "@/lib/toastStore";
 import { can } from "@/lib/roles";
 import { useAuth } from "@/components/AuthProvider";
 import { Button } from "@/components/Controls";
+import { ContainerDialog } from "@/components/ContainerDialog";
+import { ContainerSecurity } from "@/components/ContainerSecurity";
 import { ContainerVerdict } from "@/components/ContainerVerdict";
+import { StatusBadge } from "@/components/StatusBadge";
 import { FilterGroup } from "@/components/FilterGroup";
 import { NavIcon, Icon } from "@/components/Icons";
 import { SectionHeader } from "@/components/PageHeader";
 import { Empty, ErrorNote, Loading } from "@/components/States";
 import { Mono } from "@/components/Version";
 import { RelTime } from "@/components/RelTime";
-import { FILTER_OPTIONS, dockerNotice, matchesFilter, type ContainerFilter } from "@/lib/containers";
-import type { HostContainersResponse } from "@/lib/types";
+import { FILTER_OPTIONS, dockerNotice, matchesFilter, stateInfo, type ContainerFilter } from "@/lib/containers";
+import type { ContainerItem, HostContainersResponse } from "@/lib/types";
 
 /** Reiter „Container“ der Host-Seite: Container mit Image, Status und der Bewertung gegen die Registry. Nur Anzeige. */
 export function HostContainers({ hostId }: { hostId: number }) {
@@ -23,7 +26,8 @@ export function HostContainers({ hostId }: { hostId: number }) {
   const canCheck = can(me.permissions, "containers.check");
   const [filter, setFilter] = useState<ContainerFilter>("all");
   const [busy, setBusy] = useState(false);
-  const list = useApi<HostContainersResponse>(`/hosts/${hostId}/containers`, 0, ["report_received"], undefined, { keepPrevious: true });
+  const [popout, setPopout] = useState<ContainerItem | null>(null);
+  const list = useApi<HostContainersResponse>(`/hosts/${hostId}/containers`, 0, ["report_received", "software_inventory"], undefined, { keepPrevious: true });
   const data = list.data;
   const notice = data ? dockerNotice(data.docker) : null;
   const rows = (data?.items ?? []).filter((c) => matchesFilter(c.verdict, filter));
@@ -44,6 +48,7 @@ export function HostContainers({ hostId }: { hostId: number }) {
 
   return (
     <section aria-labelledby="ctr-h" className="min-w-0">
+      <ContainerDialog item={popout} onClose={() => setPopout(null)} />
       <SectionHeader
         id="ctr-h"
         title="Container"
@@ -101,7 +106,8 @@ export function HostContainers({ hostId }: { hostId: number }) {
                     <th scope="col"><span className="th-pad">Container</span></th>
                     <th scope="col"><span className="th-pad">Image</span></th>
                     <th scope="col"><span className="th-pad">Status</span></th>
-                    <th scope="col"><span className="th-pad">Prüfung</span></th>
+                    <th scope="col"><span className="th-pad">Version</span></th>
+                    <th scope="col"><span className="th-pad">Sicherheit</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -119,11 +125,14 @@ export function HostContainers({ hostId }: { hostId: number }) {
                         <Mono>{c.image}</Mono>
                       </td>
                       <td data-label="Status">
-                        {c.state}
-                        {c.status_text ? <span className="block text-xs text-fg3">{c.status_text}</span> : null}
+                        <StatusBadge info={stateInfo(c.state)} />
+                        {c.status_text ? <span className="mt-1 block text-xs text-fg3">{c.status_text}</span> : null}
                       </td>
-                      <td data-label="Prüfung" className="stacked:flex-[1_0_100%]">
+                      <td data-label="Version" className="stacked:flex-[1_0_100%]">
                         <ContainerVerdict verdict={c.verdict} checkedAt={c.checked_at} command={c.command} />
+                      </td>
+                      <td data-label="Sicherheit" className="stacked:flex-[1_0_100%]">
+                        <ContainerSecurity item={c} onOpen={setPopout} />
                       </td>
                     </tr>
                   ))}

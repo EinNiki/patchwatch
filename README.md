@@ -329,10 +329,16 @@ Drosselung; Aussagen zu deren Grenzen werden nicht gemacht.
 
 - **Rechte:** `containers.read` (ansehen) und `containers.check` (Prüfung anstoßen, setzt `containers.read` voraus); Vorlagen:
   Nur Lesen = ansehen, Betreiber = ansehen und prüfen, Administrator = alles.
-- **Oberfläche:** Host-Seite → Reiter **Container**, Menüpunkt **Container** (nach Image gruppiert, „nur mit Update“), in der
+- **Oberfläche:** Host-Seite → Reiter **Container**, Menüpunkt **Container** (alle Container mit Zustand, Version und CVEs; Filter laufend, mit Update, mit CVEs), in der
   Hostliste die Zeile „Container: n veraltet“ (nur bei aktiver Erfassung). Zum Aktualisieren zeigt die Oberfläche **nur Text**
   zum Kopieren: `docker compose pull <Dienst> && docker compose up -d <Dienst>` (Dienstname gegen `^[A-Za-z0-9._-]{1,64}$`
   geprüft). patchwatch zieht nie ein Image und startet, stoppt oder ändert nie einen Container.
+- **CVEs zu Containern:** Die Docker-Schnittstelle liefert nur Namen und Versionen, nicht die Pakete im Image; patchwatch
+  liest keine Pakete aus Images. Eine CVE-Aussage gibt es deshalb für Container, zu denen ein **SBOM importiert** ist
+  (Software → SBOM importieren, Art „Docker-Image“, Image-Angabe wie `nginx:1.27`; die Zuordnung geht über Host und
+  Image-Angabe). Die Liste zeigt die Funde der OSV-Prüfung; Komponenten, die OSV so nicht prüfen kann (z. B. Betriebssystempakete),
+  stehen als „nicht prüfbar“, nie als „sauber“. Ohne SBOM steht „Kein SBOM“. Images, die lokal gebaut wurden (ohne Registry-Digest),
+  werden nicht bei der Registry angefragt und als „Lokal gebaut“ gezeigt.
 - **Ereignis „Neues Image verfügbar“:** einmal je Image und neuem Stand, **standardmäßig aus**.
 - **Bewertungsregeln:** Container-Aussagen sind Hinweise und ändern **keinen** Host-Status und keine CVE-Bewertung. Docker-Daten
   sind sichtbar, solange der Host sie in den letzten 7 Tagen gemeldet hat; nichts wird gelöscht (Migration 0028 ist additiv).

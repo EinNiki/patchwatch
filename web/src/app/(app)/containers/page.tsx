@@ -2,111 +2,165 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { api } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { useDebounced } from "@/lib/useDebounced";
+import { toast } from "@/lib/toastStore";
+import { can } from "@/lib/roles";
+import { stateInfo, verdictView } from "@/lib/containers";
+import { useAuth } from "@/components/AuthProvider";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/Controls";
-import { ContainerVerdict } from "@/components/ContainerVerdict";
+import { ContainerDialog } from "@/components/ContainerDialog";
+import { ContainerSecurity } from "@/components/ContainerSecurity";
 import { FilterGroup } from "@/components/FilterGroup";
+import { NavIcon } from "@/components/Icons";
+import { RelTime } from "@/components/RelTime";
+import { StatusBadge } from "@/components/StatusBadge";
 import { Empty, ErrorNote, Loading } from "@/components/States";
 import { Mono } from "@/components/Version";
-import type { ContainersOverview } from "@/lib/types";
+import type { ContainerItem, ContainersOverview } from "@/lib/types";
 
 const PAGE = 50;
-const FILTERS = [
-  { id: "all", label: "Alle" },
-  { id: "updates", label: "Nur mit Update" },
-] as const;
-type Filter = (typeof FILTERS)[number]["id"];
+type Filter = "all" | "running" | "updates" | "cve";
 
-/** Container über alle Hosts, nach Image gruppiert (Images mit neuerem Stand zuerst). Nur Anzeige. */
+/** Alle Docker-Container aller Hosts mit Zustand, Version gegen die Registry und CVEs aus zugeordneten SBOMs. Nur Anzeige. */
 export default function ContainersPage() {
+  const { me } = useAuth();
+  const canCheck = can(me.permissions, "containers.check");
   const [filter, setFilter] = useState<Filter>("all");
   const [text, setText] = useState("");
   const q = useDebounced(text.trim(), 250);
   const [limit, setLimit] = useState(PAGE);
-  const path = `/containers?limit=${limit}${filter === "updates" ? "&update=1" : ""}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
-  const list = useApi<ContainersOverview>(path, 0, ["report_received"], undefined, { keepPrevious: true });
+  const [popout, setPopout] = useState<ContainerItem | null>(null);
+  const [busy, setBusy] = useState(false);
+  const flags = filter === "running" ? "&running=1" : filter === "updates" ? "&update=1" : filter === "cve" ? "&cve=1" : "";
+  const path = `/containers?limit=${limit}${flags}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
+  const list = useApi<ContainersOverview>(path, 60_000, ["report_received", "software_inventory"], undefined, { keepPrevious: true });
   const rows = list.data?.items ?? [];
   const rest = (list.data?.total ?? 0) - rows.length;
+  const c = list.data?.counts;
   const reset = () => setLimit(PAGE);
+
+  async function check() {
+    setBusy(true);
+    try {
+      const r = await api.post<{ started: number; skipped_recent: number }>("/containers/check", {}, { what: "Prüfung konnte nicht angestoßen werden" });
+      if (r.started > 0) toast.success("Prüfung angestoßen. Das Ergebnis erscheint in wenigen Minuten.");
+      else toast.info("Nichts angestoßen: alle Images wurden in den letzten 5 Minuten geprüft oder sind nicht prüfbar.");
+      await list.reload();
+    } catch {
+      /* Der API-Client hat den Fehler als Toast gemeldet. */
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const options = [
+    { id: "all", label: c ? `Alle (${c.all})` : "Alle" },
+    { id: "running", label: c ? `Laufend (${c.running})` : "Laufend" },
+    { id: "updates", label: c ? `Mit Update (${c.updates})` : "Mit Update" },
+    { id: "cve", label: c ? `Mit CVEs (${c.vulnerable})` : "Mit CVEs" },
+  ] as const;
 
   return (
     <>
       <PageHeader
         title="Container"
-        count={list.data ? list.data.total.toLocaleString("de-DE") : undefined}
-        description="Docker-Container aller Hosts mit aktivierter Erfassung. Die Image-Versionen prüft der Server bei den Registries; patchwatch zieht nie ein Image und startet nie einen Container."
+        count={c ? `${c.all} auf ${c.hosts} ${c.hosts === 1 ? "Host" : "Hosts"} · ${c.running} laufen · ${c.updates} mit neuerem Stand · ${c.vulnerable} mit CVEs` : undefined}
       />
+      <ContainerDialog item={popout} onClose={() => setPopout(null)} />
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <label className="flex max-w-full items-center gap-2 text-xs text-fg2">
-          <span className="sr-only">Container und Images durchsuchen</span>
-          <input
-            type="search"
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value);
-              reset();
-            }}
-            placeholder="Image, Container oder Host suchen"
-            aria-label="Container und Images durchsuchen"
-            className="min-h-8 w-64 max-w-full rounded-[3px] border border-control bg-sunk px-2 py-1 text-sm text-fg placeholder:text-fg3 max-md:min-h-11"
-          />
-        </label>
+        <input
+          type="search"
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            reset();
+          }}
+          placeholder="Container, Image oder Host suchen"
+          aria-label="Container durchsuchen"
+          className="min-h-8 w-64 max-w-full rounded-[3px] border border-control bg-sunk px-2 py-1 text-sm text-fg placeholder:text-fg3 max-md:min-h-11"
+        />
         <FilterGroup
-          label="Imagefilter"
-          options={FILTERS}
+          label="Containerfilter"
+          options={options}
           value={filter}
           onChange={(f) => {
             setFilter(f);
             reset();
           }}
         />
+        {canCheck ? (
+          <Button className="ml-auto" onClick={() => void check()} busy={busy} title="Image-Versionen jetzt bei den Registries prüfen">
+            {busy ? null : <NavIcon name="refresh" />}
+            Jetzt prüfen
+          </Button>
+        ) : null}
       </div>
       {list.error && !list.data ? <ErrorNote message={list.error} /> : null}
       {!list.data ? (
         list.error ? null : <Loading what="Container" />
       ) : rows.length === 0 ? (
-        <Empty title={filter === "updates" && !q ? "Keine Images mit neuerem Stand" : "Keine Container gefunden"}>
-          {filter === "updates" && !q
-            ? "Für alle gemeldeten Container ist kein neuerer Stand bekannt."
-            : "Es meldet noch kein Host Container. Die Erfassung ist pro Host ausdrücklich einzuschalten (Abschnitt „Docker-Container“ der README)."}
+        <Empty title={filter === "all" && !q ? "Keine Container gefunden" : "Keine passenden Container"}>
+          {filter === "all" && !q
+            ? "Es meldet noch kein Host Container. Die Erfassung ist pro Host ausdrücklich einzuschalten (Abschnitt „Docker-Container“ der README)."
+            : "Für diese Suche und diesen Filter gibt es keine Container."}
         </Empty>
       ) : (
         <div className="@container/tbl max-lg:overflow-x-auto">
           <table className="tbl stack">
-            <caption>Images und ihre Container</caption>
+            <caption>Docker-Container</caption>
             <thead>
               <tr>
-                <th scope="col"><span className="th-pad">Image</span></th>
                 <th scope="col"><span className="th-pad">Container</span></th>
-                <th scope="col"><span className="th-pad">Prüfung</span></th>
+                <th scope="col"><span className="th-pad">Image</span></th>
+                <th scope="col"><span className="th-pad">Zustand</span></th>
+                <th scope="col"><span className="th-pad">Version</span></th>
+                <th scope="col"><span className="th-pad">Sicherheit</span></th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((g) => (
-                <tr key={g.image}>
-                  <td className="cell-primary">
-                    <Mono>{g.image}</Mono>
-                  </td>
-                  <td data-label="Container" className="stacked:flex-[1_0_100%]">
-                    <span className="block text-xs text-fg2">
-                      {g.containers.length} Container auf {g.hosts} {g.hosts === 1 ? "Host" : "Hosts"}
-                      {g.updates > 0 ? `, ${g.updates} mit neuerem Stand` : ""}
-                    </span>
-                    <ul className="mt-0.5 flex flex-col gap-0.5 text-sm">
-                      {g.containers.map((c) => (
-                        <li key={`${c.host_id}/${c.name}`}>
-                          <Link href={`/hosts/${c.host_id}?tab=container`}>{c.host_name}</Link> <span className="text-fg3">·</span> <Mono>{c.name}</Mono>
-                        </li>
-                      ))}
-                    </ul>
-                  </td>
-                  <td data-label="Prüfung" className="stacked:flex-[1_0_100%]">
-                    <ContainerVerdict verdict={g.verdict} checkedAt={g.checked_at} />
-                  </td>
-                </tr>
-              ))}
+              {rows.map((it) => {
+                const v = verdictView(it.verdict);
+                return (
+                  <tr key={`${it.host_id}/${it.name}`}>
+                    <td className="cell-primary">
+                      <Mono className="whitespace-nowrap font-medium">{it.name}</Mono>
+                      <span className="block whitespace-nowrap text-xs text-fg3">
+                        <Link href={`/hosts/${it.host_id}?tab=container`}>{it.host_name}</Link>
+                        {it.compose_service ? <> · {it.compose_service}</> : null}
+                      </span>
+                    </td>
+                    <td data-label="Image" className="stacked:flex-[1_0_100%]">
+                      <Mono className="break-all">{it.image}</Mono>
+                    </td>
+                    <td data-label="Zustand">
+                      <StatusBadge info={stateInfo(it.state)} />
+                    </td>
+                    <td data-label="Version" className="stacked:flex-[1_0_100%]">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <StatusBadge info={v.info} />
+                        {it.command ? (
+                          <Button size="icon" className="w-auto! min-w-10 px-2!" aria-haspopup="dialog" aria-label={`Befehl zum Aktualisieren von ${it.name} anzeigen`} title="Befehl zum Aktualisieren anzeigen" onClick={() => setPopout(it)}>
+                            Befehl
+                          </Button>
+                        ) : null}
+                      </div>
+                      {it.checked_at ? (
+                        <span className="block text-xs text-fg3">
+                          geprüft <RelTime iso={it.checked_at} />
+                        </span>
+                      ) : v.detail ? (
+                        <span className="block max-w-[28ch] text-xs text-fg3">{v.detail}</span>
+                      ) : null}
+                    </td>
+                    <td data-label="Sicherheit" className="stacked:flex-[1_0_100%]">
+                      <ContainerSecurity item={it} onOpen={setPopout} />
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
           {rest > 0 ? (
@@ -116,6 +170,10 @@ export default function ContainersPage() {
           ) : null}
         </div>
       )}
+      <p className="mt-3 text-xs text-fg3">
+        Die Image-Versionen prüft der Server bei den Registries (Docker Hub, ghcr.io, quay.io); patchwatch zieht nie ein Image und startet nie einen Container.
+        CVEs gibt es für Container mit importiertem SBOM, und nur für Komponenten, die bei OSV prüfbar sind. Fehlende Meldungen sind kein Nachweis für Sicherheit.
+      </p>
     </>
   );
 }
