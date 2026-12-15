@@ -893,7 +893,9 @@ summary {
    Textcursor (Pfeil statt I-Balken). Das gilt auch in allen Fenstern. Markierbar bleiben nur Eingabefelder und ausdrücklich
    gekennzeichnete Stellen (`data-selectable`: Befehle und Token mit Kopier-Symbol, Ausgaben von Checks). Links behalten ihren
    Zeigefinger (die Browser-Vorgabe für Links ist spezifischer). Wegziehen ist zusätzlich gesperrt (`NoDrag`). */
-html {
+html,
+/* <dialog> bringt von sich aus user-select: text mit (Browser-Vorgabe), das würde in jedem Fenster alles markierbar machen. */
+dialog {
   -webkit-user-select: none;
   user-select: none;
   cursor: default;
