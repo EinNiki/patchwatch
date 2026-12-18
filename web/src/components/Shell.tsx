@@ -205,27 +205,32 @@ function useVisibleNav(): Item[] {
   return NAV.filter((n) => (!n.needs || (me.permissions ?? []).includes(n.needs)) && (n.href !== "/dashboards" || grafana) && areaVisible(n.href, areas));
 }
 
-/** Suche (öffnet die Suche, Strg+K) und Glocke mit Meldungen. Breit: Suchfeld und Glocke in einer Zeile; Rail: nur Symbole. */
+/**
+ * Suche (öffnet die Suche, Strg+K): breit ein ruhiges Feld über die ganze Breite mit Tastenkürzel. In der Rail nur das
+ * Symbol und darunter die Glocke (breit sitzt die Glocke im Kopf der Leiste).
+ */
 function Tools({ onSearch }: { onSearch: () => void }) {
   const t = useT();
   const key = useShortcutLabel();
   return (
-    <div className="mb-3 flex items-center gap-1.5 px-2 rail:flex-col rail:gap-1">
-      <div className="group/item relative min-w-0 flex-1 rail:flex-none">
+    <div className="mb-3 px-2 rail:flex rail:flex-col rail:items-center rail:gap-1">
+      <div className="group/item relative">
         <button
           type="button"
           onClick={onSearch}
           aria-label={t("shell.search.open")}
           aria-keyshortcuts="Control+K Meta+K"
-          className="flex min-h-9 w-full items-center gap-2 rounded-sm border border-line bg-sunk px-2.5 text-[13px] text-fg3 hover:border-control hover:text-fg2 max-md:min-h-11 rail:size-9 rail:justify-center rail:px-0"
+          className="flex h-9 w-full items-center gap-2 rounded-md border border-line bg-sunk/60 px-2.5 text-[13px] text-fg3 transition-colors duration-(--dur-1) hover:border-control hover:text-fg2 max-md:h-11 rail:size-9 rail:justify-center rail:border-transparent rail:bg-transparent rail:px-0 rail:hover:bg-sunk"
         >
           <NavIcon name="search" />
           <span className="min-w-0 flex-1 truncate text-left rail:hidden">{t("shell.search.label")}</span>
-          <kbd aria-hidden="true" className="font-sans text-[11px] text-fg3 rail:hidden max-md:hidden">{key}</kbd>
+          <kbd aria-hidden="true" className="rounded-xs border border-line bg-surface px-1.5 py-px font-sans text-[11px] leading-4 text-fg3 rail:hidden max-md:hidden">{key}</kbd>
         </button>
         <RailTip>{`${t("shell.search.label")} (${key})`}</RailTip>
       </div>
-      <AlertsBell />
+      <div className="hidden rail:block">
+        <AlertsBell />
+      </div>
     </div>
   );
 }
@@ -402,7 +407,7 @@ function SidebarBody({ pathname, collapse, onSearch }: { pathname: string; colla
       <div className="flex h-(--topbar-h) shrink-0 items-center border-b border-line">
         <Link
           href="/"
-          className="flex h-full min-w-0 flex-1 items-center gap-2.5 overflow-hidden whitespace-nowrap pl-[18px] font-mono text-base font-medium text-fg no-underline max-md:pr-14 sbc:hidden"
+          className="flex h-full min-w-0 flex-1 items-center gap-2.5 overflow-hidden whitespace-nowrap pl-[18px] font-mono text-base font-medium text-fg no-underline sbc:hidden"
         >
           <Logo />
           <span className={LABEL}>patchwatch</span>
@@ -424,6 +429,10 @@ function SidebarBody({ pathname, collapse, onSearch }: { pathname: string; colla
             <RailTip>{t("shell.sidebar.show")}</RailTip>
           </div>
         ) : null}
+        {/* Glocke im Kopf der breiten Leiste (in der Rail steht sie unter der Suche). Im Off-Canvas Platz für das Kreuz lassen. */}
+        <div className={`shrink-0 rail:hidden ${collapse ? "mr-1" : "mr-14"}`}>
+          <AlertsBell />
+        </div>
         {collapse ? (
           <button
             ref={hideBtn}
@@ -606,7 +615,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         >
           <NavIcon name="search" />
         </button>
-        <AlertsBell align="end" />
+        <AlertsBell align="end" variant="outline" />
       </header>
       <CommandPalette open={searching} onClose={() => setSearching(false)} pages={pages} />
       {/* Off-Canvas bleibt gerendert und blendet per CSS ein/aus; geschlossen ist es inert und unsichtbar. */}
