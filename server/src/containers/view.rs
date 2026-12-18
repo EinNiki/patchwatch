@@ -178,7 +178,8 @@ pub struct ContainerView {
     pub key: Option<Key>,
 }
 
-/// Sichtbare Container (in den letzten 7 Tagen gemeldet), optional nur eines Hosts, mit Bewertung.
+/// Sichtbare Container, optional nur eines Hosts, mit Bewertung: nur die aus dem jüngsten Docker-Bericht des Hosts (ein
+/// neu erstellter Container gleichen Namens ersetzt den alten, statt doppelt zu erscheinen) und höchstens 7 Tage alt.
 pub async fn load(
     pool: &PgPool,
     host: Option<i64>,
@@ -188,7 +189,8 @@ pub async fn load(
         "SELECT c.host_id, h.name AS host_name, c.name, c.state, c.status_text, c.created_at, c.image_ref, c.image_id, \
          c.repo_digests, c.os, c.arch, c.variant, c.compose_project, c.compose_service, c.last_seen \
          FROM host_containers c JOIN hosts h ON h.id = c.host_id \
-         WHERE c.last_seen > $1 AND h.docker_state = 'ok' AND ($2::bigint IS NULL OR c.host_id = $2) ORDER BY h.name, c.name",
+         WHERE c.last_seen > $1 AND h.docker_state = 'ok' AND c.last_seen >= h.docker_checked_at \
+         AND ($2::bigint IS NULL OR c.host_id = $2) ORDER BY h.name, c.name",
     )
     .bind(now - Duration::days(VISIBLE_DAYS))
     .bind(host)

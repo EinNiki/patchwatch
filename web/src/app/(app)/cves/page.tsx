@@ -496,8 +496,8 @@ function CveView() {
                     <th scope="col" className="w-[3%] min-w-10"><span className="th-pad"><span className="sr-only">{t("cves.list.watchSr")}</span></span></th>
                     <SortTh className="w-[10%] min-w-36" label="CVE" hint={sort === "latest" ? (dir === "desc" ? t("cves.list.newestFirst") : t("cves.list.oldestFirst")) : t("cves.list.sortDate")} active={sort === "latest"} dir={dir} onClick={() => sortBy("latest")} />
                     <th scope="col" className="w-[24%] min-w-40 md:max-lg:min-w-32"><span className="th-pad">{t("cves.list.colDesc")}</span></th>
-                    <th scope="col" className="w-[15%] min-w-40"><span className="th-pad">{t("cves.list.colDistros")}</span></th>
-                    <SortTh className="w-[22%] min-w-52 md:max-lg:min-w-40" label={t("cves.list.colHosts")} hint={t("cves.list.sortHosts")} active={sort === "hosts"} dir={dir} onClick={() => sortBy("hosts")} />
+                    <th scope="col" className="w-[22%] min-w-40"><span className="th-pad">{t("cves.list.colDistros")}</span></th>
+                    <SortTh className="w-[15%] min-w-52 md:max-lg:min-w-40" label={t("cves.list.colHosts")} hint={t("cves.list.sortHosts")} active={sort === "hosts"} dir={dir} onClick={() => sortBy("hosts")} />
                     <th scope="col" className="w-[8%] min-w-24 max-wide:hidden"><span className="th-pad">{t("cves.list.colPackages")}</span></th>
                     <SortTh label={t("cves.list.colLevel")} className="w-[6%] min-w-20 max-wide:hidden" active={sort === "level"} dir={dir} onClick={() => sortBy("level")} />
                     <SortTh label={t("cves.list.colUpdated")} className="w-[12%] min-w-28 md:max-xl:hidden" active={sort === "updated"} dir={dir} onClick={() => sortBy("updated")} />

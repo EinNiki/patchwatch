@@ -66,7 +66,8 @@ pub async fn create(
     let row: Option<ContainerRow> = sqlx::query_as(
         "SELECT c.image_ref, c.repo_digests, c.os, c.arch, c.variant FROM host_containers c \
          JOIN hosts h ON h.id = c.host_id WHERE c.host_id = $1 AND c.name = $2 AND h.docker_state = 'ok' \
-         AND c.last_seen > now() - interval '7 days'",
+         AND c.last_seen > now() - interval '7 days' AND c.last_seen >= h.docker_checked_at \
+         ORDER BY c.last_seen DESC LIMIT 1",
     )
     .bind(b.host_id)
     .bind(&b.name)

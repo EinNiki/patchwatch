@@ -1,7 +1,7 @@
 "use client";
 
 import { use, useMemo, useState } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
 import { toast } from "@/lib/toastStore";
 import { useApi } from "@/lib/useApi";
@@ -148,6 +148,7 @@ function Channel({ kind }: { kind: ChannelKind }) {
 }
 
 function Form({ kind, ch, secretStorage, reload }: { kind: ChannelKind; ch: ChannelView; secretStorage: boolean; reload: () => Promise<void> }) {
+  const router = useRouter();
   const t = useT();
   const spec = SPEC[kind];
   const [enabled, setEnabled] = useState(ch.enabled);
@@ -380,7 +381,8 @@ function Form({ kind, ch, secretStorage, reload }: { kind: ChannelKind; ch: Chan
           <Button type="submit" variant="primary" busy={saving} disabled={!dirty}>
             {t("monitoring.ch.save")}
           </Button>
-          <Link href="/notifications" className="inline-flex items-center max-md:min-h-11">{t("monitoring.ch.back")}</Link>
+          {/* Gleiche Form wie Speichern (Knopf statt losem Link in der Knopfreihe). */}
+          <Button onClick={() => router.push("/notifications")}>{t("monitoring.ch.back")}</Button>
         </div>
         {dirty ? <p className="mt-2 text-xs text-fg3">{t("monitoring.ch.dirty")}</p> : null}
       </form>

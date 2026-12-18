@@ -49,7 +49,8 @@ pub type Key = (String, String, String);
 async fn wanted(pool: &PgPool, now: DateTime<Utc>) -> sqlx::Result<BTreeMap<Key, Vec<Wanted>>> {
     let rows: Vec<Wanted> = sqlx::query_as(
         "SELECT DISTINCT c.image_ref, c.repo_digests, c.os, c.arch, c.variant FROM host_containers c \
-         JOIN hosts h ON h.id = c.host_id WHERE c.last_seen > $1 AND h.docker_state = 'ok' AND c.image_ref <> '' \
+         JOIN hosts h ON h.id = c.host_id WHERE c.last_seen > $1 AND h.docker_state = 'ok' \
+         AND c.last_seen >= h.docker_checked_at AND c.image_ref <> '' \
          AND cardinality(c.repo_digests) > 0",
     )
     .bind(now - Duration::days(VISIBLE_DAYS))
