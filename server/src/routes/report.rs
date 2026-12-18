@@ -289,6 +289,12 @@ fn replaces(old: &PackageIn, new: &PackageIn) -> bool {
     }
 }
 
+/// Der Agent hat die Paketliste nicht geschickt, weil sie unverändert ist: Hash vorhanden und gleich dem gespeicherten.
+/// Nur dann gilt der gespeicherte Bestand als frisch bestätigt (fehlt der Hash oder weicht er ab, nicht).
+fn packages_unchanged(list_sent: bool, sent_hash: Option<&str>, stored_hash: Option<&str>) -> bool {
+    !list_sent && sent_hash.is_some() && sent_hash == stored_hash
+}
+
 /// One entry per package name; for duplicates (same name on several architectures) the lowest version.
 fn merge_duplicate_packages(all: &[PackageIn]) -> Vec<&PackageIn> {
     let mut best: std::collections::BTreeMap<&str, &PackageIn> = Default::default();
@@ -356,6 +362,11 @@ pub async fn post_report(
     .await?;
     let need_packages =
         rep.packages.is_none() && rep.packages_hash.is_some() && stored_hash != rep.packages_hash;
+    let packages_confirmed = packages_unchanged(
+        rep.packages.is_some(),
+        rep.packages_hash.as_deref(),
+        stored_hash.as_deref(),
+    );
     sqlx::query(
         "UPDATE hosts SET last_report_at = $2, hostname = $3, os_id = $4, os_version = $5, os_codename = $6, \
          pretty_name = $7, running_kernel = $8, kernel_package = $9, kernel_package_version = $10, \
@@ -451,6 +462,22 @@ pub async fn post_report(
         .bind(now)
         .execute(&mut *tx)
         .await?;
+    }
+
+    // Unveränderte Liste (nur der Hash kam, er stimmt mit dem gespeicherten überein): Der Bestand ist damit für jetzt
+    // bestätigt. Ohne diese Aktualisierung gälte die Paketliste nach `stale_after` als veraltet bzw. „fehlend“, obwohl der
+    // Agent sie gerade bestätigt hat (er schickt die volle Liste nur bei Änderungen).
+    if packages_confirmed {
+        sqlx::query("UPDATE hosts SET packages_reported_at = $2 WHERE id = $1")
+            .bind(host_id)
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE host_packages SET last_seen = $2 WHERE host_id = $1")
+            .bind(host_id)
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
     }
 
     crate::containers::intake::store(&mut tx, host_id, rep.docker.as_ref(), now).await?;
@@ -564,6 +591,18 @@ async fn store_updates(
 #[cfg(test)]
 mod merge_tests {
     use super::*;
+
+    #[test]
+    fn unchanged_package_list_is_confirmed_only_with_matching_hash() {
+        // Nur Hash, gleich dem gespeicherten: bestätigt.
+        assert!(packages_unchanged(false, Some("abc"), Some("abc")));
+        // Liste mitgeschickt: wird ohnehin vollständig gespeichert, nicht „bestätigt“.
+        assert!(!packages_unchanged(true, Some("abc"), Some("abc")));
+        // Hash weicht ab oder fehlt auf einer Seite: nicht bestätigt (der Server fordert die Liste an).
+        assert!(!packages_unchanged(false, Some("abc"), Some("def")));
+        assert!(!packages_unchanged(false, Some("abc"), None));
+        assert!(!packages_unchanged(false, None, None));
+    }
 
     fn p(name: &str, version: &str) -> PackageIn {
         PackageIn {

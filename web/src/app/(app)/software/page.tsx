@@ -62,18 +62,18 @@ export default function SoftwarePage() {
         </label>
         <label className="flex max-w-full flex-col gap-1 text-sm font-semibold">
           {t("containers.sw.host")}
-          <select {...blurAfterPointerPick} key={`${params.get("host_id")}:${data ? "ready" : "loading"}`} name="host_id" disabled={!data} defaultValue={params.get("host_id") ?? ""} className="min-h-8 max-w-full rounded-[3px] border border-control bg-sunk px-2 py-1 text-sm max-md:min-h-11">
+          <select {...blurAfterPointerPick} key={`${params.get("host_id")}:${data ? "ready" : "loading"}`} name="host_id" disabled={!data} defaultValue={params.get("host_id") ?? ""} className="min-h-8 min-w-32 max-w-full rounded-[3px] border border-control bg-sunk py-1 pl-2 pr-7 text-sm font-normal max-md:min-h-11">
             <option value="">{t("containers.sw.allHosts")}</option>
             {data?.hosts.map((host) => <option key={host.id} value={host.id}>{host.name}</option>)}
           </select>
         </label>
         <label className="flex max-w-full flex-col gap-1 text-sm font-semibold">{t("containers.sw.kind")}
-          <select {...blurAfterPointerPick} key={params.get("kind")} name="kind" defaultValue={params.get("kind") ?? ""} className="min-h-8 rounded-[3px] border border-control bg-sunk px-2 py-1 text-sm max-md:min-h-11">
+          <select {...blurAfterPointerPick} key={params.get("kind")} name="kind" defaultValue={params.get("kind") ?? ""} className="min-h-8 min-w-32 rounded-[3px] border border-control bg-sunk py-1 pl-2 pr-7 text-sm font-normal max-md:min-h-11">
             <option value="">{t("containers.sw.allKinds")}</option><option value="system">{t("containers.sw.kindSystem")}</option><option value="application">{t("containers.sw.kindApplication")}</option><option value="container">{t("containers.sw.kindContainer")}</option><option value="manual">{t("containers.sw.kindManual")}</option>
           </select>
         </label>
         <Button type="submit">{t("containers.sw.apply")}</Button>
-        {query.size > 0 ? <Link className="inline-flex min-h-11 items-center px-2 text-sm" href="/software">{t("containers.sw.reset")}</Link> : null}
+        {query.size > 0 ? <Link className="inline-flex h-8 items-center px-2 text-sm max-md:h-11" href="/software">{t("containers.sw.reset")}</Link> : null}
       </form>
       <SoftwareInventories hosts={data?.hosts ?? []} hostFilter={params.get("host_id")} onChanged={inventory.reload} />
       </div>
