@@ -58,8 +58,8 @@ export function AuditTab() {
       ) : rows.length === 0 ? (
         <Empty title={t("auth.audit.emptyTitle")}>{t("auth.audit.emptyText")}</Empty>
       ) : (
-        <div className="@container/tbl max-hd:overflow-x-auto">
-          <table className="tbl stack-lg dist1024 lg:max-hd:[--col-pad:10px] lg:[--tbl-min:46.5rem] hd:[--tbl-min:61rem]">
+        <div className="@container/tbl max-xl:overflow-x-auto">
+          <table className="tbl stack-lg dist1024 lg:max-xl:[--col-pad:10px] lg:[--tbl-min:45rem] xl:[--tbl-min:61rem]">
             <caption>{t("auth.audit.caption")}</caption>
             <thead>
               <tr>

@@ -315,7 +315,7 @@ export default function AgentsPage() {
         </div>
         <p className="m-0 mt-1 flex flex-wrap items-center gap-x-2 text-sm text-fg3">
           <span>{t("hosts.agents.older")}</span>
-          <button type="button" aria-expanded={more} aria-controls={moreId} onClick={() => setMore(!more)} className="inline-flex min-h-6 items-center px-1 text-accent underline max-md:min-h-11 max-md:min-w-11 max-md:justify-center">
+          <button type="button" aria-expanded={more} aria-controls={moreId} onClick={() => setMore(!more)} className="inline-flex min-h-6 items-center px-1 text-accent underline max-md:min-h-11 max-md:min-w-11 max-md:px-0">
             {t(more ? "hosts.agents.less" : "hosts.agents.more")}
           </button>
         </p>

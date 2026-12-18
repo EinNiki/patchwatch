@@ -14,6 +14,13 @@ import { Mono } from "@/components/Version";
 import type { ContainerItem, SbomWorker } from "@/lib/types";
 import { useT } from "@/i18n";
 
+/** Breite Liste (Behälter ab 70 rem): eigene Spalten für Image und Zustand. Darunter (auch gestapelt) stehen beide in der
+ * ersten Spalte. `!`, weil die gestapelte Ansicht `display` der Zellen ohne Layer setzt. */
+const WIDE_ONLY = "@max-[70rem]/tbl:hidden";
+const WIDE_ONLY_CELL = "@max-[70rem]/tbl:hidden!";
+const COMPACT_ONLY = "hidden @max-[70rem]/tbl:inline-flex";
+const COMPACT_ONLY_BLOCK = "hidden @max-[70rem]/tbl:block";
+
 /**
  * Container-Tabelle für die Seite „Container“ und den Reiter eines Hosts: eine Zeile je Container, nur Chips und
  * kurze Angaben. Lange Texte (Grund, Statuszeile, Befehl, CVE-Liste) stehen im Fenster, nie in der Zeile.
@@ -61,14 +68,16 @@ export function ContainerTable({
           setDetails(idOf(c));
         }}
       />
+      {/* Unter 70 rem Behälterbreite (bis etwa 1440 px Fenster) wird die Liste kompakt: Zustand und Image stehen in der
+          ersten Spalte statt in eigenen Spalten, damit Version und Sicherheit sichtbar bleiben statt rechts abgeschnitten. */}
       <div className="@container/tbl overflow-x-auto">
         <table className="tbl stack">
           <caption>{caption}</caption>
           <thead>
             <tr>
               <th scope="col"><span className="th-pad">{t("containers.table.container")}</span></th>
-              {showHost ? <th scope="col"><span className="th-pad">{t("containers.table.image")}</span></th> : null}
-              {showHost ? <th scope="col"><span className="th-pad">{t("containers.table.state")}</span></th> : null}
+              {showHost ? <th scope="col" className={WIDE_ONLY}><span className="th-pad">{t("containers.table.image")}</span></th> : null}
+              {showHost ? <th scope="col" className={WIDE_ONLY}><span className="th-pad">{t("containers.table.state")}</span></th> : null}
               <th scope="col"><span className="th-pad">{t("containers.table.version")}</span></th>
               <th scope="col"><span className="th-pad">{t("containers.table.security")}</span></th>
             </tr>
@@ -82,33 +91,33 @@ export function ContainerTable({
                   <td className="cell-primary">
                     <span className="flex items-center gap-2 whitespace-nowrap">
                       <Mono className="font-medium">{it.name}</Mono>
-                      {showHost ? null : <StatusBadge info={stateInfo(it.state)} />}
+                      {showHost ? <span className={COMPACT_ONLY}><StatusBadge info={stateInfo(it.state)} /></span> : <StatusBadge info={stateInfo(it.state)} />}
                     </span>
-                    {/* Zweite Zeile: in der Liste Host und Dienst, im Host-Reiter das Image. Immer genau eine Zeile. */}
+                    {/* Weitere Zeilen: in der Liste Host und Dienst (kompakt zusätzlich das Image), im Host-Reiter das Image. */}
                     {showHost ? (
                       <span className="block whitespace-nowrap text-xs text-fg3">
                         <Link href={`/hosts/${it.host_id}?tab=container`}>{it.host_name}</Link>
                         {sub ? ` · ${sub}` : null}
                       </span>
+                    ) : null}
+                    {showHost ? (
+                      <span className={`mono max-w-[30ch] truncate text-xs text-fg3 ${COMPACT_ONLY_BLOCK}`} title={it.image}>{it.image}</span>
                     ) : (
                       <span className="mono block max-w-[32ch] truncate text-xs text-fg3" title={it.image}>{it.image}</span>
                     )}
                   </td>
                   {showHost ? (
-                    <td data-label={t("containers.table.image")} className="stacked:flex-[1_0_100%]">
+                    <td data-label={t("containers.table.image")} className={`stacked:flex-[1_0_100%] ${WIDE_ONLY_CELL}`}>
                       <span className="mono block max-w-[26ch] truncate" title={it.image}>{it.image}</span>
                     </td>
                   ) : null}
                   {showHost ? (
-                    <td data-label={t("containers.table.state")}>
+                    <td data-label={t("containers.table.state")} className={WIDE_ONLY_CELL}>
                       <StatusBadge info={stateInfo(it.state)} />
                     </td>
                   ) : null}
                   <td data-label={t("containers.table.version")} className="stacked:flex-[1_0_100%]">
-                    <div className={`flex items-center gap-x-2 gap-y-1 ${showHost ? "flex-nowrap whitespace-nowrap" : "flex-wrap"}`}>
-                      {/* In der Liste liegt der Chip in einem Slot fester Breite, damit die Knöpfe in einer Spalte stehen. */}
-                      <span className={showHost ? "inline-flex shrink-0 tabular:w-[12.5rem]" : "inline-flex"}><StatusBadge info={v.info} /></span>
-                    </div>
+                    <StatusBadge info={v.info} />
                   </td>
                   <td data-label={t("containers.table.security")} className="stacked:flex-[1_0_100%]">
                     <ContainerSecurity item={it} onOpen={(c) => setDetails(idOf(c))} onSbom={(c) => setSbom(idOf(c))} canSbom={canSbom} aligned={showHost} />

@@ -242,6 +242,21 @@ code,
     overflow-wrap: anywhere;
   }
 }
+/* Bereichskopf unter 640 px mit mehreren Knöpfen: eigene Zeile unter dem Titel; die Knöpfe füllen die Zeile. Passen sie
+   nicht nebeneinander, steht jeder in voller Breite auf einer eigenen Zeile (statt versetzt und unterschiedlich breit
+   rechtsbündig). Ein einzelner Knopf bleibt neben dem Titel. */
+@media (max-width: 639px) {
+  [data-section-actions]:has(> :nth-child(2)) {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+  [data-section-actions]:has(> :nth-child(2)) > * {
+    flex: 1 1 auto;
+  }
+  [data-section-actions]:has(> :nth-child(2)) > span > button {
+    width: 100%;
+  }
+}
 /* Kopfzeile des Quellenbereichs unter 640 px: eigene Zeile unter dem Text, die drei Knöpfe gleich breit. */
 @media (max-width: 639px) {
   .src-actions {
@@ -569,6 +584,10 @@ details[open] > :not(summary) {
     width: var(--touch);
     height: var(--touch);
     margin: 0;
+    /* Schon 44 × 44 px groß: keine erweiterte Trefferfläche, sonst ragt sie am rechten Rand 5 px über die Liste
+       (waagerechter Scrollbalken auf dem Handy). */
+    --hit-x: 0px;
+    --hit-y: 0px;
   }
   .tbl.stack td.cell-hide {
     display: none;
@@ -696,6 +715,10 @@ details[open] > :not(summary) {
     width: var(--touch);
     height: var(--touch);
     margin: 0;
+    /* Schon 44 × 44 px groß: keine erweiterte Trefferfläche, sonst ragt sie am rechten Rand 5 px über die Liste
+       (waagerechter Scrollbalken auf dem Handy). */
+    --hit-x: 0px;
+    --hit-y: 0px;
   }
   .tbl.stack-lg td.cell-hide {
     display: none;

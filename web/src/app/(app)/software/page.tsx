@@ -56,7 +56,7 @@ export default function SoftwarePage() {
         }
         router.replace(`/software?${next}`, { scroll: false });
       }}>
-        <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm font-semibold max-md:basis-full">
+        <label className="flex min-w-[min(100%,16rem)] flex-1 flex-col gap-1 text-sm font-semibold max-md:basis-full">
           {t("containers.sw.search")}
           <TextInput key={params.get("q")} name="q" type="search" maxLength={200} defaultValue={params.get("q") ?? ""} placeholder={t("containers.sw.searchPlaceholder")} />
         </label>
@@ -98,21 +98,24 @@ export default function SoftwarePage() {
               <th scope="col"><span className="th-pad">{t("containers.sw.colSoftware")}</span></th>
               <th scope="col"><span className="th-pad">{t("containers.sw.colHost")}</span></th>
               <th scope="col"><span className="th-pad">{t("containers.sw.colVersion")}</span></th>
-              <th scope="col"><span className="th-pad">{t("containers.sw.colUpdate")}</span></th>
+              <th scope="col" className="@max-[62rem]/tbl:hidden"><span className="th-pad">{t("containers.sw.colUpdate")}</span></th>
               <th scope="col"><span className="th-pad">{t("containers.sw.colSecurity")}</span></th>
             </tr></thead>
+            {/* Unter 62 rem Behälterbreite (Tablet bis ca. 1280 px) kompakt: das Update steht unter der Version statt in eigener Spalte.
+                Gestapelt (Handy): Name als Kopfzeile, Host und Version nebeneinander, Sicherheitslage in eigener Zeile. */}
             <tbody>{data.items.map((item) => <tr key={item.id}>
-              <td data-label={t("containers.sw.colSoftware")}>
+              <td data-label={t("containers.sw.colSoftware")} className="cell-primary">
                 {/* Zwei Zeilen je Zelle, nie mehr: Name und Art; Kennungen (Image, Ort, PURL) stehen als Tooltip am Namen. */}
-                <span className="mono block max-w-[34ch] truncate font-semibold" title={[item.name, item.identity, item.location, item.purl].filter(Boolean).join("\n")}>{item.name}</span>
-                <span className="block max-w-[34ch] truncate text-xs text-fg3">{item.context_label ? `${item.ecosystem === "unknown" ? t("containers.sw.noPurl") : item.ecosystem} · ${item.context_label}` : t("containers.sw.systemPackage", { source: item.source_name ?? t("containers.sw.notDetermined") })}</span>
+                <span className="mono block max-w-[34ch] truncate font-semibold @max-[62rem]/tbl:max-w-[20ch]" title={[item.name, item.identity, item.location, item.purl].filter(Boolean).join("\n")}>{item.name}</span>
+                <span className="block max-w-[34ch] truncate text-xs text-fg3 @max-[62rem]/tbl:max-w-[24ch]">{item.context_label ? `${item.ecosystem === "unknown" ? t("containers.sw.noPurl") : item.ecosystem} · ${item.context_label}` : t("containers.sw.systemPackage", { source: item.source_name ?? t("containers.sw.notDetermined") })}</span>
               </td>
-              <td data-label={t("containers.sw.colHost")} className="whitespace-nowrap"><Link href={`/hosts/${item.host_id}`}>{item.host_name}</Link><span className="block text-xs text-fg3">{item.stale ? <span className="font-semibold text-warn">{t("containers.sw.stale")}</span> : <>{t("containers.sw.seen")} <RelTime iso={item.last_seen} /></>}</span></td>
-              <td data-label={t("containers.sw.colVersion")} className="whitespace-nowrap"><span className="mono block max-w-[22ch] truncate" title={item.version ?? undefined}>{item.version ?? t("containers.sw.notDetermined")}</span><span className="block text-xs text-fg3">{item.source_version && item.source_version !== item.version ? <>{t("containers.sw.source")} <span className="mono">{item.source_version}</span></> : "\u00a0"}</span></td>
-              <td data-label={t("containers.sw.colUpdate")} className="whitespace-nowrap">{item.candidate ? <><span className="mono block max-w-[22ch] truncate" title={item.candidate}>{item.candidate}</span><span className={`block text-xs ${item.security_update ? "font-semibold text-crit" : "text-fg3"}`}>{item.security_update ? t("containers.sw.securityUpdate") : "\u00a0"}</span></> : <span className="text-fg3" title={t("containers.sw.noCandidate")}>–</span>}</td>
-              <td data-label={t("containers.sw.colSecurity")}>
-                {/* Genau eine Zeile: Chip und Knopf; die Begründung steht am Chip, die Meldungen im Fenster. */}
-                <div className="flex flex-nowrap items-center gap-2 whitespace-nowrap" title={item.findings.length ? undefined : item.reason}>
+              <td data-label={t("containers.sw.colHost")} className="whitespace-nowrap stacked:basis-[calc(50%-6px)]"><Link href={`/hosts/${item.host_id}`}>{item.host_name}</Link><span className="block text-xs text-fg3">{item.stale ? <span className="font-semibold text-warn">{t("containers.sw.stale")}</span> : <>{t("containers.sw.seen")} <RelTime iso={item.last_seen} /></>}</span></td>
+              <td data-label={t("containers.sw.colVersion")} className="whitespace-nowrap stacked:basis-[calc(50%-6px)]"><span className="mono block max-w-[22ch] truncate @max-[62rem]/tbl:max-w-[16ch]" title={item.version ?? undefined}>{item.version ?? t("containers.sw.notDetermined")}</span><span className="block text-xs text-fg3">{item.source_version && item.source_version !== item.version ? <>{t("containers.sw.source")} <span className="mono">{item.source_version}</span></> : "\u00a0"}</span>{item.candidate ? <span className={`hidden max-w-[22ch] truncate text-xs @max-[62rem]/tbl:block ${item.security_update ? "font-semibold text-crit" : "text-fg2"}`} title={item.candidate}>{item.security_update ? t("containers.sw.securityUpdate") : t("containers.sw.colUpdate")} <span className="mono">{item.candidate}</span></span> : null}</td>
+              <td data-label={t("containers.sw.colUpdate")} className="whitespace-nowrap @max-[62rem]/tbl:hidden!">{item.candidate ? <><span className="mono block max-w-[22ch] truncate" title={item.candidate}>{item.candidate}</span><span className={`block text-xs ${item.security_update ? "font-semibold text-crit" : "text-fg3"}`}>{item.security_update ? t("containers.sw.securityUpdate") : "\u00a0"}</span></> : <span className="text-fg3" title={t("containers.sw.noCandidate")}>–</span>}</td>
+              <td data-label={t("containers.sw.colSecurity")} className="stacked:flex-[1_0_100%]">
+                {/* Chip und Knopf in einer Zeile; in schmalen Tabellen (unter 44 rem) einheitlich untereinander statt je nach Knopfbreite
+                    mal so, mal so. Die Begründung steht am Chip, die Meldungen im Fenster. */}
+                <div className="flex flex-wrap items-center gap-2 whitespace-nowrap tabular:@max-[44rem]/tbl:flex-col tabular:@max-[44rem]/tbl:items-start" title={item.findings.length ? undefined : item.reason}>
                   <StatusBadge info={softwareStatus(item.status)} />
                   {item.findings.length ? <Button size="icon" className="w-auto! min-w-10 px-2!" aria-haspopup="dialog" aria-label={t("containers.sw.showCves", { n: item.findings.length, unit: t(item.findings.length === 1 ? "containers.sec.cveOne" : "containers.sec.cveMany"), name: item.name })} onClick={() => setPopout(item)}>{item.findings.length} {t(item.findings.length === 1 ? "containers.sec.cveOne" : "containers.sec.cveMany")}</Button> : null}
                 </div>

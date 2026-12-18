@@ -314,6 +314,8 @@ export function FeedSources() {
               Spalten nicht verschieben. Unter 1024 px erscheint jede Quelle als Karte. */}
           <table data-t="feeds" className="tbl stack-lg dist1024 lg:[--tbl-min:46rem] hd:[table-layout:fixed] hd:[--tbl-min:59.5rem]">
             <caption>{t("cves.src.caption")}</caption>
+            {/* 1024–1279 px: Intervall und nächster Versuch sind ausgeblendet, ihr Platz geht an die Details (sonst sehr schmal);
+                die Aktionen sind dort nur Symbole und brauchen wenig Breite. */}
             <thead>
               <tr>
                 <th scope="col" className="w-[12%] min-w-26"><span className="th-pad">{t("cves.src.colSource")}</span></th>
@@ -321,8 +323,8 @@ export function FeedSources() {
                 <th scope="col" className="w-[12%] min-w-32"><span className="th-pad">{t("cves.src.colLastOk")}</span></th>
                 <th scope="col" className="w-[9%] min-w-24 lg:max-hd:hidden"><span className="th-pad">{t("cves.src.colInterval")}</span></th>
                 <th scope="col" className="w-[9%] min-w-26 lg:max-hd:hidden"><span className="th-pad">{t("cves.src.colNext")}</span></th>
-                <th scope="col" className="w-[14%] xl:w-[18%] min-w-26 hd:min-w-28"><span className="th-pad">{t("cves.src.colDetails")}</span></th>
-                <th scope="col" className="num w-[27%] xl:w-[25%] min-w-70"><span className="th-pad">{t("cves.src.colActions")}</span></th>
+                <th scope="col" className="w-[14%] lg:max-hd:w-[34%] xl:w-[18%] min-w-26 hd:min-w-28"><span className="th-pad">{t("cves.src.colDetails")}</span></th>
+                <th scope="col" className="num w-[27%] lg:max-hd:w-[20%] lg:max-hd:min-w-44 xl:w-[25%] min-w-70"><span className="th-pad">{t("cves.src.colActions")}</span></th>
               </tr>
             </thead>
             <tbody>

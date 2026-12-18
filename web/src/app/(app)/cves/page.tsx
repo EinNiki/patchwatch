@@ -482,15 +482,16 @@ function CveView() {
         ) : (
           <>
             <div className="updatable @container/tbl max-xl:overflow-x-auto" data-updating={updating ? "" : undefined} aria-busy={updating || undefined}>
-              <table className="tbl stack dist md:[--tbl-min:44.5rem] xl:[--tbl-min:52.5rem] wide:[--tbl-min:63.5rem]">
+              {/* 768–1023 px (Tablet): kleinere Mindestbreiten für Beschreibung und Hosts, damit nichts rechts abgeschnitten wird. */}
+              <table className="tbl stack dist md:[--tbl-min:44.5rem] md:max-lg:[--tbl-min:39.5rem] xl:[--tbl-min:52.5rem] wide:[--tbl-min:63.5rem]">
                 <caption>{t("cves.list.caption")}</caption>
                 <thead>
                   <tr>
                     <th scope="col" className="w-[3%] min-w-10"><span className="th-pad"><span className="sr-only">{t("cves.list.watchSr")}</span></span></th>
                     <SortTh className="w-[10%] min-w-36" label="CVE" hint={sort === "latest" ? (dir === "desc" ? t("cves.list.newestFirst") : t("cves.list.oldestFirst")) : t("cves.list.sortDate")} active={sort === "latest"} dir={dir} onClick={() => sortBy("latest")} />
-                    <th scope="col" className="w-[24%] min-w-40"><span className="th-pad">{t("cves.list.colDesc")}</span></th>
+                    <th scope="col" className="w-[24%] min-w-40 md:max-lg:min-w-32"><span className="th-pad">{t("cves.list.colDesc")}</span></th>
                     <th scope="col" className="w-[15%] min-w-40"><span className="th-pad">{t("cves.list.colDistros")}</span></th>
-                    <SortTh className="w-[22%] min-w-52" label={t("cves.list.colHosts")} hint={t("cves.list.sortHosts")} active={sort === "hosts"} dir={dir} onClick={() => sortBy("hosts")} />
+                    <SortTh className="w-[22%] min-w-52 md:max-lg:min-w-40" label={t("cves.list.colHosts")} hint={t("cves.list.sortHosts")} active={sort === "hosts"} dir={dir} onClick={() => sortBy("hosts")} />
                     <th scope="col" className="w-[8%] min-w-24 max-wide:hidden"><span className="th-pad">{t("cves.list.colPackages")}</span></th>
                     <SortTh label={t("cves.list.colLevel")} className="w-[6%] min-w-20 max-wide:hidden" active={sort === "level"} dir={dir} onClick={() => sortBy("level")} />
                     <SortTh label={t("cves.list.colUpdated")} className="w-[12%] min-w-28 md:max-xl:hidden" active={sort === "updated"} dir={dir} onClick={() => sortBy("updated")} />
@@ -611,14 +612,15 @@ function Distros({ c }: { c: CveListItem }) {
   const [more, setMore] = useState(false);
   if (c.distros.length === 0 && c.hidden_releases === 0) return <span className="text-fg3">{t("cves.list.noSourceData")}</span>;
   return (
-    <div className="flex flex-col items-start gap-1 max-md:flex-row max-md:flex-wrap">
+    // Handy: Chips nebeneinander; „+ n weitere“ als Textlink (volle Trefferfläche, aber ohne schweren Rahmen-Kasten).
+    <div className="flex flex-col items-start gap-1 max-md:flex-row max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:gap-y-0">
       {c.distros.length === 0 ? <span className="text-fg3">{t("cves.list.noRelease")}</span> : null}
       {c.distros.map((d) => (
         <DistroChip key={`${d.source}/${d.release}`} d={d} />
       ))}
       {more ? <OtherReleases id={c.id} /> : null}
       {c.hidden_releases > 0 ? (
-        <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="inline-flex h-(--chip-h) items-center justify-center gap-1.5 whitespace-nowrap rounded-xs border border-line bg-surface px-1.5 text-xs text-fg2 transition-[background-color] duration-(--dur-1) hover:bg-sunk active:bg-sunk max-md:h-auto max-md:min-h-11">
+        <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="inline-flex h-(--chip-h) items-center justify-center gap-1.5 whitespace-nowrap rounded-xs border border-line bg-surface px-1.5 text-xs text-fg2 transition-[background-color] duration-(--dur-1) hover:bg-sunk active:bg-sunk max-md:h-auto max-md:min-h-11 max-md:border-0 max-md:bg-transparent max-md:px-0 max-md:text-accent max-md:underline max-md:hover:bg-transparent">
           {more ? t("cves.list.showLess") : t("cves.list.moreReleases", { n: c.hidden_releases })}
           <span className="sr-only"> {t("cves.list.forId", { id: c.id })}</span>
         </button>

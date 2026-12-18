@@ -149,8 +149,8 @@ export function UsersTab({ roles }: { roles: RolesResponse | undefined }) {
       ) : list.length === 0 ? (
         <Empty title={t("auth.users.emptyTitle")}>{t("auth.users.emptyText")}</Empty>
       ) : (
-        <div className="@container/tbl max-hd:overflow-x-auto">
-          <table className="tbl stack-lg dist1024 lg:max-hd:[--col-pad:10px] lg:[--tbl-min:46.5rem] hd:[--tbl-min:61rem]">
+        <div className="@container/tbl max-xl:overflow-x-auto">
+          <table className="tbl stack-lg dist1024 lg:max-xl:[--col-pad:10px] lg:[--tbl-min:45rem] xl:[--tbl-min:61rem]">
             <caption>{t("auth.users.caption")}</caption>
             <thead>
               <tr>
@@ -159,7 +159,7 @@ export function UsersTab({ roles }: { roles: RolesResponse | undefined }) {
                 <th scope="col" className="w-[16%] min-w-28"><span className="th-pad">{t("auth.users.col.role")}</span></th>
                 <th scope="col" className="w-[18%] min-w-32"><span className="th-pad">{t("auth.users.col.status")}</span></th>
                 <th scope="col" className="w-[14%] min-w-24"><span className="th-pad">{t("auth.users.col.lastLogin")}</span></th>
-                <th scope="col" className="w-60 min-w-40 hd:w-112 hd:min-w-112"><span className="th-pad">{t("auth.users.col.actions")}</span></th>
+                <th scope="col" className="w-60 min-w-40 hd:max-xl:min-w-60 xl:w-112 xl:min-w-112"><span className="th-pad">{t("auth.users.col.actions")}</span></th>
               </tr>
             </thead>
             <tbody>
