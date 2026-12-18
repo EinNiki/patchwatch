@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useApi } from "@/lib/useApi";
@@ -18,6 +18,10 @@ import { useAreas, type Areas } from "@/lib/areas";
 import { tr, useT } from "@/i18n";
 import type { Key } from "@/i18n/de";
 import { Icon, Logo, NavIcon, type NavIconName } from "./Icons";
+import { AlertsBell } from "./AlertsBell";
+import { CommandPalette, usePaletteShortcut, useShortcutLabel, type PaletteLink } from "./CommandPalette";
+import { ThemeSegment, setTheme } from "./Switches";
+import { useDarkMode } from "@/lib/useDarkMode";
 
 interface Item {
   href: string;
@@ -43,7 +47,7 @@ const NAV: Item[] = [
   { href: "/dashboards", label: "nav.grafana", icon: "graph", match: (p) => p.startsWith("/dashboards"), needs: "monitoring.read" },
   { href: "/agents", label: "nav.agents", icon: "agents", match: (p) => p.startsWith("/agents"), heading: "nav.group.admin" },
   { href: "/users", label: "nav.users", icon: "users", match: (p) => p.startsWith("/users"), needs: "users.manage" },
-  { href: "/notifications", label: "nav.notifications", icon: "bell", match: (p) => p.startsWith("/notifications") },
+  { href: "/notifications", label: "nav.notifications", icon: "send", match: (p) => p.startsWith("/notifications") },
   { href: "/settings", label: "nav.settings", icon: "settings", match: (p) => p.startsWith("/settings") },
 ];
 
@@ -193,9 +197,68 @@ function useGlide(nav: RefObject<HTMLElement | null>, surface: RefObject<HTMLEle
   }, [nav, surface, key]);
 }
 
+/** Menüpunkte, die dieser Benutzer sieht (Rechte, eingeschaltete Bereiche, Grafana nur wenn eingerichtet). */
+function useVisibleNav(): Item[] {
+  const { me } = useAuth();
+  const grafana = grafanaBase(useGrafana().data);
+  const { areas } = useAreas();
+  return NAV.filter((n) => (!n.needs || (me.permissions ?? []).includes(n.needs)) && (n.href !== "/dashboards" || grafana) && areaVisible(n.href, areas));
+}
+
+/** Suche (öffnet die Suche, Strg+K) und Glocke mit Meldungen. Breit: Suchfeld und Glocke in einer Zeile; Rail: nur Symbole. */
+function Tools({ onSearch }: { onSearch: () => void }) {
+  const t = useT();
+  const key = useShortcutLabel();
+  return (
+    <div className="mb-3 flex items-center gap-1.5 px-2 rail:flex-col rail:gap-1">
+      <div className="group/item relative min-w-0 flex-1 rail:flex-none">
+        <button
+          type="button"
+          onClick={onSearch}
+          aria-label={t("shell.search.open")}
+          aria-keyshortcuts="Control+K Meta+K"
+          className="flex min-h-9 w-full items-center gap-2 rounded-sm border border-line bg-sunk px-2.5 text-[13px] text-fg3 hover:border-control hover:text-fg2 max-md:min-h-11 rail:size-9 rail:justify-center rail:px-0"
+        >
+          <NavIcon name="search" />
+          <span className="min-w-0 flex-1 truncate text-left rail:hidden">{t("shell.search.label")}</span>
+          <kbd aria-hidden="true" className="font-sans text-[11px] text-fg3 rail:hidden max-md:hidden">{key}</kbd>
+        </button>
+        <RailTip>{`${t("shell.search.label")} (${key})`}</RailTip>
+      </div>
+      <AlertsBell />
+    </div>
+  );
+}
+
+/** Darstellung Hell/Dunkel: breit als Segmentschalter mit Überschrift, in der Rail ein Symbolknopf (zeigt das Ziel). */
+function Appearance() {
+  const t = useT();
+  const dark = useDarkMode();
+  return (
+    <div className="mb-2 px-2">
+      <p className="m-0 mb-1.5 px-3 text-xs font-semibold uppercase tracking-wide text-fg3 rail:hidden">{t("shell.theme.title")}</p>
+      <div className="rail:hidden">
+        <ThemeSegment />
+      </div>
+      <div className="group/item relative hidden rail:block">
+        <button
+          type="button"
+          onClick={() => setTheme(dark ? "light" : "dark")}
+          aria-label={dark ? t("common.themeToLight") : t("common.themeToDark")}
+          className={`${rowBase} ${FOOT_TEXT} w-full hover:bg-sunk hover:text-fg`}
+        >
+          <span className={ICON}>
+            <NavIcon name={dark ? "sun" : "moon"} />
+          </span>
+        </button>
+        <RailTip>{dark ? t("common.themeToLight") : t("common.themeToDark")}</RailTip>
+      </div>
+    </div>
+  );
+}
+
 function NavLinks({ pathname }: { pathname: string }) {
   const t = useT();
-  const { me } = useAuth();
   const subId = useId();
   const nav = useRef<HTMLElement>(null);
   const surface = useRef<HTMLSpanElement>(null);
@@ -207,9 +270,8 @@ function NavLinks({ pathname }: { pathname: string }) {
   useEffect(() => {
     if (onSub && stored === false) setStored(true);
   }, [onSub, stored, setStored]);
-  // Der Menüpunkt „Grafana“ erscheint nur, wenn Grafana eingestellt ist.
-  const grafana = grafanaBase(useGrafana().data);
-  const { areas } = useAreas();
+  // Der Menüpunkt „Grafana“ erscheint nur, wenn Grafana eingestellt ist (useVisibleNav).
+  const visible = useVisibleNav();
   const channels = useApi<NotificationsResponse>("/notifications", 60_000).data?.channels;
   const hosts = useApi<Host[]>("/hosts", 60_000);
   useLiveEvents(["host_status", "report_received"], () => void hosts.reload());
@@ -226,7 +288,7 @@ function NavLinks({ pathname }: { pathname: string }) {
         data-glide
         className="pointer-events-none absolute left-0 top-0 -z-10 rounded-sm border-l-2 border-accent bg-sunk opacity-0 transition-[transform,opacity] duration-(--glide-dur) ease-(--ease-out) motion-reduce:transition-none"
       />
-      {NAV.filter((n) => (!n.needs || (me.permissions ?? []).includes(n.needs)) && (n.href !== "/dashboards" || grafana) && areaVisible(n.href, areas)).map((n) => {
+      {visible.map((n) => {
         const active = n.match(pathname);
         const exactNotifications = n.href === "/notifications" && pathname === "/notifications";
         const isGroup = n.href === "/notifications";
@@ -318,7 +380,7 @@ function NavLinks({ pathname }: { pathname: string }) {
   );
 }
 
-function SidebarBody({ pathname, collapse }: { pathname: string; collapse?: { collapsed: boolean; toggle: () => void } }) {
+function SidebarBody({ pathname, collapse, onSearch }: { pathname: string; collapse?: { collapsed: boolean; toggle: () => void }; onSearch: () => void }) {
   const t = useT();
   const { me, logout } = useAuth();
   const expandBtn = useRef<HTMLButtonElement>(null);
@@ -377,7 +439,15 @@ function SidebarBody({ pathname, collapse }: { pathname: string; collapse?: { co
         ) : null}
       </div>
       <div className="flex-1 overflow-y-auto py-3 rail:overflow-visible">
+        <Tools onSearch={onSearch} />
         <NavLinks pathname={pathname} />
+        {/* Handy (Off-Canvas): Darstellung scrollt mit der Navigation, sonst bliebe für die Menüpunkte zu wenig Höhe. */}
+        <div className="mt-3 border-t border-line pt-3 md:hidden">
+          <Appearance />
+        </div>
+      </div>
+      <div className="border-t border-line pt-3 max-md:hidden">
+        <Appearance />
       </div>
       <div className="border-t border-line px-2 py-3">
         {/* Gruppe 1: Zustand (Feeds, Live); Gruppe 2: Benutzer und Abmelden, getrennt durch eine feine Linie. */}
@@ -442,6 +512,21 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }, [collapsed]);
   const menuBtn = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLDivElement>(null);
+  // Suche (Strg+K): eine Instanz für Seitenleiste, Off-Canvas und Kopfzeile. Öffnen schließt das Off-Canvas-Menü.
+  const [searching, setSearching] = useState(false);
+  const openSearch = useCallback(() => {
+    setOpen(false);
+    setSearching(true);
+  }, []);
+  usePaletteShortcut(useCallback(() => setSearching((v) => !v), []));
+  const visible = useVisibleNav();
+  const pages = useMemo<PaletteLink[]>(
+    () => [
+      ...visible.map((n) => ({ label: t(n.label), href: n.href, icon: n.icon })),
+      ...CHANNELS.map((c) => ({ label: `${t("nav.notifications")}: ${c.label}`, href: `/notifications/${c.kind}`, icon: "send" as const })),
+    ],
+    [visible, t],
+  );
 
   // Navigieren schließt das Menü.
   if (prevPath !== pathname) {
@@ -496,7 +581,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         id="sidebar"
         className="fixed inset-y-0 left-0 z-(--z-sidebar) hidden border-r border-line bg-surface transition-[width] duration-(--sb-dur) ease-(--ease-out) motion-reduce:transition-none md:block md:w-(--rail-w) lg:w-(--sb-w)"
       >
-        <SidebarBody pathname={pathname} collapse={{ collapsed, toggle: () => setCollapsed(!collapsed) }} />
+        <SidebarBody pathname={pathname} collapse={{ collapsed, toggle: () => setCollapsed(!collapsed) }} onSearch={openSearch} />
       </aside>
 
       {/* Mobil: Kopfzeile mit Menü-Button und Off-Canvas */}
@@ -512,8 +597,18 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <NavIcon name="menu" />
           {t("shell.menu.open")}
         </button>
-        <span className="min-w-0 truncate font-semibold" title={pageName(pathname, t)}>{pageName(pathname, t)}</span>
+        <span className="min-w-0 flex-1 truncate font-semibold" title={pageName(pathname, t)}>{pageName(pathname, t)}</span>
+        <button
+          type="button"
+          onClick={openSearch}
+          aria-label={t("shell.search.open")}
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-sm border border-line text-fg2 hover:bg-sunk hover:text-fg"
+        >
+          <NavIcon name="search" />
+        </button>
+        <AlertsBell align="end" />
       </header>
+      <CommandPalette open={searching} onClose={() => setSearching(false)} pages={pages} />
       {/* Off-Canvas bleibt gerendert und blendet per CSS ein/aus; geschlossen ist es inert und unsichtbar. */}
       <div
         inert={!open}
@@ -544,7 +639,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <NavIcon name="close" />
             <span className="sr-only">{t("shell.menu.close")}</span>
           </button>
-          <SidebarBody pathname={pathname} />
+          <SidebarBody pathname={pathname} onSearch={openSearch} />
         </div>
       </div>
 

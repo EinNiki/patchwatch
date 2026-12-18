@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { useDebounced } from "@/lib/useDebounced";
@@ -25,7 +26,14 @@ export default function ContainersPage() {
   const { me } = useAuth();
   const canCheck = can(me.permissions, "containers.check");
   const [filter, setFilter] = useState<Filter>("all");
-  const [text, setText] = useState("");
+  // Suche aus der Adresse (z. B. aus der Schnellsuche „Container durchsuchen nach …“); ändert sie sich, gilt die neue.
+  const urlQ = useSearchParams().get("q") ?? "";
+  const [text, setText] = useState(urlQ);
+  const [seenQ, setSeenQ] = useState(urlQ);
+  if (urlQ !== seenQ) {
+    setSeenQ(urlQ);
+    setText(urlQ);
+  }
   const q = useDebounced(text.trim(), 250);
   const [limit, setLimit] = useState(PAGE);
   const [busy, setBusy] = useState(false);

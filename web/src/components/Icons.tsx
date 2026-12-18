@@ -72,7 +72,7 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
   }
 }
 
-export type NavIconName = "software" | "hosts" | "packages" | "containers" | "checks" | "graph" | "cves" | "agents" | "users" | "bell" | "settings" | "menu" | "close" | "refresh" | "plus" | "external" | "chevron" | "collapse" | "logout" | "sort" | "asc" | "desc" | "filter" | "star" | "star-fill" | "more" | "key" | "trash" | "lock" | "unlock" | "edit" | "play" | "power";
+export type NavIconName = "software" | "hosts" | "packages" | "containers" | "checks" | "graph" | "cves" | "agents" | "users" | "bell" | "settings" | "menu" | "close" | "refresh" | "plus" | "external" | "chevron" | "collapse" | "logout" | "sort" | "asc" | "desc" | "filter" | "star" | "star-fill" | "more" | "key" | "trash" | "lock" | "unlock" | "edit" | "play" | "power" | "sun" | "moon" | "search" | "send";
 
 /** Navigations- und Aktions-Icons: eigene Linienformen, immer mit Text daneben (nie allein). */
 export function NavIcon({ name, size = 16 }: { name: NavIconName; size?: number }) {
@@ -261,6 +261,32 @@ export function NavIcon({ name, size = 16 }: { name: NavIconName; size?: number 
       return (
         <svg {...common}>
           <path d="M5 3l8 5-8 5z" />
+        </svg>
+      );
+    case "sun":
+      return (
+        <svg {...common}>
+          <circle cx="8" cy="8" r="2.6" />
+          <path d="M8 1.6v1.3M8 13.1v1.3M1.6 8h1.3M13.1 8h1.3M3.5 3.5l.9.9M11.6 11.6l.9.9M3.5 12.5l.9-.9M11.6 4.4l.9-.9" />
+        </svg>
+      );
+    case "moon":
+      return (
+        <svg {...common}>
+          <path d="M13.4 9.6A5.6 5.6 0 016.4 2.6a5.6 5.6 0 107 7z" />
+        </svg>
+      );
+    case "search":
+      return (
+        <svg {...common}>
+          <circle cx="7" cy="7" r="4.3" />
+          <path d="M10.2 10.2l3.3 3.3" />
+        </svg>
+      );
+    case "send":
+      return (
+        <svg {...common}>
+          <path d="M14 2L7.2 8.8M14 2l-4.3 12-2.5-5.2L2 6.3z" />
         </svg>
       );
     case "power":

@@ -79,6 +79,12 @@ function CveView() {
     router.replace(p.toString() ? `${pathname}?${p}` : pathname, { scroll: false });
   }
   const [qInput, setQInput] = useState(urlQ);
+  // Neue Suche über die Adresse (Schnellsuche, während die Seite schon offen ist) übernehmen.
+  const [seenQ, setSeenQ] = useState(urlQ);
+  if (urlQ !== seenQ) {
+    setSeenQ(urlQ);
+    setQInput(urlQ);
+  }
   const q = useDebounced(qInput, 150);
   const [limit, setLimit] = useState(PAGE);
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());

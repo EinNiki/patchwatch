@@ -11,7 +11,7 @@ import { getLoginPhase, setLoginPhase } from "@/lib/loginTransition";
 import { DISTRO_ICONS } from "@/lib/distroIcons";
 import { useT } from "@/i18n";
 import type { Key } from "@/i18n/de";
-import { LanguageSelect } from "@/components/ThemeSelect";
+import { LangSegment } from "@/components/Switches";
 import { getPasskey, passkeyErrorText, webauthnSupported } from "@/lib/webauthn";
 
 // true erst nach der Hydration: vorher darf nichts abgeschickt werden.
@@ -102,8 +102,10 @@ function WaveText({ text }: { text: string }) {
   let n = 0;
   return (
     <span aria-hidden="true">
+      {/* Der Text steckt im Schlüssel: Nach einem Sprachwechsel läuft die ganze Welle neu. Sonst blieben die gleichen
+          Positionen stehen und nur neue Buchstaben blendeten verzögert ein („Willkom… zurü“). */}
       {text.split(" ").map((w, wi) => (
-        <span key={wi}>
+        <span key={`${text}:${wi}`}>
           {wi > 0 ? " " : null}
           <span className="inline-block whitespace-nowrap">
             {[...w].map((ch, ci) => (
@@ -590,13 +592,17 @@ export default function LoginPage() {
       style={{ ...LOGIN_BG, "--base": afterLogout ? "450ms" : "0ms" } as React.CSSProperties}
     >
       <Orbits converge={leaving} />
-      <ThemeToggle className="absolute! right-4 top-4 z-10 text-fg2" />
-      {/* Fehlermeldung oben rechts neben dem Umschalter, mit Schließen-Kreuz (verschwindet auch bei der nächsten Anmeldung). */}
+      {/* Oben rechts: Sprache und Farbschema. */}
+      <div className="absolute right-4 top-4 z-10 flex items-center gap-2">
+        <LangSegment />
+        <ThemeToggle className="text-fg2" />
+      </div>
+      {/* Fehlermeldung oben rechts unter Sprache und Farbschema, mit Schließen-Kreuz (verschwindet auch bei der nächsten Anmeldung). */}
       {error ? (
         <div
           role="alert"
           data-closing={closing === error ? "" : undefined}
-          className="login-toast absolute left-4 right-16 top-4 z-10 flex items-center gap-2 rounded-xl border border-line bg-surface py-0 pl-3 pr-1 text-sm text-fg shadow-(--shadow-float) sm:left-auto sm:max-w-sm"
+          className="login-toast absolute left-4 right-4 top-[4.5rem] z-10 flex items-center gap-2 rounded-xl border border-line bg-surface py-0 pl-3 pr-1 text-sm text-fg shadow-(--shadow-float) sm:left-auto sm:max-w-sm"
         >
           {/* Roter Kreis wie die Zähler in der Seitenleiste. */}
           <span aria-hidden="true" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-crit text-[12px] font-semibold leading-none text-surface">!</span>
@@ -749,9 +755,6 @@ export default function LoginPage() {
             <span className="block text-xs">{hints[0]![0]}</span>
             <span className="mt-1 block text-lg text-fg2">{hints[0]![1]}</span>          </span>
         </p>
-        <div className="mt-4 flex justify-center">
-          <LanguageSelect />
-        </div>
       </div>
     </main>
   );
