@@ -1,7 +1,7 @@
 "use client";
 
-import { blurAfterPointerPick } from "@/lib/pickBlur";
-import { useState, type FormEvent } from "react";
+import { Select } from "@/components/Select";
+import { useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useAuth } from "./AuthProvider";
 import { Button, TextInput } from "./Controls";
@@ -38,6 +38,8 @@ export function SoftwareInventories({ hosts, hostFilter, onChanged }: {
   const [removing, setRemoving] = useState<Inventory | null>(null);
   const [editing, setEditing] = useState<Inventory | null>(null);
   const [host, setHost] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [fileName, setFileName] = useState<string | null>(null);
   const [key, setKey] = useState("");
   const [label, setLabel] = useState("");
   const [kind, setKind] = useState("application");
@@ -50,11 +52,13 @@ export function SoftwareInventories({ hosts, hostFilter, onChanged }: {
   function start(item: Inventory | null = null) {
     setReplacing(item); setHost(String(item?.host_id ?? hostFilter ?? hosts[0]?.id ?? ""));
     setKey(item?.inventory_key ?? ""); setLabel(item?.label ?? ""); setKind(item?.kind ?? "application");
-    setIdentity(item?.identity ?? ""); setBom(""); setError(null); setOpen(true);
+    setIdentity(item?.identity ?? ""); setBom(""); setFileName(null); setError(null); setOpen(true);
   }
   async function reload() { await Promise.all([inventories.reload(), onChanged()]); }
   async function submit(event: FormEvent) {
     event.preventDefault(); setError(null);
+    // Ohne natives <select required>: Host-Auswahl hier prüfen.
+    if (!host) { setError(t("containers.inv.pickHost")); return; }
     if (new Blob([bom]).size > 8 * 1024 * 1024) { setError(t("containers.inv.tooBig")); return; }
     let sbom: unknown;
     try { sbom = JSON.parse(bom); } catch { setError(t("containers.inv.notJson")); return; }
@@ -111,17 +115,27 @@ export function SoftwareInventories({ hosts, hostFilter, onChanged }: {
     </Dialog>
     <Dialog open={open} title={replacing ? t("containers.inv.replaceTitle") : t("containers.inv.importTitle")} onClose={() => { if (!busy) setOpen(false); }} dismissible={!busy}>
       <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-3">
-        <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.host")}<select className={INPUT} required disabled={!!replacing || !!busy} value={host} onChange={(e) => { setHost(e.target.value); blurAfterPointerPick.onChange(e); }} onKeyDown={blurAfterPointerPick.onKeyDown} onPointerDown={blurAfterPointerPick.onPointerDown}><option value="" disabled>{t("containers.inv.pickHost")}</option>{hosts.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}</select></label>
+        <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.host")}<Select aria-label={t("containers.inv.host")} disabled={!!replacing || !!busy} value={host} onChange={(e) => setHost(e.target.value)}><option value="" disabled>{t("containers.inv.pickHost")}</option>{hosts.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}</Select></label>
         <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.key")}<TextInput required maxLength={80} pattern="[A-Za-z0-9._-]+" readOnly={!!replacing} value={key} onChange={(e) => setKey(e.target.value)} placeholder={t("containers.inv.keyPlaceholder")} /><span className="text-xs font-normal text-fg3">{t("containers.inv.keyHint")}</span></label>
         <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.label")}<TextInput required maxLength={200} value={label} onChange={(e) => setLabel(e.target.value)} placeholder={t("containers.inv.labelPlaceholder")} /></label>
-        <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.kind")}<select className={INPUT} value={kind} onChange={(e) => { setKind(e.target.value); blurAfterPointerPick.onChange(e); }} onKeyDown={blurAfterPointerPick.onKeyDown} onPointerDown={blurAfterPointerPick.onPointerDown}>{Object.entries(KINDS).map(([k,v]) => <option key={k} value={k}>{t(v)}</option>)}</select></label>
+        <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.kind")}<Select aria-label={t("containers.inv.kind")} value={kind} onChange={(e) => setKind(e.target.value)}>{Object.entries(KINDS).map(([k,v]) => <option key={k} value={k}>{t(v)}</option>)}</Select></label>
         <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.identity")}<TextInput maxLength={512} value={identity} onChange={(e) => setIdentity(e.target.value)} placeholder={t("containers.inv.identityPlaceholder")} /><span className="text-xs font-normal text-fg3">{t("containers.inv.identityHint")}</span></label>
-        <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.file")}<input type="file" accept="application/json,.json" className={INPUT} onChange={(event) => {
-          const file = event.target.files?.[0];
-          if (!file) return;
-          if (file.size > 8 * 1024 * 1024) { setError(t("containers.inv.tooBig")); return; }
-          void file.text().then(setBom).catch(() => setError(t("containers.inv.fileFailed")));
-        }} /><span className="text-xs font-normal text-fg3">{t("containers.inv.fileHint")}</span></label>
+        {/* Datei: eigener Knopf statt nativem Feld (das zeigt Browsersprache und eigenen Stil); das Feld bleibt unsichtbar. */}
+        <div className="flex flex-col gap-1 text-sm">
+          <span className="font-semibold">{t("containers.inv.file")}</span>
+          <div className="flex min-w-0 items-center gap-2">
+            <input ref={fileRef} type="file" accept="application/json,.json" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (!file) return;
+              if (file.size > 8 * 1024 * 1024) { setError(t("containers.inv.tooBig")); return; }
+              setFileName(file.name);
+              void file.text().then(setBom).catch(() => setError(t("containers.inv.fileFailed")));
+            }} />
+            <Button onClick={() => fileRef.current?.click()} aria-label={`${t("containers.inv.file")}: ${t("containers.inv.pickFile")}`}>{t("containers.inv.pickFile")}</Button>
+            <span className="min-w-0 truncate text-fg2" title={fileName ?? undefined}>{fileName ?? t("containers.inv.noFile")}</span>
+          </div>
+          <span className="text-xs text-fg3">{t("containers.inv.fileHint")}</span>
+        </div>
         <label className="flex flex-col gap-1 text-sm font-semibold">{t("containers.inv.json")}<textarea required rows={6} className={`${INPUT} mono w-full text-xs`} value={bom} onChange={(event) => setBom(event.target.value)} /></label>
         {error ? <ErrorNote message={error} /> : null}
         {replacing ? <p className="text-sm text-fg2">{t("containers.inv.replaceNote")}</p> : null}

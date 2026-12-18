@@ -322,4 +322,6 @@ export const containers = {
   "containers.check.done": "Prüfung abgeschlossen, die Liste ist aktuell.",
   "containers.check.failed": "Prüfung fehlgeschlagen. Details stehen im Server-Protokoll.",
   "containers.check.last": "Zuletzt geprüft",
+  "containers.inv.pickFile": "Datei wählen",
+  "containers.inv.noFile": "Keine Datei gewählt",
 } as const;

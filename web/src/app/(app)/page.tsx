@@ -26,6 +26,7 @@ import { Popover } from "@/components/Popover";
 import { feedSummary } from "@/components/FeedStatus";
 import { useT, num, tr } from "@/i18n";
 import type { Key } from "@/i18n/de";
+import { translateServer } from "@/i18n/serverMessages";
 
 type SortKey = "name" | "status" | "kernel" | "report" | "updates" | "cve";
 
@@ -407,7 +408,7 @@ function CveCell({ h, feedOk }: { h: Host; feedOk: boolean }) {
     if (h.cve_source_issue)
       return (
         <span className="inline-flex items-center gap-1 text-unknown">
-          <Icon name="unknown" /> {h.cve_source_issue}
+          <Icon name="unknown" /> {translateServer(h.cve_source_issue)}
         </span>
       );
     return feedOk ? (

@@ -1,10 +1,10 @@
 "use client";
 
-import { blurAfterPointerPick } from "@/lib/pickBlur";
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button, TextInput } from "@/components/Controls";
+import { Select } from "@/components/Select";
 import { PageHeader } from "@/components/PageHeader";
 import { Empty, ErrorNote, Loading } from "@/components/States";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -29,6 +29,17 @@ export default function SoftwarePage() {
     if (value) query.set(key, value);
   }
   const inventory = useApi<SoftwareResponse>(`/software?${query}`, 60_000, LIVE);
+  // Host und Art: App-eigene Auswahl (gleich aussehend wie überall, kein nativer Pfeil-Kasten); folgt der Adresse.
+  const urlHost = params.get("host_id") ?? "";
+  const urlKind = params.get("kind") ?? "";
+  const [host, setHost] = useState(urlHost);
+  const [kind, setKind] = useState(urlKind);
+  const [seen, setSeen] = useState(`${urlHost}|${urlKind}`);
+  if (seen !== `${urlHost}|${urlKind}`) {
+    setSeen(`${urlHost}|${urlKind}`);
+    setHost(urlHost);
+    setKind(urlKind);
+  }
   const data = inventory.data;
   const missingHosts = (data?.hosts ?? []).filter((host) =>
     (!params.get("kind") || params.get("kind") === "system") &&
@@ -60,20 +71,27 @@ export default function SoftwarePage() {
           {t("containers.sw.search")}
           <TextInput key={params.get("q")} name="q" type="search" maxLength={200} defaultValue={params.get("q") ?? ""} placeholder={t("containers.sw.searchPlaceholder")} />
         </label>
-        <label className="flex max-w-full flex-col gap-1 text-sm font-semibold">
-          {t("containers.sw.host")}
-          <select {...blurAfterPointerPick} key={`${params.get("host_id")}:${data ? "ready" : "loading"}`} name="host_id" disabled={!data} defaultValue={params.get("host_id") ?? ""} className="min-h-8 min-w-32 max-w-full rounded-[3px] border border-control bg-sunk py-1 pl-2 pr-7 text-sm font-normal max-md:min-h-11">
+        <div className="flex max-w-full flex-col gap-1">
+          <span className="text-sm font-semibold" aria-hidden="true">{t("containers.sw.host")}</span>
+          <input type="hidden" name="host_id" value={host} />
+          <Select aria-label={t("containers.sw.host")} value={host} onChange={(e) => setHost(e.target.value)} disabled={!data} className="min-w-36">
             <option value="">{t("containers.sw.allHosts")}</option>
-            {data?.hosts.map((host) => <option key={host.id} value={host.id}>{host.name}</option>)}
-          </select>
-        </label>
-        <label className="flex max-w-full flex-col gap-1 text-sm font-semibold">{t("containers.sw.kind")}
-          <select {...blurAfterPointerPick} key={params.get("kind")} name="kind" defaultValue={params.get("kind") ?? ""} className="min-h-8 min-w-32 rounded-[3px] border border-control bg-sunk py-1 pl-2 pr-7 text-sm font-normal max-md:min-h-11">
-            <option value="">{t("containers.sw.allKinds")}</option><option value="system">{t("containers.sw.kindSystem")}</option><option value="application">{t("containers.sw.kindApplication")}</option><option value="container">{t("containers.sw.kindContainer")}</option><option value="manual">{t("containers.sw.kindManual")}</option>
-          </select>
-        </label>
+            {data?.hosts.map((h) => <option key={h.id} value={String(h.id)}>{h.name}</option>)}
+          </Select>
+        </div>
+        <div className="flex max-w-full flex-col gap-1">
+          <span className="text-sm font-semibold" aria-hidden="true">{t("containers.sw.kind")}</span>
+          <input type="hidden" name="kind" value={kind} />
+          <Select aria-label={t("containers.sw.kind")} value={kind} onChange={(e) => setKind(e.target.value)} className="min-w-44">
+            <option value="">{t("containers.sw.allKinds")}</option>
+            <option value="system">{t("containers.sw.kindSystem")}</option>
+            <option value="application">{t("containers.sw.kindApplication")}</option>
+            <option value="container">{t("containers.sw.kindContainer")}</option>
+            <option value="manual">{t("containers.sw.kindManual")}</option>
+          </Select>
+        </div>
         <Button type="submit">{t("containers.sw.apply")}</Button>
-        {query.size > 0 ? <Link className="inline-flex h-8 items-center px-2 text-sm max-md:h-11" href="/software">{t("containers.sw.reset")}</Link> : null}
+        {query.size > 0 ? <Button onClick={() => router.replace("/software", { scroll: false })}>{t("containers.sw.reset")}</Button> : null}
       </form>
       <SoftwareInventories hosts={data?.hosts ?? []} hostFilter={params.get("host_id")} onChanged={inventory.reload} />
       </div>

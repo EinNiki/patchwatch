@@ -36,7 +36,7 @@ export default function DashboardsPage() {
         <>
           <SectionHeader
             actions={
-              <a href={`${base}/`} target="_blank" rel="noreferrer">
+              <a href={`${base}/`} target="_blank" rel="noreferrer" className="inline-flex min-h-8 items-center max-md:min-h-11">
                 {t("monitoring.dash.open")}
               </a>
             }

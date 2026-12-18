@@ -1,5 +1,6 @@
 "use client";
 
+import { translateServer } from "@/i18n/serverMessages";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
@@ -144,7 +145,8 @@ export function HostCves({ host, initialFilter, notice, details }: { host: Host;
   const groups = useApi<HostCveGroupsResponse>(groupsPath, 60_000, LIVE, undefined, { keepPrevious: true });
 
   const counts = head.data?.counts;
-  const issue = head.data?.issue ?? host.cve_source_issue ?? null;
+  const rawIssue = head.data?.issue ?? host.cve_source_issue ?? null;
+  const issue = rawIssue ? translateServer(rawIssue) : null;
   const running = head.data?.host.running_kernel_version ?? head.data?.host.running_kernel ?? host.kernel_package_version ?? host.running_kernel;
   const newest = head.data?.host.newest_kernel_version ?? host.newest_kernel_version;
   const rebootNeeded = head.data?.host.reboot_needed ?? host.reboot_needed;

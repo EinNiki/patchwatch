@@ -1,5 +1,6 @@
 "use client";
 
+import { translateServer } from "@/i18n/serverMessages";
 import { PageHeader } from "@/components/PageHeader";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
@@ -77,7 +78,7 @@ export default function HostDetailPage() {
   if (!h) return <Loading what={t("hosts.detail.loading")} />;
 
   const info = HOST_STATUS[h.status];
-  const notice = feedNotice(feeds.data, h.os_id, h.os_codename, h.cve_source_issue ?? null);
+  const notice = feedNotice(feeds.data, h.os_id, h.os_codename, h.cve_source_issue ? translateServer(h.cve_source_issue) : null);
 
   return (
     <>

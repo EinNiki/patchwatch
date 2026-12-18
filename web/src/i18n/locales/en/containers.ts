@@ -322,4 +322,6 @@ export const containers = {
   "containers.check.done": "Check finished, the list is up to date.",
   "containers.check.failed": "Check failed. See the server log for details.",
   "containers.check.last": "Last checked",
+  "containers.inv.pickFile": "Choose file",
+  "containers.inv.noFile": "No file chosen",
 } as const;

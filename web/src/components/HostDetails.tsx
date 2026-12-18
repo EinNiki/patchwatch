@@ -1,5 +1,6 @@
 "use client";
 
+import { translateServer } from "@/i18n/serverMessages";
 import { useT } from "@/i18n";
 import { InfoTip } from "@/components/InfoTip";
 import { terms } from "@/lib/terms";
@@ -35,7 +36,7 @@ export function HostDetails({ host: h, feeds, notice }: { host: Host; feeds: Fee
   const t = useT();
   const newer = h.newest_kernel && h.running_kernel && h.newest_kernel !== h.running_kernel;
   const used = responsibleFeeds(feeds, h.os_id);
-  const issue = h.cve_source_issue ?? null;
+  const issue = h.cve_source_issue ? translateServer(h.cve_source_issue) : null;
   return (
     // Container: in der schmalen Spalte steht die Beschriftung über dem Wert, ab 24 rem Breite daneben.
     <div className="@container">

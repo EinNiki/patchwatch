@@ -103,8 +103,24 @@ const EN: Record<string, string> = {
   "Ungültige Sortierung": "Invalid sort order",
 };
 
+/** Servermeldungen mit eingesetzten Namen (Quelle, Release): Muster statt fester Sätze. */
+const EN_PATTERNS: [RegExp, (m: RegExpMatchArray) => string][] = [
+  [/^Quelle (.+) veraltet$/, (m) => `Source ${m[1]} outdated`],
+  [/^Quelle (.+) unvollständig \(Abruf wird noch aufgebaut\)$/, (m) => `Source ${m[1]} incomplete (initial fetch still in progress)`],
+  [/^Quelle (.+) noch nie erfolgreich abgerufen$/, (m) => `Source ${m[1]} never fetched successfully`],
+  [/^Quelle (.+) fehlerhaft \(wiederholt Fehlschläge\)$/, (m) => `Source ${m[1]} failing (repeated errors)`],
+  [/^Quelle (.+): für (.+) fehlen aktuelle Massendaten \(Import fehlgeschlagen oder veraltet\)$/, (m) => `Source ${m[1]}: current bulk data for ${m[2]} missing (import failed or outdated)`],
+  [/^Quelle (.+): für (.+) fehlen aktuelle Massendaten \(noch nicht importiert\)$/, (m) => `Source ${m[1]}: current bulk data for ${m[2]} missing (not imported yet)`],
+];
+
 /** Englische Fassung einer Servermeldung bei englischer Oberfläche; sonst und bei unbekanntem Text der Originaltext. */
 export function translateServer(msg: string): string {
   if (activeLang() !== "en") return msg;
-  return EN[msg] ?? msg;
+  const exact = EN[msg];
+  if (exact) return exact;
+  for (const [re, fn] of EN_PATTERNS) {
+    const m = msg.match(re);
+    if (m) return fn(m);
+  }
+  return msg;
 }

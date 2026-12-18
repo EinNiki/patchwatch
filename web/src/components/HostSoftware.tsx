@@ -33,7 +33,7 @@ export function HostSoftware({ hostId, initialUpdates = "" }: { hostId: number; 
       <SectionHeader
         id="sw-h"
         title={data ? t("containers.hostSw.titleCount", { n: data.total }) : t("containers.hostSw.title")}
-        actions={<Link href={`/software?host_id=${hostId}`}>{t("containers.hostSw.open")}</Link>}
+        actions={<Link href={`/software?host_id=${hostId}`} className="inline-flex min-h-8 items-center max-md:min-h-11">{t("containers.hostSw.open")}</Link>}
       />
       <label className="mb-3 flex max-w-sm flex-col gap-1 text-sm font-semibold">
         {t("containers.hostSw.search")}
