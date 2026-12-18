@@ -107,7 +107,7 @@ export function ContainerTable({
                   <td data-label={t("containers.table.version")} className="stacked:flex-[1_0_100%]">
                     <div className={`flex items-center gap-x-2 gap-y-1 ${showHost ? "flex-nowrap whitespace-nowrap" : "flex-wrap"}`}>
                       {/* In der Liste liegt der Chip in einem Slot fester Breite, damit die Knöpfe in einer Spalte stehen. */}
-                      <span className={showHost ? "inline-flex w-[12.5rem] shrink-0" : "inline-flex"}><StatusBadge info={v.info} /></span>
+                      <span className={showHost ? "inline-flex shrink-0 tabular:w-[12.5rem]" : "inline-flex"}><StatusBadge info={v.info} /></span>
                     </div>
                   </td>
                   <td data-label={t("containers.table.security")} className="stacked:flex-[1_0_100%]">

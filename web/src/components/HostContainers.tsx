@@ -65,11 +65,11 @@ export function HostContainers({ hostId }: { hostId: number }) {
       ) : (
         <>
           <dl className="mb-3 flex flex-wrap gap-x-6 gap-y-1 text-sm" aria-label={t("containers.host.summary")}>
-            <div className="flex items-baseline gap-1.5">
+            <div className="flex items-center gap-1.5">
               <dt className="text-fg3">{t("containers.host.count")}</dt>
               <dd className="tabular-nums">{data.items.length}</dd>
             </div>
-            <div className="flex items-baseline gap-1.5">
+            <div className="flex items-center gap-1.5">
               <dt className="text-fg3">{t("containers.host.outdated")}</dt>
               <dd className="tabular-nums">
                 <span className={`inline-flex items-center gap-1 ${data.outdated > 0 ? "font-semibold text-warn" : ""}`}>
@@ -78,7 +78,7 @@ export function HostContainers({ hostId }: { hostId: number }) {
               </dd>
             </div>
             {data.docker?.checked_at ? (
-              <div className="flex items-baseline gap-1.5">
+              <div className="flex items-center gap-1.5">
                 <dt className="text-fg3">{t("containers.host.reported")}</dt>
                 <dd>
                   <RelTime iso={data.docker.checked_at} />

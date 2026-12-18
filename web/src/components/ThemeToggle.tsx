@@ -1,31 +1,13 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useDarkMode } from "@/lib/useDarkMode";
 import { useT } from "@/i18n";
 import { Button } from "@/components/Controls";
-
-/** Ob gerade das dunkle Design gilt (gewählt oder vom System). */
-function isDark() {
-  const t = document.documentElement.getAttribute("data-theme");
-  return t ? t === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
-}
-
-/** Beobachtet das gesetzte Design (data-theme) und die Systemeinstellung. */
-function subscribe(cb: () => void) {
-  const mo = new MutationObserver(cb);
-  mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-  const mq = window.matchMedia("(prefers-color-scheme: dark)");
-  mq.addEventListener("change", cb);
-  return () => {
-    mo.disconnect();
-    mq.removeEventListener("change", cb);
-  };
-}
 
 /** Schalter Hell/Dunkel für Seiten ohne Einstellungen (Anmeldung). Teilt „pw-theme“ mit der Auswahl unter Einstellungen. */
 export function ThemeToggle({ className = "" }: { className?: string }) {
   const tt = useT();
-  const dark = useSyncExternalStore(subscribe, isDark, () => false);
+  const dark = useDarkMode();
   const toggle = () => {
     const next = dark ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", next);

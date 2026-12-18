@@ -147,12 +147,12 @@ export default function CveDetailPage({ params }: { params: Promise<{ id: string
                   return (
                     <tr key={`${s.source}/${s.release}/${s.package}`}>
                       <td className="cell-primary">{distroName(s.source)}</td>
-                      <td data-label={t("cves.detail.colRelease")}><Mono>{s.release}</Mono></td>
+                      <td data-label={t("cves.detail.colRelease")} className="whitespace-nowrap"><Mono>{s.release}</Mono></td>
                       <td data-label={t("cves.detail.colPackage")}><Mono>{s.package}</Mono></td>
                       <td data-label={t("cves.detail.colVariant")} className="text-fg2">{kernelVariant(s.package) ?? <span className="text-fg3">–</span>}</td>
                       <td className="cell-status lead"><StatusBadge info={info} /></td>
                       <td data-label={t("cves.detail.colFix")}>{s.fix_version ? <Mono>{s.fix_version}</Mono> : <span className="text-fg3">–</span>}</td>
-                      <td data-label={t("cves.detail.colChanged")}><RelTime iso={s.updated_at} /></td>
+                      <td data-label={t("cves.detail.colChanged")} className="whitespace-nowrap"><RelTime iso={s.updated_at} /></td>
                     </tr>
                   );
                 })}

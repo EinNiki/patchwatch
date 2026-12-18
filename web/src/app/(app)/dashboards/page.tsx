@@ -6,6 +6,7 @@ import { Empty, Loading } from "@/components/States";
 import { FilterGroup } from "@/components/FilterGroup";
 import { PageHeader, SectionHeader } from "@/components/PageHeader";
 import { useT } from "@/i18n";
+import { useDarkMode } from "@/lib/useDarkMode";
 
 type Board = "pw-overview/ueberblick" | "pw-host/host";
 
@@ -22,6 +23,8 @@ export default function DashboardsPage() {
   const [board, setBoard] = useState<Board>("pw-overview/ueberblick");
   const g = useGrafana();
   const base = grafanaBase(g.data);
+  // Grafana im selben Design wie patchwatch (sonst ein heller Kasten im dunklen Modus und umgekehrt).
+  const theme = useDarkMode() ? "dark" : "light";
   return (
     <>
       <PageHeader title={t("monitoring.dash.title")} description={t("monitoring.dash.description")} />
@@ -41,9 +44,9 @@ export default function DashboardsPage() {
             <FilterGroup label={t("monitoring.dash.dashboard")} options={boards} value={board} onChange={setBoard} />
           </SectionHeader>
           <iframe
-            key={`${base}${board}`}
+            key={`${base}${board}${theme}`}
             title={t("monitoring.dash.title")}
-            src={`${base}/d/${board}?orgId=1&kiosk`}
+            src={`${base}/d/${board}?orgId=1&kiosk&theme=${theme}`}
             className="block h-[calc(100dvh-13rem)] min-h-[32rem] w-full rounded-sm border border-line bg-surface"
           />
           {g.data.mode === "external" ? (

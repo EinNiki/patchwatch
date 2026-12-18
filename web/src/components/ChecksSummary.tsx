@@ -28,7 +28,7 @@ function Totals({ title, what, counts }: { title: string; what: string; counts: 
         <thead>
           <tr>
             {top.map((i) => (
-              <th key={i.label} scope="col" className="px-1 pt-1 text-xs font-semibold text-fg2">{i.label}</th>
+              <th key={i.label} scope="col" className="px-1 pt-1 text-xs font-semibold text-fg2 hyphens-auto">{i.label}</th>
             ))}
           </tr>
         </thead>
@@ -71,12 +71,17 @@ function Totals({ title, what, counts }: { title: string; what: string; counts: 
 export function ChecksSummary({ counts, hostCounts, info }: { counts: ServiceCounts; hostCounts?: ServiceCounts; info: [string, React.ReactNode][] }) {
   const t = useT();
   return (
-    <div className="mb-3 grid gap-3 lg:grid-cols-3 [&>section]:h-full">
-      <Panel title={t("monitoring.sum.overview")}>
+    // Container-Abfrage statt Bildschirmbreite: Auf der Host-Seite steht die Übersicht neben den Host-Details und ist
+    // deutlich schmaler als auf /checks. Schmal: untereinander; mittel: Übersicht über die ganze Breite, die beiden
+    // Summenkästen nebeneinander; breit: alle drei nebeneinander.
+    <div className="@container mb-3">
+    <div className="grid gap-3 @[40rem]:grid-cols-2 @[62rem]:grid-cols-3 [&>section]:h-full">
+      <Panel title={t("monitoring.sum.overview")} className="@[40rem]:col-span-2 @[62rem]:col-span-1">
         <Rows rows={info} />
       </Panel>
       {hostCounts ? <Totals title={t("monitoring.sum.hostTotals")} what={t("monitoring.sum.allHosts")} counts={hostCounts} /> : <Totals title={t("monitoring.sum.hostTotals")} what={t("monitoring.sum.allHosts")} counts={{ total: 1, ok: counts.critical + counts.unknown + counts.warning === 0 ? 1 : 0, warning: counts.critical + counts.unknown === 0 && counts.warning > 0 ? 1 : 0, unknown: counts.critical === 0 && counts.unknown > 0 ? 1 : 0, critical: counts.critical > 0 ? 1 : 0, pending: 0, acknowledged: 0 }} />}
       <Totals title={t("monitoring.sum.checkTotals")} what={t("monitoring.sum.allChecks")} counts={counts} />
+    </div>
     </div>
   );
 }

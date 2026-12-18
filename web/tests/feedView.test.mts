@@ -57,6 +57,8 @@ test("durations read naturally", () => {
   assert.equal(duration(400), "0,4 s");
   assert.equal(duration(48_000), "48 s");
   assert.equal(duration(125_000), "2 Min. 5 s");
+  // Rundung über die Minutengrenze: nie „3 Min. 60 s“.
+  assert.equal(duration(239_600), "4 Min. 0 s");
 });
 
 test("last run line lists phases, pages and size; median follows", () => {

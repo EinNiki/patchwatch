@@ -83,8 +83,10 @@ export function duration(ms: number): string {
   const s = ms / 1000;
   if (s < 10) return `${dec(s.toFixed(1).replace(/\.0$/, ""))} s`;
   if (s < 120) return `${Math.round(s)} s`;
-  const m = Math.floor(s / 60);
-  return tr("cves.feed.minSec", { m, s: Math.round(s - m * 60) });
+  // Erst auf ganze Sekunden runden, dann teilen: sonst wird aus 239,6 s „3 Min. 60 s“ statt „4 Min. 0 s“.
+  const total = Math.round(s);
+  const m = Math.floor(total / 60);
+  return tr("cves.feed.minSec", { m, s: total - m * 60 });
 }
 
 /** "0 B", "12 KB", "4,7 MB", "1,2 GB"; ab 100 MB ohne Nachkommastelle. */

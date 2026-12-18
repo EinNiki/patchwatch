@@ -149,7 +149,8 @@ function HostsView() {
         </Empty>
       ) : (
         <>
-          <section aria-label={t("hosts.list.kpis")} className="mb-3 grid grid-cols-2 border-y border-line md:grid-cols-3 xl:grid-cols-7">
+          {/* Nur Linie unten: oben schließt die Linie des Seitenkopfs ab (sonst zwei Linien 12 px übereinander). */}
+          <section aria-label={t("hosts.list.kpis")} className="mb-3 grid grid-cols-2 border-b border-line md:grid-cols-3 xl:grid-cols-7">
             {kpis.map((k) => {
               const active = kpiActive(k);
               return (

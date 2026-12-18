@@ -404,8 +404,10 @@ pub async fn list(
         let (state, stale_since) = classify(f, src.enabled, now, Duration::minutes(3 * interval));
         let state_since = track_state(&st.pool, f, state, now).await;
         // Nächster Versuch: nach einem Fehllauf die Leiter, sonst letzter Versuch + Intervall (höchstens so lange).
+        // Ist der automatische Abruf abgeschaltet (`PATCHWATCH_CVE_ENABLED=false`), gibt es keinen geplanten Versuch;
+        // sonst stünde dort ein Zeitpunkt in der Vergangenheit, an dem nie etwas passiert.
         let by_interval = f.last_attempt_at.map(|t| t + Duration::minutes(interval));
-        let next_attempt_at = if src.enabled {
+        let next_attempt_at = if src.enabled && st.cfg.cve.enabled {
             match (f.next_attempt_at, by_interval) {
                 (Some(n), Some(i)) => Some(n.min(i)),
                 (n, i) => n.or(i),

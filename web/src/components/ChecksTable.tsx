@@ -42,8 +42,10 @@ export function ChecksTable({ items, caption, showHost = true }: { items: Servic
   const loc = activeLang();
   const rows = [...items].sort((a, b) => (a.host ?? "").localeCompare(b.host ?? "", loc) || a.name.localeCompare(b.name, loc));
   return (
-    <div className="max-lg:overflow-x-auto">
-      <table className="tbl min-w-[56rem]">
+    // Waagerecht scrollbar statt in Nachbarspalten zu laufen (Host-Seite: neben den Host-Details). Ohne Host-Spalte genügt
+    // eine geringere Mindestbreite, die Statusinformation bricht dann um.
+    <div className="overflow-x-auto">
+      <table className={`tbl ${showHost ? "min-w-[56rem]" : "min-w-[46rem]"}`}>
         <caption>{caption}</caption>
         <thead>
           <tr>
@@ -95,7 +97,7 @@ export function ChecksTable({ items, caption, showHost = true }: { items: Servic
                   {s.attempt}/{s.max_attempts}
                   {s.state !== null && s.state > 0 ? <span className="ml-1 text-xs text-fg3">{s.state_type === "hard" ? t("monitoring.tbl.hard") : t("monitoring.tbl.soft")}</span> : null}
                 </td>
-                <td className="[overflow-wrap:anywhere]">{s.output ? <Mono>{s.output}</Mono> : <span className="text-fg3">–</span>}</td>
+                <td className="min-w-[16rem] [overflow-wrap:break-word]">{s.output ? <Mono>{s.output}</Mono> : <span className="text-fg3">–</span>}</td>
               </tr>
             );
           })}

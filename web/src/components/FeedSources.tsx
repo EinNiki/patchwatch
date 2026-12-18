@@ -45,9 +45,10 @@ const ADDABLE: { name: Feed["type"]; title: string; text: Key }[] = [
 ];
 
 const BTN = "min-w-28 lg:max-xl:min-w-0";
-// Kopfzeile: unter 1100 px nur Symbole (quadratisch, Tooltip und Name für Hilfstechnik), darüber Text bei fester Breite.
-const HEAD_ICON = "max-[1100px]:w-8! max-[1100px]:min-w-0! max-[1100px]:px-0! max-[1100px]:max-md:w-11!";
-const HEAD_TXT = "max-[1100px]:sr-only";
+// Kopfzeile: zwischen 768 und 1100 px nur Symbole (quadratisch, Tooltip und Name für Hilfstechnik), darüber Text bei
+// fester Breite. Auf dem Handy stehen die Knöpfe je halbbreit unter dem Titel; dort ist Platz für den Text.
+const HEAD_ICON = "md:max-[1100px]:w-8! md:max-[1100px]:min-w-0! md:max-[1100px]:px-0!";
+const HEAD_TXT = "md:max-[1100px]:sr-only";
 
 const TYPE_TITLE: Record<Feed["type"], string> = { debian: "Debian", ubuntu: "Ubuntu", osv: "OSV", nvd: "NVD", cisa_kev: "CISA KEV" };
 
@@ -354,7 +355,7 @@ export function FeedSources() {
                     <span className="max-xl:hidden">{t("cves.src.every", { n: f.interval_minutes })}</span>
                   </td>
                   <td data-label={t("cves.src.colNext")} className={`lg:max-hd:hidden max-lg:shrink-0 max-lg:grow-0 max-lg:basis-[calc(50%-6px)] ${f.enabled && f.next_attempt_at ? "" : "max-lg:hidden"}`}>
-                    {f.enabled && f.next_attempt_at ? <RelTime iso={f.next_attempt_at} /> : null}
+                    {f.enabled && f.next_attempt_at ? <RelTime iso={f.next_attempt_at} /> : <span className="text-fg3">–</span>}
                   </td>
                   <td className={`max-w-[17rem] max-lg:max-w-none xl:max-w-[28rem] ${detailLines(f).length ? "" : "max-lg:hidden"}`}>
                     <DetailsCell feed={f} open={detailsOpen.has(f.source)} onToggle={() => setDetailsOpen((o) => { const n = new Set(o); if (n.has(f.source)) n.delete(f.source); else n.add(f.source); return n; })} />
