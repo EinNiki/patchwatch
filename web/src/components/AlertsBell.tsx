@@ -14,7 +14,7 @@ import { feedSummary } from "./FeedStatus";
 import { Icon, NavIcon } from "./Icons";
 import { Popover } from "./Popover";
 import { Button } from "./Controls";
-import { useSeenAlerts } from "@/lib/useSeenAlerts";
+import { useAlertMarks } from "@/lib/useSeenAlerts";
 
 type Tone = "crit" | "warn" | "unknown";
 interface Alert {
@@ -87,24 +87,30 @@ function useAlerts() {
 }
 
 /**
- * Glocke mit Zähler der ungelesenen Meldungen: öffnet ein Fenster mit allen offenen Meldungen (Ungelesenes mit Punkt),
- * je Zeile ein Link zur Ursache, oben „Alle als gelesen markieren“. Der Zähler steht auch im zugänglichen Namen.
+ * Glocke mit Zähler der ungelesenen Meldungen. Das Fenster zeigt alle offenen Meldungen: ungelesene fett mit Punkt,
+ * gelesene gedämpft (sie bleiben stehen, solange die Ursache besteht). Je Zeile ein Link zur Ursache und ein Kreuz zum
+ * Entfernen; oben „Alle als gelesen markieren“, unten „Alle entfernen“ bzw. „Entfernte wieder anzeigen“. Entfernte
+ * Meldungen kommen zurück, sobald sich ihr Zustand ändert. Der Zähler steht auch im zugänglichen Namen.
  * `variant="ghost"`: schlichtes Symbol (Kopf der Seitenleiste), `"outline"`: Knopf mit Rahmen (Kopfzeile auf dem Handy).
  */
 export function AlertsBell({ className = "", align = "start", variant = "ghost" }: { className?: string; align?: "start" | "end"; variant?: "ghost" | "outline" }) {
   const t = useT();
   const { me } = useAuth();
-  const { groups, all } = useAlerts();
-  const [seen, markAll] = useSeenAlerts(me.username);
-  const unread = all.filter((a) => !seen.has(a.sig));
-  const total = all.length;
+  const { groups: allGroups, all } = useAlerts();
+  const { seen, hidden, markAllRead, hide, unhideAll } = useAlertMarks(me.username);
+  const current = all.map((a) => a.sig);
+  const visible = all.filter((a) => !hidden.has(a.sig));
+  const groups = allGroups.map((g) => ({ ...g, items: g.items.filter((a) => !hidden.has(a.sig)) })).filter((g) => g.items.length > 0);
+  const hiddenCount = all.length - visible.length;
+  const unread = visible.filter((a) => !seen.has(a.sig));
   const count = unread.length;
   const worst: Tone | null = unread.some((a) => a.tone === "crit") ? "crit" : count > 0 ? "warn" : null;
   const countText = count === 1 ? t("shell.alerts.unreadOne") : t("shell.alerts.unread", { n: count });
+  const linkBtn = "h-7! w-auto! min-w-0! px-2! text-xs font-medium! text-accent!";
   return (
     <Popover
       label={t("shell.alerts.title")}
-      width={340}
+      width={360}
       align={align}
       trigger={(tr) => (
         <Button
@@ -139,19 +145,19 @@ export function AlertsBell({ className = "", align = "start", variant = "ghost" 
               {count > 0 ? <span className="ml-2 text-xs font-normal text-fg3">{countText}</span> : null}
             </h2>
             {count > 0 ? (
-              <Button variant="ghost" size="icon" onClick={() => markAll(all.map((a) => a.sig))} className="h-7! w-auto! px-2! text-xs font-medium! text-accent!">
+              <Button variant="ghost" size="icon" onClick={() => markAllRead(current)} className={linkBtn}>
                 {t("shell.alerts.markAll")}
               </Button>
             ) : null}
           </div>
-          {total === 0 ? (
+          {visible.length === 0 ? (
             <p className="m-0 flex items-start gap-2 text-sm text-fg2">
               <span className="mt-0.5 text-ok">
                 <Icon name="ok" size={16} />
               </span>
               <span>
                 <span className="block font-semibold text-fg">{t("shell.alerts.none")}</span>
-                {t("shell.alerts.noneText")}
+                {hiddenCount > 0 ? t("shell.alerts.noneHidden") : t("shell.alerts.noneText")}
               </span>
             </p>
           ) : (
@@ -162,14 +168,14 @@ export function AlertsBell({ className = "", align = "start", variant = "ghost" 
                   {g.items.slice(0, MAX_PER_GROUP).map((a) => {
                     const isNew = !seen.has(a.sig);
                     return (
-                      <li key={a.key}>
-                        <Link href={a.href} onClick={close} className="flex min-h-9 items-start gap-2 rounded-sm px-1.5 py-1.5 text-fg no-underline hover:bg-sunk max-md:min-h-11">
+                      <li key={a.key} className="group/al relative flex items-stretch rounded-sm hover:bg-sunk">
+                        <Link href={a.href} onClick={close} className="flex min-h-9 min-w-0 flex-1 items-start gap-2 px-1.5 py-1.5 text-fg no-underline max-md:min-h-11">
                           <span className={`mt-0.5 shrink-0 ${TONE_TEXT[a.tone]}`}>
                             <Icon name={a.icon} size={16} />
                           </span>
                           <span className="min-w-0 flex-1">
                             <span className={`block truncate ${isNew ? "font-semibold" : "text-fg2"}`}>{a.text}</span>
-                            {a.detail ? <span className="block truncate text-xs text-fg2">{a.detail}</span> : null}
+                            {a.detail ? <span className="block truncate text-xs text-fg3">{a.detail}</span> : null}
                           </span>
                           {isNew ? (
                             <span className="mt-1.5 size-2 shrink-0 rounded-full bg-accent">
@@ -177,6 +183,16 @@ export function AlertsBell({ className = "", align = "start", variant = "ghost" 
                             </span>
                           ) : null}
                         </Link>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => hide([a.sig], current)}
+                          aria-label={t("shell.alerts.removeOne", { name: a.text })}
+                          title={t("shell.alerts.remove")}
+                          className="mt-1 size-7! shrink-0 text-fg3 hover:text-fg max-md:size-11! md:opacity-0 md:group-hover/al:opacity-100 md:focus-visible:opacity-100"
+                        >
+                          <NavIcon name="close" size={14} />
+                        </Button>
                       </li>
                     );
                   })}
@@ -189,6 +205,22 @@ export function AlertsBell({ className = "", align = "start", variant = "ghost" 
               </section>
             ))
           )}
+          {visible.length > 0 || hiddenCount > 0 ? (
+            <div className="-mx-3 -mb-3 flex items-center justify-between gap-2 border-t border-line px-3 py-1.5">
+              {hiddenCount > 0 ? (
+                <Button variant="ghost" size="icon" onClick={unhideAll} className={linkBtn}>
+                  {t("shell.alerts.showHidden", { n: hiddenCount })}
+                </Button>
+              ) : (
+                <span />
+              )}
+              {visible.length > 0 ? (
+                <Button variant="ghost" size="icon" onClick={() => hide(visible.map((a) => a.sig), current)} className={linkBtn}>
+                  {t("shell.alerts.removeAll")}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       )}
     </Popover>

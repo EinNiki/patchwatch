@@ -187,16 +187,29 @@ pub async fn check(
         let regs = st.registries.clone();
         tokio::spawn(async move {
             let hours = schedule::container_interval_hours(&pool).await;
-            if let Err(e) = worker::run_due(
+            let result = worker::run_due(
                 &pool,
                 &regs,
                 Utc::now(),
                 Duration::hours(hours),
                 Some(&force),
             )
-            .await
-            {
+            .await;
+            if let Err(e) = &result {
                 tracing::warn!(error = %e, "Manuelle Image-Prüfung fehlgeschlagen");
+            }
+            // Live-Ereignis für die Oberfläche: „Wird geprüft“ endet, die Liste lädt neu. Nur Zustand und Anzahl, keine
+            // Image-Namen (das Ereignis geht an alle angemeldeten Clients).
+            if let Ok(mut conn) = pool.acquire().await {
+                crate::live::publish(
+                    &mut conn,
+                    &json!({
+                        "type": "container_check",
+                        "state": if result.is_ok() { "done" } else { "failed" },
+                        "count": started,
+                    }),
+                )
+                .await;
             }
         });
     }

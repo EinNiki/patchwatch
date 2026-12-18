@@ -316,4 +316,10 @@ export const containers = {
   "containers.host.noMatchTitle": "No matches",
   "containers.host.noMatchText": "There are no containers for this filter.",
   "containers.host.caption": "Containers on this host ({n} of {total})",
+  "containers.check.running": "Checking…",
+  "containers.check.runningMany": "Querying the registries for {n} images.",
+  "containers.check.runningOne": "Querying the registry for 1 image.",
+  "containers.check.done": "Check finished, the list is up to date.",
+  "containers.check.failed": "Check failed. See the server log for details.",
+  "containers.check.last": "Last checked",
 } as const;

@@ -316,4 +316,10 @@ export const containers = {
   "containers.host.noMatchTitle": "Keine Treffer",
   "containers.host.noMatchText": "Für diesen Filter gibt es keine Container.",
   "containers.host.caption": "Container dieses Hosts ({n} von {total})",
+  "containers.check.running": "Wird geprüft…",
+  "containers.check.runningMany": "{n} Images werden bei den Registries abgefragt.",
+  "containers.check.runningOne": "1 Image wird bei der Registry abgefragt.",
+  "containers.check.done": "Prüfung abgeschlossen, die Liste ist aktuell.",
+  "containers.check.failed": "Prüfung fehlgeschlagen. Details stehen im Server-Protokoll.",
+  "containers.check.last": "Zuletzt geprüft",
 } as const;

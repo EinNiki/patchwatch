@@ -178,4 +178,9 @@ export const core = {
   "shell.alerts.unreadOne": "1 new",
   "shell.alerts.markAll": "Mark all as read",
   "shell.alerts.new": "new",
+  "shell.alerts.remove": "Remove",
+  "shell.alerts.removeOne": "Remove alert “{name}”",
+  "shell.alerts.removeAll": "Remove all",
+  "shell.alerts.showHidden": "Show removed ({n})",
+  "shell.alerts.noneHidden": "Removed alerts come back as soon as their state changes.",
 } as const;

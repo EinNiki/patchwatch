@@ -11,6 +11,9 @@ export interface LiveEvent {
   title?: string;
   body?: string;
   level?: "info" | "warn" | "crit";
+  /** z. B. `container_check`: "done" | "failed". */
+  state?: string;
+  count?: number;
 }
 
 export type LiveState = "connecting" | "live" | "offline";

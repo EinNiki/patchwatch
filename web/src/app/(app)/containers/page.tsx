@@ -2,17 +2,15 @@
 
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { api } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { useDebounced } from "@/lib/useDebounced";
-import { toast } from "@/lib/toastStore";
 import { can } from "@/lib/roles";
 import { useAuth } from "@/components/AuthProvider";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/Controls";
 import { ContainerTable } from "@/components/ContainerTable";
+import { ContainerCheck } from "@/components/ContainerCheck";
 import { FilterGroup } from "@/components/FilterGroup";
-import { NavIcon } from "@/components/Icons";
 import { Empty, ErrorNote, Loading } from "@/components/States";
 import type { ContainersOverview } from "@/lib/types";
 import { num, useT } from "@/i18n";
@@ -36,7 +34,6 @@ export default function ContainersPage() {
   }
   const q = useDebounced(text.trim(), 250);
   const [limit, setLimit] = useState(PAGE);
-  const [busy, setBusy] = useState(false);
   const flags = filter === "running" ? "&running=1" : filter === "updates" ? "&update=1" : filter === "cve" ? "&cve=1" : "";
   const path = `/containers?limit=${limit}${flags}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
   const list = useApi<ContainersOverview>(path, 60_000, ["report_received", "software_inventory", "sbom_job"], undefined, { keepPrevious: true });
@@ -44,20 +41,6 @@ export default function ContainersPage() {
   const rest = (list.data?.total ?? 0) - rows.length;
   const c = list.data?.counts;
   const reset = () => setLimit(PAGE);
-
-  async function check() {
-    setBusy(true);
-    try {
-      const r = await api.post<{ started: number; skipped_recent: number }>("/containers/check", {}, { what: t("containers.page.checkFailed") });
-      if (r.started > 0) toast.success(t("containers.page.checkStarted"));
-      else toast.info(t("containers.page.checkNothing"));
-      await list.reload();
-    } catch {
-      /* Der API-Client hat den Fehler als Toast gemeldet. */
-    } finally {
-      setBusy(false);
-    }
-  }
 
   const options = [
     { id: "all", label: c ? `${t("containers.page.fAll")} (${c.all})` : t("containers.page.fAll") },
@@ -94,10 +77,7 @@ export default function ContainersPage() {
           }}
         />
         {canCheck ? (
-          <Button className="ml-auto" onClick={() => void check()} busy={busy} title={t("containers.page.checkTitle")}>
-            {busy ? null : <NavIcon name="refresh" />}
-            {t("containers.page.checkNow")}
-          </Button>
+          <ContainerCheck className="ml-auto" reload={list.reload} items={list.data?.items} title={t("containers.page.checkTitle")} />
         ) : null}
       </div>
       {list.error && !list.data ? <ErrorNote message={list.error} /> : null}

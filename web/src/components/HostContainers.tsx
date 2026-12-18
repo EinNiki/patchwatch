@@ -1,15 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { api } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
-import { toast } from "@/lib/toastStore";
 import { can } from "@/lib/roles";
 import { useAuth } from "@/components/AuthProvider";
-import { Button } from "@/components/Controls";
+import { ContainerCheck } from "./ContainerCheck";
 import { ContainerTable } from "@/components/ContainerTable";
 import { FilterGroup } from "@/components/FilterGroup";
-import { NavIcon, Icon } from "@/components/Icons";
+import { Icon } from "@/components/Icons";
 import { SectionHeader } from "@/components/PageHeader";
 import { Empty, ErrorNote, Loading } from "@/components/States";
 import { RelTime } from "@/components/RelTime";
@@ -23,25 +21,10 @@ export function HostContainers({ hostId }: { hostId: number }) {
   const { me } = useAuth();
   const canCheck = can(me.permissions, "containers.check");
   const [filter, setFilter] = useState<ContainerFilter>("all");
-  const [busy, setBusy] = useState(false);
   const list = useApi<HostContainersResponse>(`/hosts/${hostId}/containers`, 0, ["report_received", "software_inventory", "sbom_job"], undefined, { keepPrevious: true });
   const data = list.data;
   const notice = data ? dockerNotice(data.docker) : null;
   const rows = (data?.items ?? []).filter((c) => matchesFilter(c.verdict, filter));
-
-  async function check() {
-    setBusy(true);
-    try {
-      const r = await api.post<{ started: number; skipped_recent: number }>("/containers/check", { host_id: hostId }, { what: t("containers.host.checkFailed") });
-      if (r.started > 0) toast.success(t("containers.host.checkStarted"));
-      else toast.info(t("containers.host.checkNothing"));
-      await list.reload();
-    } catch {
-      /* Der API-Client hat den Fehler als Toast gemeldet. */
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
     <section aria-labelledby="ctr-h" className="min-w-0">
@@ -50,10 +33,7 @@ export function HostContainers({ hostId }: { hostId: number }) {
         title={t("containers.host.title")}
         actions={
           canCheck && data?.docker?.state === "ok" ? (
-            <Button onClick={() => void check()} busy={busy} title={t("containers.host.checkTitle")}>
-              {busy ? null : <NavIcon name="refresh" />}
-              {t("containers.host.checkNow")}
-            </Button>
+            <ContainerCheck hostId={hostId} reload={list.reload} items={data?.items} title={t("containers.host.checkTitle")} />
           ) : null
         }
       />
