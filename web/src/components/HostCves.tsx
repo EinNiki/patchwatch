@@ -21,6 +21,9 @@ import { CodeField } from "@/components/CopyButton";
 import { activeLang, num, tr } from "@/i18n/dict";
 import { useT } from "@/i18n";
 import type { Key } from "@/i18n/de";
+import type { SoftwareResponse } from "@/lib/software";
+import { useAreas } from "@/lib/areas";
+import { useAuth } from "@/components/AuthProvider";
 
 const LIVE = ["report_received", "host_status", "host_cve_status"] as const;
 const ROW_H = 32; // dichte Zeilen (DESIGN.md): 32 px bei 16 px Schrift
@@ -209,7 +212,9 @@ export function HostCves({ host, initialFilter, notice, details }: { host: Host;
       ) : null}
       {head.error && !head.data ? <ErrorNote message={head.error} /> : null}
 
-      {/* Entscheidungshilfe: ein Satz, gestapelter Balken, vier große Kacheln (je eine Liste), Manuell prüfen nur bei Proxmox. */}
+      {/* Entscheidungshilfe: ein Satz, gestapelter Balken, vier große Kacheln (je eine Liste), Manuell prüfen nur bei Proxmox.
+          Die Kacheln bewerten den laufenden Kernel; Pakete und Container stehen darunter (OtherFindings). */}
+      <p className="m-0 mb-1 text-xs font-semibold uppercase tracking-wide text-fg3">{t("hosts.cves.scopeKernel")}</p>
       <p className="mb-1.5 text-base font-semibold" aria-live="polite">
         {sentence}
       </p>
@@ -244,6 +249,7 @@ export function HostCves({ host, initialFilter, notice, details }: { host: Host;
           <span>{kernelLine(running ?? null, newest ?? null, Boolean(rebootNeeded))}</span>
         </span>
       </div>
+      <OtherFindings hostId={host.id} />
       {details}
       <div ref={sentinel} aria-hidden="true" className="h-px" />
 
@@ -734,5 +740,47 @@ function Detail({ c, host, running, busy, onReview }: { c: HostCve; host: Host; 
         </span>
       </label>
     </div>
+  );
+}
+
+/**
+ * Funde aus dem Software-Inventar (OSV) für diesen Host: Systempakete und Komponenten in Container-Images. Sie zählen
+ * bewusst nicht zu „Offen“ (die Kacheln bewerten den laufenden Kernel, siehe README „Bewertungsregeln“), stehen aber
+ * hier, damit 0 offene Kernel-CVEs nicht wie „keine CVEs auf dem Host“ wirkt. Je Zeile ein Link auf die gefilterte Liste.
+ */
+function OtherFindings({ hostId }: { hostId: number }) {
+  const t = useT();
+  const { me } = useAuth();
+  const { areas } = useAreas();
+  const allowed = areas.software && (me.permissions ?? []).includes("hosts.read");
+  const sys = useApi<SoftwareResponse>(allowed ? `/software?host_id=${hostId}&kind=system&limit=1` : null, 60_000, ["software_inventory", "report_received"]);
+  const ctr = useApi<SoftwareResponse>(allowed ? `/software?host_id=${hostId}&kind=container&limit=1` : null, 60_000, ["software_inventory", "sbom_job"]);
+  if (!allowed || !sys.data || !ctr.data) return null;
+  const rows = [
+    { key: "system", n: sys.data.counts.vulnerable, all: sys.data.counts.all, label: t("hosts.cves.otherSystem", { n: sys.data.counts.vulnerable }), none: t("hosts.cves.otherSystemNone") },
+    { key: "container", n: ctr.data.counts.vulnerable, all: ctr.data.counts.all, label: t("hosts.cves.otherContainer", { n: ctr.data.counts.vulnerable }), none: t("hosts.cves.otherContainerNone") },
+  ].filter((r) => r.all > 0);
+  if (rows.length === 0) return null;
+  return (
+    <section aria-labelledby="cve-other" className="mb-3 rounded-sm border border-line bg-surface px-3 py-2">
+      <h3 id="cve-other" className="m-0 text-xs font-semibold uppercase tracking-wide text-fg3">{t("hosts.cves.otherTitle")}</h3>
+      <ul className="m-0 mt-1 flex list-none flex-col p-0">
+        {rows.map((r) => (
+          <li key={r.key}>
+            <Link
+              href={`/software?host_id=${hostId}&kind=${r.key}${r.n > 0 ? "&status=vulnerable" : ""}`}
+              className="flex min-h-8 items-center gap-2 text-sm no-underline max-md:min-h-11"
+            >
+              <span className={r.n > 0 ? "text-crit" : "text-fg3"}>
+                <Icon name={r.n > 0 ? "crit" : "ok"} size={16} />
+              </span>
+              <span className={r.n > 0 ? "font-semibold text-fg" : "text-fg2"}>{r.n > 0 ? r.label : r.none}</span>
+              <span className="shrink-0 whitespace-nowrap text-xs text-accent underline">{t("hosts.cves.otherOpen")}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <p className="m-0 mt-1 text-xs text-fg3">{t("hosts.cves.otherNote")}</p>
+    </section>
   );
 }

@@ -308,4 +308,12 @@ export const hosts = {
   "hosts.cves.reviewedOn": "geprüft am {t}",
   "hosts.cves.by": "von {user}",
   "hosts.cves.reviewNote": "Gilt nur für den aktuellen Kernel; der Status ändert sich dadurch nicht.",
+  "hosts.cves.scopeKernel": "Laufender Kernel",
+  "hosts.cves.otherTitle": "Pakete und Container auf diesem Host",
+  "hosts.cves.otherSystem": "{n} Systempakete mit bekannten CVEs",
+  "hosts.cves.otherSystemNone": "Systempakete: keine bekannten Funde",
+  "hosts.cves.otherContainer": "{n} Komponenten in Container-Images mit bekannten CVEs",
+  "hosts.cves.otherContainerNone": "Container-Images: keine bekannten Funde",
+  "hosts.cves.otherOpen": "Liste öffnen",
+  "hosts.cves.otherNote": "Diese Funde kommen aus dem Software-Inventar (OSV) und zählen nicht zu „Offen“ oben, das nur den laufenden Kernel bewertet.",
 } as const;
