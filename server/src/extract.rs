@@ -188,8 +188,30 @@ impl FromRequestParts<AppState> for PendingCsrfAdmin {
 }
 
 /// Client-IP für Rate-Limits; hinter Proxy der letzte `X-Forwarded-For`-Eintrag.
-pub fn client_ip(headers: &HeaderMap, peer: Option<SocketAddr>, trust_proxy: bool) -> String {
-    if trust_proxy {
+/// Darf der direkte Gegenüber `X-Forwarded-For` setzen? Mit Liste nur deren Adressen/Netze; ohne Liste nur lokale und
+/// private Netze (dort stehen Web-Container und Reverse-Proxy). Wer den Server direkt aus dem Internet erreicht (Port für
+/// die Agents), kann so keine fremde Adresse vortäuschen und die Anmeldesperre nicht umgehen.
+pub fn peer_may_forward(peer: std::net::IpAddr, trusted: &[(std::net::IpAddr, u8)]) -> bool {
+    use std::net::IpAddr;
+    let ip = crate::monitoring::external::canonical(peer);
+    if trusted.is_empty() {
+        return match ip {
+            IpAddr::V4(v4) => v4.is_loopback() || v4.is_private(),
+            IpAddr::V6(v6) => v6.is_loopback() || (v6.segments()[0] & 0xfe00) == 0xfc00,
+        };
+    }
+    trusted
+        .iter()
+        .any(|(net, bits)| crate::monitoring::external::in_net(ip, *net, *bits))
+}
+
+pub fn client_ip(
+    headers: &HeaderMap,
+    peer: Option<SocketAddr>,
+    trust_proxy: bool,
+    trusted: &[(std::net::IpAddr, u8)],
+) -> String {
+    if trust_proxy && peer.is_some_and(|p| peer_may_forward(p.ip(), trusted)) {
         if let Some(ip) = headers
             .get("x-forwarded-for")
             .and_then(|v| v.to_str().ok())
@@ -220,6 +242,7 @@ impl FromRequestParts<AppState> for ClientIp {
             &parts.headers,
             peer,
             state.cfg.trust_proxy,
+            &state.cfg.trusted_proxies,
         )))
     }
 }
@@ -232,9 +255,25 @@ mod tests {
     fn forwarded_header_only_when_trusted() {
         let mut h = HeaderMap::new();
         h.insert("x-forwarded-for", "6.6.6.6, 10.0.0.7".parse().unwrap());
-        let peer: SocketAddr = "192.0.2.1:1234".parse().unwrap();
-        assert_eq!(client_ip(&h, Some(peer), false), "192.0.2.1");
-        assert_eq!(client_ip(&h, Some(peer), true), "10.0.0.7");
-        assert_eq!(client_ip(&HeaderMap::new(), None, true), "unknown");
+        // Direkter Gegenüber im privaten Netz (Web-Container, Reverse-Proxy): letzte Adresse der Kette gilt.
+        let proxy: SocketAddr = "172.18.0.4:1234".parse().unwrap();
+        assert_eq!(client_ip(&h, Some(proxy), false, &[]), "172.18.0.4");
+        assert_eq!(client_ip(&h, Some(proxy), true, &[]), "10.0.0.7");
+        assert_eq!(client_ip(&HeaderMap::new(), None, true, &[]), "unknown");
+    }
+
+    #[test]
+    fn forwarded_header_from_public_peer_is_ignored() {
+        let mut h = HeaderMap::new();
+        h.insert("x-forwarded-for", "10.9.9.9".parse().unwrap());
+        // Direkt aus dem Internet: die Kopfzeile ist frei wählbar und zählt nicht.
+        let direct: SocketAddr = "198.51.100.7:4444".parse().unwrap();
+        assert_eq!(client_ip(&h, Some(direct), true, &[]), "198.51.100.7");
+        // Mit ausdrücklicher Liste gelten nur deren Absender, auch keine privaten Netze mehr.
+        let lan: SocketAddr = "192.168.1.50:4444".parse().unwrap();
+        let list = [("10.0.0.5".parse().unwrap(), 32)];
+        assert_eq!(client_ip(&h, Some(lan), true, &list), "192.168.1.50");
+        let proxy: SocketAddr = "10.0.0.5:80".parse().unwrap();
+        assert_eq!(client_ip(&h, Some(proxy), true, &list), "10.9.9.9");
     }
 }

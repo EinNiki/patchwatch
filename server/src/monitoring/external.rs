@@ -40,14 +40,14 @@ pub struct Policy {
 }
 
 /// IPv4-gemappte IPv6-Adressen wie IPv4 behandeln.
-fn canonical(ip: IpAddr) -> IpAddr {
+pub(crate) fn canonical(ip: IpAddr) -> IpAddr {
     match ip {
         IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
         v4 => v4,
     }
 }
 
-fn in_net(ip: IpAddr, net: IpAddr, bits: u8) -> bool {
+pub(crate) fn in_net(ip: IpAddr, net: IpAddr, bits: u8) -> bool {
     match (canonical(ip), net) {
         (IpAddr::V4(a), IpAddr::V4(n)) => {
             let mask = if bits == 0 {

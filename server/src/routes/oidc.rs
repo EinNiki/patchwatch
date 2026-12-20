@@ -46,6 +46,13 @@ pub struct GroupRole {
     pub role: String,
 }
 
+/// Gleicher Identity-Provider? Exakter Vergleich, nur ein abschließender Schrägstrich zählt nicht (Pfade wie
+/// Keycloak-Realms unterscheiden Groß- und Kleinschreibung).
+fn issuer_unchanged(old: &str, new: &str) -> bool {
+    let norm = |s: &str| s.trim().trim_end_matches('/').to_owned();
+    norm(old) == norm(new)
+}
+
 /// In der UI gepflegte Einstellung (Tabelle `settings`); hat Vorrang vor den Umgebungsvariablen.
 #[derive(Serialize, Deserialize, Default, Clone)]
 #[serde(default)]
@@ -390,7 +397,13 @@ pub async fn settings_put(
     {
         super::users::reauth(&st, &me, b.current_password.as_deref()).await?;
     }
-    let mut secret = existing.as_ref().and_then(|e| e.secret.clone());
+    // Das gespeicherte Secret gilt nur für den bisherigen Identity-Provider: Wechselt der Issuer, muss es neu eingegeben
+    // werden. Sonst könnte ein Konto mit `oidc.manage` den Issuer auf einen eigenen Server stellen und das Secret abgreifen
+    // (gleiche Regel wie bei Kanälen und CVE-Quellen).
+    let mut secret = existing
+        .as_ref()
+        .filter(|e| issuer_unchanged(&e.issuer, &issuer))
+        .and_then(|e| e.secret.clone());
     if let Some(cs) = b.client_secret.as_deref().filter(|s| !s.is_empty()) {
         if cs.len() > 2048 || cs.chars().any(char::is_control) {
             return Err(bad("Client-Secret: 1–2048 Zeichen ohne Steuerzeichen"));
@@ -791,7 +804,9 @@ async fn account_for(st: &AppState, o: &Resolved, id: &Identity) -> ApiResult<Ou
             _ => (cur, None),
         };
         if new_role != cur {
-            sqlx::query("UPDATE admin_users SET role = $2 WHERE id = $1")
+            // Mit der Rolle auch eine eigene Rechteliste zurücksetzen: Sie hat Vorrang vor der Rolle (authz::effective),
+            // sonst behielte ein vom IdP herabgestufter Benutzer z. B. Verwaltungsrechte.
+            sqlx::query("UPDATE admin_users SET role = $2, permissions = NULL WHERE id = $1")
                 .bind(uid)
                 .bind(new_role.key())
                 .execute(&st.pool)
@@ -970,6 +985,26 @@ pub async fn callback(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn secret_is_kept_only_for_the_same_issuer() {
+        assert!(issuer_unchanged(
+            "https://id.example.org/realms/pw",
+            "https://id.example.org/realms/pw/"
+        ));
+        assert!(!issuer_unchanged(
+            "https://id.example.org/realms/pw",
+            "https://evil.example.net/realms/pw"
+        ));
+        assert!(!issuer_unchanged(
+            "https://id.example.org/realms/pw",
+            "https://id.example.org/realms/other"
+        ));
+        assert!(!issuer_unchanged(
+            "https://id.example.org/realms/PW",
+            "https://id.example.org/realms/pw"
+        ));
+    }
 
     #[test]
     fn return_to_positive_list() {

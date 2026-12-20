@@ -201,6 +201,8 @@ pub struct Config {
     pub cookie_secure: bool,
     /// Client-IP aus dem letzten `X-Forwarded-For`-Eintrag (nur hinter vertrauenswürdigem Proxy).
     pub trust_proxy: bool,
+    /// Absender, deren `X-Forwarded-For` gilt (`PATCHWATCH_TRUSTED_PROXIES`, IP oder CIDR). Leer: lokale und private Netze.
+    pub trusted_proxies: Vec<(std::net::IpAddr, u8)>,
     pub session_ttl_hours: i64,
     pub stale_after_hours: i64,
     pub report_retention_days: i64,
@@ -238,6 +240,7 @@ impl Default for Config {
             listen: "0.0.0.0:8080".into(),
             cookie_secure: true,
             trust_proxy: false,
+            trusted_proxies: Vec::new(),
             session_ttl_hours: 12,
             stale_after_hours: 26,
             report_retention_days: 180,
@@ -307,6 +310,9 @@ impl Config {
         }
         if let Some(v) = s("TRUST_PROXY") {
             c.trust_proxy = parse_bool("TRUST_PROXY", &v)?;
+        }
+        if let Some(v) = s("TRUSTED_PROXIES") {
+            c.trusted_proxies = parse_nets(&v)?;
         }
         if let Some(v) = s("TIMEZONE") {
             c.timezone = v;
@@ -577,6 +583,31 @@ fn parse_bool(name: &str, v: &str) -> Result<bool> {
         "0" | "false" | "no" => Ok(false),
         _ => bail!("{name} erwartet true/false"),
     }
+}
+
+/// Kommagetrennte IPs oder Netze in CIDR-Schreibweise (`10.0.0.5, 172.16.0.0/12, fd00::/8`).
+fn parse_nets(v: &str) -> anyhow::Result<Vec<(std::net::IpAddr, u8)>> {
+    let mut out = Vec::new();
+    for raw in v.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        let (addr, bits) = match raw.split_once('/') {
+            Some((a, b)) => (a, Some(b)),
+            None => (raw, None),
+        };
+        let ip: std::net::IpAddr = addr
+            .parse()
+            .map_err(|_| anyhow::anyhow!("TRUSTED_PROXIES: ungültige Adresse {raw}"))?;
+        let max = if ip.is_ipv4() { 32 } else { 128 };
+        let bits = match bits {
+            Some(b) => b
+                .parse::<u8>()
+                .ok()
+                .filter(|b| *b <= max)
+                .ok_or_else(|| anyhow::anyhow!("TRUSTED_PROXIES: ungültiges Netz {raw}"))?,
+            None => max,
+        };
+        out.push((ip, bits));
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

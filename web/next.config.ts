@@ -5,6 +5,24 @@ import type { NextConfig } from "next";
 // lokale Entwicklung (`next dev`) wird /api hier an den Server weitergereicht.
 const apiUrl = process.env.PATCHWATCH_API_URL ?? "http://127.0.0.1:8080";
 
+// Content-Security-Policy (nur Produktion; `next dev` braucht eval). Skripte und Stile nur von hier; 'unsafe-inline' ist
+// nötig für die eingebetteten Start-Skripte von Next.js und das Farbschema-Skript (ohne Nonce-Infrastruktur). Trotzdem
+// begrenzt sie: keine fremden Skripte/Verbindungen, keine Plugins, kein <base>-Umbiegen, Formulare nur hierher, nicht
+// einbettbar (frame-ancestors), Einbettung nur eigener Seiten (Grafana unter /grafana).
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "frame-src 'self'",
+  "frame-ancestors 'none'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join("; ");
+
 const config: NextConfig = {
   output: "standalone",
   // Nur für `next dev`: erlaubt den Zugriff über 127.0.0.1 (sonst blockiert Next.js die Dev-Ressourcen
@@ -25,6 +43,7 @@ const config: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "no-referrer" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+          ...(process.env.NODE_ENV === "production" ? [{ key: "Content-Security-Policy", value: CSP }] : []),
         ],
       },
     ];
