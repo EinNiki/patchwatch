@@ -588,7 +588,8 @@ export default function LoginPage() {
       id="main"
       tabIndex={-1}
       // Hintergrund: kräftige Akzent-Glows oben links und unten rechts plus Punktraster (aus den Design-Token, hell und dunkel passend).
-      className="relative flex min-h-dvh flex-col items-center justify-center overflow-hidden px-4 py-10"
+      // Oben 80 px Abstand: Platz für Sprache und Farbschema, damit die Karte auf kleinen oder quer gehaltenen Handys nicht darunter liegt.
+      className="relative flex min-h-dvh flex-col items-center justify-center overflow-hidden px-4 pb-10 pt-20"
       style={{ ...LOGIN_BG, "--base": afterLogout ? "450ms" : "0ms" } as React.CSSProperties}
     >
       <Orbits converge={leaving} />
