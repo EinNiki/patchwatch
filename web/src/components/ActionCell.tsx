@@ -42,7 +42,8 @@ export function ActionCell({ actions, name }: { actions: CellAction[]; name: str
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const update = () => setStage(stageFor(el.clientWidth, n));
+    // Knopfbreiten sind in rem: bei vergrößerter Wurzelschrift (große Bildschirme) die gemessene Breite zurückrechnen.
+    const update = () => setStage(stageFor(el.clientWidth / (parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1), n));
     update();
     const ro = new ResizeObserver(update);
     ro.observe(el);

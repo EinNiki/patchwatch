@@ -5,7 +5,7 @@ export function Panel({ title, children, footer, className = "", actions }: { ti
   return (
     <section className={`min-w-0 overflow-hidden rounded-sm border border-line bg-surface ${className}`}>
       <div className="flex items-center justify-between gap-2 border-b border-line bg-sunk px-3 py-1.5">
-        <h2 className="m-0 text-[13px] font-semibold">{title}</h2>
+        <h2 className="m-0 text-[0.8125rem] font-semibold">{title}</h2>
         {actions}
       </div>
       <div className="min-w-0">{children}</div>

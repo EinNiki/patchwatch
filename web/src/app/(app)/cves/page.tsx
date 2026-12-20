@@ -626,7 +626,7 @@ function Distros({ c }: { c: CveListItem }) {
       ))}
       {more ? <OtherReleases id={c.id} /> : null}
       {c.hidden_releases > 0 ? (
-        <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="inline-flex h-(--chip-h) items-center justify-center gap-1.5 whitespace-nowrap rounded-xs border border-line bg-surface px-1.5 text-xs text-fg2 transition-[background-color] duration-(--dur-1) hover:bg-sunk active:bg-sunk max-md:h-auto max-md:min-h-11 max-md:border-0 max-md:bg-transparent max-md:px-0 max-md:text-accent max-md:underline max-md:hover:bg-transparent">
+        <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="max-md:[--hit-x:0px] inline-flex h-(--chip-h) items-center justify-center gap-1.5 whitespace-nowrap rounded-xs border border-line bg-surface px-1.5 text-xs text-fg2 transition-[background-color] duration-(--dur-1) hover:bg-sunk active:bg-sunk max-md:h-auto max-md:min-h-11 max-md:border-0 max-md:bg-transparent max-md:px-0 max-md:text-accent max-md:underline max-md:hover:bg-transparent">
           {more ? t("cves.list.showLess") : t("cves.list.moreReleases", { n: c.hidden_releases })}
           <span className="sr-only"> {t("cves.list.forId", { id: c.id })}</span>
         </button>

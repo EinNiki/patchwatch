@@ -3,6 +3,11 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+/** Verhältnis der Wurzelschrift zu 16 px (1 im Normalfall, größer auf großen Bildschirmen). */
+function scale(): number {
+  return parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1;
+}
+
 /** Was der Auslöser braucht, um Popover und Zustand zu verbinden. */
 export interface PopoverTrigger {
   ref: React.RefObject<HTMLButtonElement | null>;
@@ -57,7 +62,8 @@ export function Popover({
   const place = useCallback(() => {
     const b = btn.current?.getBoundingClientRect();
     if (!b) return;
-    const w = Math.min(width, window.innerWidth - 16);
+    // Breite in rem-Einheiten gedacht: wächst mit der Wurzelschrift (große Bildschirme).
+    const w = Math.min(width * scale(), window.innerWidth - 16);
     const left = align === "end" ? b.right - w : b.left;
     // Höhe: das Fenster bleibt im Viewport. Passt es unter den Auslöser nicht, steht es darüber; passt es nirgends, wird es
     // am Rand festgemacht und scrollt innen (max-height unten).
@@ -136,7 +142,7 @@ export function Popover({
                 role="dialog"
                 aria-label={label}
                 tabIndex={-1}
-                style={{ top: pos?.top ?? 0, left: pos?.left ?? 0, width: Math.min(width, window.innerWidth - 16) }}
+                style={{ top: pos?.top ?? 0, left: pos?.left ?? 0, width: Math.min(width * scale(), window.innerWidth - 16) }}
                 className={`fixed z-[60] max-h-[calc(100dvh-16px)] overflow-y-auto rounded-sm border border-line bg-surface p-3 text-sm shadow-lg ${
                   sheet ? "max-md:!inset-x-0 max-md:!bottom-0 max-md:!top-auto max-md:!left-0 max-md:!w-auto max-md:max-h-[80vh] max-md:overflow-y-auto max-md:rounded-b-none max-md:p-4 max-md:pb-6" : ""
                 }`}

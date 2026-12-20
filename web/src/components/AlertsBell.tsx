@@ -129,7 +129,7 @@ export function AlertsBell({ className = "", align = "start", variant = "ghost" 
           {count > 0 ? (
             <span
               aria-hidden="true"
-              className={`absolute right-0.5 top-0.5 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-[3px] text-[10px] font-semibold leading-none text-surface ring-2 ring-surface ${worst === "crit" ? "bg-crit" : "bg-warn"}`}
+              className={`absolute right-0.5 top-0.5 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-[3px] text-[0.625rem] font-semibold leading-none text-surface ring-2 ring-surface ${worst === "crit" ? "bg-crit" : "bg-warn"}`}
             >
               {count > 99 ? "99+" : count}
             </span>

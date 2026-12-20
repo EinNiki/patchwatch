@@ -110,17 +110,17 @@
   --dur-2: 180ms;
   --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
 
-  --sidebar-w: 252px;
-  --rail-w: 56px;
+  --sidebar-w: 15.75rem;
+  --rail-w: 3.5rem;
   /* Breite der Seitenleiste ab 1024 px; die Shell schaltet sie per html[data-sb="collapsed"] auf die Rail-Breite. */
   --sb-w: var(--sidebar-w);
   --sb-dur: 240ms;
   --glide-dur: 200ms;
-  --topbar-h: 48px;
-  --row-h: 36px;
-  --head-h: 32px;
-  --chip-h: 22px;
-  --touch: 44px;
+  --topbar-h: 3rem;
+  --row-h: 2.25rem;
+  --head-h: 2rem;
+  --chip-h: 1.375rem;
+  --touch: 2.75rem;
 
   --z-sticky: 10;
   --z-sidebar: 30;

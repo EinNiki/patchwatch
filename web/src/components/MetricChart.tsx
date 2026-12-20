@@ -169,7 +169,7 @@ export function MetricChart({ metric, series, loading, look = DEFAULT_LOOK }: { 
             {ticks.map((t) => (
               <g key={t}>
                 <line x1={PAD_L} x2={width - PAD_R} y1={y(t)} y2={y(t)} stroke="var(--line)" strokeWidth={1} />
-                <text x={PAD_L - 6} y={y(t)} dy="0.32em" textAnchor="end" className="fill-fg3 text-[11px] tabular-nums">
+                <text x={PAD_L - 6} y={y(t)} dy="0.32em" textAnchor="end" className="fill-fg3 text-[0.6875rem] tabular-nums">
                   {formatValue(t, unit)}
                 </text>
               </g>
@@ -180,7 +180,7 @@ export function MetricChart({ metric, series, loading, look = DEFAULT_LOOK }: { 
                 x={x(t)}
                 y={PAD_T + PLOT_H + 15}
                 textAnchor={i === 0 ? "start" : i === xTicks.length - 1 ? "end" : "middle"}
-                className="fill-fg3 text-[11px] tabular-nums"
+                className="fill-fg3 text-[0.6875rem] tabular-nums"
               >
                 {timeLabel(t, spanMs)}
               </text>

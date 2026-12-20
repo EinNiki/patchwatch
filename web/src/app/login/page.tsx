@@ -605,7 +605,7 @@ export default function LoginPage() {
           className="login-toast absolute left-4 right-4 top-[4.5rem] z-10 flex items-center gap-2 rounded-xl border border-line bg-surface py-0 pl-3 pr-1 text-sm text-fg shadow-(--shadow-float) sm:left-auto sm:max-w-sm"
         >
           {/* Roter Kreis wie die Zähler in der Seitenleiste. */}
-          <span aria-hidden="true" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-crit text-[12px] font-semibold leading-none text-surface">!</span>
+          <span aria-hidden="true" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-crit text-[0.75rem] font-semibold leading-none text-surface">!</span>
           <span className="flex-1 leading-snug">{error}</span>
           <Button
             variant="ghost"

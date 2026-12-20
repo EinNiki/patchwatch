@@ -76,7 +76,7 @@ const ICON = "grid size-5 shrink-0 place-items-center";
  * Gemeinsames Zeilenraster der Seitenleiste (Navigation und Fußbereich): 36 px hoch (mobil 44 px), Symbolspalte 20 px,
  * Text beginnt in jeder Zeile am selben x. Die Fußzeilen teilen sich außerdem eine Schrift (13 px, Gewicht 500, gedämpft).
  */
-const FOOT_TEXT = "text-[13px] font-medium leading-5 text-fg2";
+const FOOT_TEXT = "text-[0.8125rem] font-medium leading-5 text-fg2";
 
 function FeedStrip() {
   const { data } = useApi<Feed[]>("/feeds", 60_000);
@@ -135,7 +135,7 @@ function Badge({ count, tone, what, corner }: { count: number; tone: "crit" | "w
     >
       <span
         aria-hidden="true"
-        className={`inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[11px] font-semibold leading-none text-surface ${tone === "crit" ? "bg-crit" : "bg-warn"}`}
+        className={`inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[0.6875rem] font-semibold leading-none text-surface ${tone === "crit" ? "bg-crit" : "bg-warn"}`}
       >
         {count > 99 ? "99+" : count}
       </span>
@@ -220,11 +220,11 @@ function Tools({ onSearch }: { onSearch: () => void }) {
           onClick={onSearch}
           aria-label={t("shell.search.open")}
           aria-keyshortcuts="Control+K Meta+K"
-          className="flex h-9 w-full items-center gap-2 rounded-md border border-line bg-sunk/60 px-2.5 text-[13px] text-fg3 transition-colors duration-(--dur-1) hover:border-control hover:text-fg2 max-md:h-11 rail:size-9 rail:justify-center rail:border-transparent rail:bg-transparent rail:px-0 rail:hover:bg-sunk"
+          className="flex h-9 w-full items-center gap-2 rounded-md border border-line bg-sunk/60 px-2.5 text-[0.8125rem] text-fg3 transition-colors duration-(--dur-1) hover:border-control hover:text-fg2 max-md:h-11 rail:size-9 rail:justify-center rail:border-transparent rail:bg-transparent rail:px-0 rail:hover:bg-sunk"
         >
           <NavIcon name="search" />
           <span className="min-w-0 flex-1 truncate text-left rail:hidden">{t("shell.search.label")}</span>
-          <kbd aria-hidden="true" className="rounded-xs border border-line bg-surface px-1.5 py-px font-sans text-[11px] leading-4 text-fg3 rail:hidden max-md:hidden">{key}</kbd>
+          <kbd aria-hidden="true" className="rounded-xs border border-line bg-surface px-1.5 py-px font-sans text-[0.6875rem] leading-4 text-fg3 rail:hidden max-md:hidden">{key}</kbd>
         </button>
         <RailTip>{`${t("shell.search.label")} (${key})`}</RailTip>
       </div>

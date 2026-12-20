@@ -193,7 +193,7 @@ export function CommandPalette({ open, onClose, pages }: { open: boolean; onClos
           onKeyDown={onKey}
           className="min-h-12 min-w-0 flex-1 bg-transparent text-base text-fg outline-none placeholder:text-fg3"
         />
-        <kbd className="hidden rounded-xs border border-line px-1.5 py-0.5 font-sans text-[11px] text-fg3 md:inline">Esc</kbd>
+        <kbd className="hidden rounded-xs border border-line px-1.5 py-0.5 font-sans text-[0.6875rem] text-fg3 md:inline">Esc</kbd>
       </div>
       <ul id={listId} role="listbox" aria-label={t("shell.search.title")} className="m-0 max-h-[min(60dvh,26rem)] list-none overflow-y-auto p-1.5">
         {rows.length === 0 ? (

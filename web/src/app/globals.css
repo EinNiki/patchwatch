@@ -1273,3 +1273,16 @@ dialog.cmdk {
     }
   }
 }
+
+/* Große Bildschirme und Fernseher: die ganze Oberfläche wächst mit (Schrift, Abstände, Seitenleiste, Symbole sind in rem).
+   Media-Queries rechnen rem mit der Standardgröße, die Umschaltpunkte bleiben also bei echten Pixeln. Darunter: 16 px. */
+@media (min-width: 2400px) {
+  html {
+    font-size: 125%;
+  }
+}
+@media (min-width: 3200px) {
+  html {
+    font-size: 150%;
+  }
+}

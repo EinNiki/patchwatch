@@ -17,7 +17,7 @@ export function setTheme(next: "light" | "dark") {
 }
 
 // Segment auf Basis von Button (gleiche Fokus-, Druck- und Touch-Regeln), aber flach und halbe Breite.
-const SEG = "w-auto! min-w-0! flex-1 border-0! rounded-sm! px-2! text-[13px] font-medium!";
+const SEG = "w-auto! min-w-0! flex-1 border-0! rounded-sm! px-2! text-[0.8125rem] font-medium!";
 // Aktiv: Akzentfläche (hebt sich hell wie dunkel deutlich ab), sonst gedämpft.
 const segState = (on: boolean) => (on ? "bg-accent-soft! text-accent!" : "text-fg2 hover:text-fg");
 

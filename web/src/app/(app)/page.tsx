@@ -427,7 +427,7 @@ function CveCell({ h, feedOk }: { h: Host; feedOk: boolean }) {
       key={e.key}
       href={e.to}
       title={`${e.num ?? ""} ${t(e.full)}`.trim()}
-      className={`inline-flex min-h-6 items-center gap-1.5 whitespace-nowrap text-[13px] tabular-nums no-underline hover:underline max-md:min-h-11 ${e.tone} ${cls}`}
+      className={`inline-flex min-h-6 items-center gap-1.5 whitespace-nowrap text-[0.8125rem] tabular-nums no-underline hover:underline max-md:min-h-11 ${e.tone} ${cls}`}
     >
       <Icon name={e.icon} /> {e.num !== null ? <span>{num(e.num)}</span> : null} <span>{t(e.word)}</span>
     </Link>
@@ -452,7 +452,7 @@ function CveCell({ h, feedOk }: { h: Host; feedOk: boolean }) {
               aria-controls={tg["aria-controls"]}
               title={t("hosts.list.moreTitle", { n: rest.length, list: rest.map((e) => t(e.full)).join(", ") })}
               onClick={tg.toggle}
-              className="inline-flex min-h-6 items-center text-[13px] text-fg2 hover:text-fg max-md:min-h-11 max-md:min-w-11"
+              className="inline-flex min-h-6 items-center text-[0.8125rem] text-fg2 hover:text-fg max-md:min-h-11 max-md:min-w-11"
             >
               +{rest.length}
               <span className="sr-only"> {t("hosts.list.moreSr")}</span>

@@ -8,8 +8,9 @@ import type { IconName } from "@/lib/status";
  */
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
   const common = {
-    width: size,
-    height: size,
+    // In rem statt px: Symbole wachsen mit der Schrift (große Bildschirme, Browser-Schriftgröße).
+    width: `${size / 16}rem`,
+    height: `${size / 16}rem`,
     viewBox: "0 0 16 16",
     fill: "none",
     stroke: "currentColor",
@@ -77,8 +78,9 @@ export type NavIconName = "software" | "hosts" | "packages" | "containers" | "ch
 /** Navigations- und Aktions-Icons: eigene Linienformen, immer mit Text daneben (nie allein). */
 export function NavIcon({ name, size = 16 }: { name: NavIconName; size?: number }) {
   const common = {
-    width: size,
-    height: size,
+    // In rem statt px: Symbole wachsen mit der Schrift (große Bildschirme, Browser-Schriftgröße).
+    width: `${size / 16}rem`,
+    height: `${size / 16}rem`,
     viewBox: "0 0 16 16",
     fill: "none",
     stroke: "currentColor",
