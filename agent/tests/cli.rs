@@ -69,6 +69,33 @@ fn assert_no_token(o: &Output) {
     );
 }
 
+/// Reads one request completely (headers plus `Content-Length` or chunked body). Closing a socket with unread data makes
+/// the kernel send a reset, and the agent would report a broken connection instead of the status.
+fn read_request(s: &mut impl Read) -> String {
+    let mut all = Vec::new();
+    let mut buf = vec![0u8; 65536];
+    loop {
+        let n = s.read(&mut buf).unwrap_or(0);
+        all.extend_from_slice(&buf[..n]);
+        let end = all.windows(4).position(|w| w == b"\r\n\r\n");
+        let done = end.is_some_and(|e| {
+            let head = String::from_utf8_lossy(&all[..e]).to_lowercase();
+            let body = &all[e + 4..];
+            if head.contains("transfer-encoding: chunked") {
+                return body.ends_with(b"0\r\n\r\n");
+            }
+            let len = head
+                .lines()
+                .find_map(|l| l.strip_prefix("content-length:"))
+                .map_or(0, |v| v.trim().parse::<usize>().unwrap());
+            body.len() >= len
+        });
+        if n == 0 || done {
+            return String::from_utf8_lossy(&all).into_owned();
+        }
+    }
+}
+
 /// Mini-Server: antwortet auf jede Anfrage mit `status`; liefert die Zahl der Anfragen und gesehenen Header zurück.
 fn mock(
     status: u16,
@@ -87,9 +114,7 @@ fn mock(
             let Ok((mut s, _)) = l.accept() else { return };
             s.set_read_timeout(Some(std::time::Duration::from_secs(3)))
                 .unwrap();
-            let mut buf = vec![0u8; 65536];
-            let n = s.read(&mut buf).unwrap_or(0);
-            let _ = tx.send(String::from_utf8_lossy(&buf[..n]).into_owned());
+            let _ = tx.send(read_request(&mut s));
             let body = "{}";
             let _ = write!(s, "HTTP/1.1 {status} X\r\nDate: Sat, 07 Nov 2026 00:41:00 GMT\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
             let _ = s.flush();

@@ -187,7 +187,6 @@ impl FromRequestParts<AppState> for PendingCsrfAdmin {
     }
 }
 
-/// Client-IP für Rate-Limits; hinter Proxy der letzte `X-Forwarded-For`-Eintrag.
 /// Darf der direkte Gegenüber `X-Forwarded-For` setzen? Mit Liste nur deren Adressen/Netze; ohne Liste nur lokale und
 /// private Netze (dort stehen Web-Container und Reverse-Proxy). Wer den Server direkt aus dem Internet erreicht (Port für
 /// die Agents), kann so keine fremde Adresse vortäuschen und die Anmeldesperre nicht umgehen.
@@ -205,6 +204,7 @@ pub fn peer_may_forward(peer: std::net::IpAddr, trusted: &[(std::net::IpAddr, u8
         .any(|(net, bits)| crate::monitoring::external::in_net(ip, *net, *bits))
 }
 
+/// Client-IP für Rate-Limits; hinter Proxy der letzte `X-Forwarded-For`-Eintrag.
 pub fn client_ip(
     headers: &HeaderMap,
     peer: Option<SocketAddr>,

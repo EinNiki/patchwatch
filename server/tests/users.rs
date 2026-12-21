@@ -7,12 +7,19 @@ use axum::Router;
 use http_body_util::BodyExt;
 use patchwatch_server::authz::{self, Permission, Role};
 use patchwatch_server::config::Config;
-use patchwatch_server::{admin, router, AppState};
+use patchwatch_server::{admin, AppState};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
 const PW: &str = "TESTWERT-passwort-0001";
+
+/// `X-Forwarded-For` only counts from a trusted peer, and `oneshot` requests have none. So these tests stand in for a
+/// reverse proxy on the loopback address.
+fn router(st: AppState) -> Router {
+    let proxy = std::net::SocketAddr::from(([127, 0, 0, 1], 40_000));
+    patchwatch_server::router(st).layer(axum::Extension(axum::extract::ConnectInfo(proxy)))
+}
 
 fn state(pool: PgPool) -> AppState {
     let cfg = Config::from_sources(None, &|k| {
@@ -159,12 +166,7 @@ fn matrix() -> Vec<(Method, &'static str, Permission, bool)> {
             ContainersCheck,
             true,
         ),
-        (
-            Method::GET,
-            "/api/v1/containers/sbom",
-            ContainersRead,
-            true,
-        ),
+        (Method::GET, "/api/v1/containers/sbom", ContainersRead, true),
         (
             Method::GET,
             "/api/v1/containers/sbom/1",
@@ -201,10 +203,17 @@ fn matrix() -> Vec<(Method, &'static str, Permission, bool)> {
             MonitoringRead,
             true,
         ),
+        (Method::GET, "/api/v1/auth/grafana", MonitoringRead, true),
         (
             Method::GET,
-            "/api/v1/monitoring/backups",
+            "/api/v1/monitoring/grafana",
             MonitoringRead,
+            true,
+        ),
+        (
+            Method::PUT,
+            "/api/v1/monitoring/grafana",
+            SettingsWrite,
             true,
         ),
         (
@@ -371,9 +380,24 @@ fn matrix() -> Vec<(Method, &'static str, Permission, bool)> {
         (Method::GET, "/api/v1/settings/ldap", OidcManage, true),
         (Method::PUT, "/api/v1/settings/ldap", OidcManage, false),
         (Method::POST, "/api/v1/settings/ldap/test", OidcManage, true),
-        (Method::GET, "/api/v1/settings/registries", RegistriesManage, true),
-        (Method::POST, "/api/v1/settings/registries", RegistriesManage, false),
-        (Method::DELETE, "/api/v1/settings/registries/1", RegistriesManage, false),
+        (
+            Method::GET,
+            "/api/v1/settings/registries",
+            RegistriesManage,
+            true,
+        ),
+        (
+            Method::POST,
+            "/api/v1/settings/registries",
+            RegistriesManage,
+            false,
+        ),
+        (
+            Method::DELETE,
+            "/api/v1/settings/registries/1",
+            RegistriesManage,
+            false,
+        ),
         (Method::GET, "/api/v1/roles", UsersManage, true),
         (Method::GET, "/api/v1/users", UsersManage, true),
         (Method::POST, "/api/v1/users", UsersManage, false),
@@ -518,6 +542,8 @@ fn every_registered_route_is_in_the_matrix_or_explicitly_exempt() {
         "/live",
         "/healthz",
         "/readyz",
+        // Own bearer token of the data source (extractor `GrafanaToken`); test `grafana_datasource_needs_its_own_token`.
+        "/grafana/prom/api/v1/",
     ];
     let mut paths = vec![];
     for chunk in src.split(".route(").skip(1) {
@@ -548,18 +574,21 @@ fn every_registered_route_is_in_the_matrix_or_explicitly_exempt() {
                 .join("/")
         })
         .collect();
-    for p in paths {
-        let n = norm(&p);
-        let ok = exempt.iter().any(|e| p.starts_with(e)) || known_norm.contains(&n);
-        assert!(ok, "Route {p} hat kein Recht in der Rechtematrix (tests/users.rs) und ist nicht ausdrücklich ausgenommen");
-    }
+    let missing: Vec<_> = paths
+        .iter()
+        .filter(|p| !exempt.iter().any(|e| p.starts_with(e)) && !known_norm.contains(&norm(p)))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "ohne Recht in der Rechtematrix (tests/users.rs) und nicht ausdrücklich ausgenommen: {missing:?}"
+    );
 }
 
 /// Jeder Handler einer Route trägt einen rechtstragenden Extractor (Standard: verweigern).
 #[test]
 fn every_handler_requires_a_permission_extractor() {
     let modsrc = include_str!("../src/routes/mod.rs");
-    let files: [(&str, &str); 22] = [
+    let files: [(&str, &str); 25] = [
         ("areas", include_str!("../src/routes/areas.rs")),
         ("inventories", include_str!("../src/routes/inventories.rs")),
         ("software", include_str!("../src/routes/software.rs")),
@@ -585,7 +614,20 @@ fn every_handler_requires_a_permission_extractor() {
         ("sbom_jobs", include_str!("../src/routes/sbom_jobs.rs")),
         ("registries", include_str!("../src/routes/registries.rs")),
         ("monitoring", include_str!("../src/routes/monitoring.rs")),
+        ("grafana", include_str!("../src/routes/grafana.rs")),
+        ("health", include_str!("../src/routes/health.rs")),
+        ("report", include_str!("../src/routes/report.rs")),
     ];
+    // A new route module must not slip past this test unnoticed.
+    for l in modsrc.lines() {
+        let l = l.strip_prefix("pub ").unwrap_or(l);
+        if let Some(m) = l.strip_prefix("mod ").and_then(|m| m.strip_suffix(';')) {
+            assert!(
+                files.iter().any(|(f, _)| *f == m),
+                "Modul {m} fehlt in dieser Prüfung"
+            );
+        }
+    }
     // Handler ohne Benutzerrecht: öffentlich (Anmeldung), Host-Token (Agent), Gesundheit.
     let exempt = [
         "auth::login",
@@ -641,6 +683,7 @@ fn every_handler_requires_a_permission_extractor() {
                 "SelfCsrfAdmin",
                 "PendingAdmin",
                 "PendingCsrfAdmin",
+                "GrafanaToken",
             ]
             .iter()
             .any(|t| sig.contains(t));

@@ -7,13 +7,20 @@ use chrono::{Duration, DurationRound, Utc};
 use http_body_util::BodyExt;
 use patchwatch_server::config::Config;
 use patchwatch_server::monitoring::{self, metrics, settings::Settings};
-use patchwatch_server::{admin, router, AppState};
+use patchwatch_server::{admin, AppState};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
 const PW: &str = "TESTWERT-passwort-0001";
 const TOKEN: &str = "pw_TESTTOKEN-monitoring-0123456789abcdef";
+
+/// `X-Forwarded-For` only counts from a trusted peer, and `oneshot` requests have none. So these tests stand in for a
+/// reverse proxy on the loopback address.
+fn router(st: AppState) -> Router {
+    let proxy = std::net::SocketAddr::from(([127, 0, 0, 1], 40_000));
+    patchwatch_server::router(st).layer(axum::Extension(axum::extract::ConnectInfo(proxy)))
+}
 
 fn app(pool: PgPool, extra: &'static [(&'static str, &'static str)]) -> Router {
     let cfg = Config::from_sources(None, &|k| {
@@ -350,7 +357,7 @@ async fn passive_service(app: &Router, s: &Sess, name: &str, fresh: i64) -> (i64
         "/api/v1/monitoring/services",
         &s.h(),
         Some(
-            json!({"kind": "passive", "name": name, "category": "backup", "freshness_secs": fresh}),
+            json!({"kind": "passive", "name": name, "category": "other", "freshness_secs": fresh, "stale_state": "critical"}),
         ),
     )
     .await;
@@ -460,30 +467,28 @@ async fn passive_checks_with_their_own_token(pool: PgPool) {
         .status,
         StatusCode::OK
     );
-    // Backup-Seite: letzter Erfolg, Größe und Dauer aus den Performance-Daten, Verlauf.
+    // Detail: der letzte Erfolg bleibt sichtbar, auch wenn der Check inzwischen kritisch ist.
     let r = call(
         &app,
         Method::GET,
-        "/api/v1/monitoring/backups",
+        &format!("/api/v1/monitoring/services/{id}"),
         &op.h(),
         None,
     )
     .await;
-    let b = r.json["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|i| i["name"] == "nas-backup")
-        .unwrap()
-        .clone();
-    assert_eq!(b["state_name"], "CRITICAL");
-    assert!(b["last_ok_at"].is_string());
-    assert_eq!(
-        b["backup"]["size_bytes"],
-        json!(12.0 * 1024.0 * 1024.0 * 1024.0)
-    );
-    assert_eq!(b["backup"]["duration_secs"], json!(345.0));
-    assert_eq!(b["backup"]["history"].as_array().unwrap().len(), 2);
+    assert_eq!(r.status, StatusCode::OK, "{}", r.json);
+    assert_eq!(r.json["state_name"], "CRITICAL");
+    assert!(r.json["last_ok_at"].is_string());
+    // Performance-Daten eines passiven Ergebnisses werden zu Messreihen.
+    let labels: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT m.label FROM monitor_metrics m JOIN monitor_samples s ON s.metric_id = m.id \
+         WHERE m.service_id = $1 ORDER BY 1",
+    )
+    .bind(id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(labels, ["duration", "size"]);
     // Aktivitätsprotokoll.
     let actions: Vec<String> = sqlx::query_scalar("SELECT action FROM audit_log ORDER BY id")
         .fetch_all(&pool)
@@ -1079,4 +1084,42 @@ async fn migration_0029_keeps_existing_rows(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(n, 0);
+}
+
+/// The Grafana data source has its own token: without a configured one the routes do not exist, and neither a user session
+/// nor a wrong token is enough.
+#[sqlx::test]
+async fn grafana_datasource_needs_its_own_token(pool: PgPool) {
+    const TOKEN: &str = "TESTWERT-grafana-0123456789abcdef";
+    const ROUTES: [&str; 7] = [
+        "status/buildinfo",
+        "labels",
+        "label/host/values",
+        "series",
+        "metadata",
+        "query",
+        "query_range",
+    ];
+    let bearer = format!("Bearer {TOKEN}");
+    let off = app(pool.clone(), &[]);
+    let on = app(pool.clone(), &[("PATCHWATCH_GRAFANA_TOKEN", TOKEN)]);
+    let s = login(&on, &pool, "chef", "admin", "10.9.0.1").await;
+    for route in ROUTES {
+        let path = format!("/api/v1/grafana/prom/api/v1/{route}");
+        let good = [("authorization", bearer.as_str())];
+        let wrong = [("authorization", "Bearer TESTWERT-falsch-0123456789abcdefg")];
+        let r = call(&off, Method::GET, &path, &good, None).await;
+        assert_eq!(
+            r.status,
+            StatusCode::NOT_FOUND,
+            "ohne Token in der Konfiguration: {route}"
+        );
+        for headers in [&[][..], &wrong[..], &s.h()[..]] {
+            let r = call(&on, Method::GET, &path, headers, None).await;
+            assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{route}");
+        }
+        let r = call(&on, Method::GET, &path, &good, None).await;
+        assert_ne!(r.status, StatusCode::UNAUTHORIZED, "{route}");
+        assert_ne!(r.status, StatusCode::NOT_FOUND, "{route}");
+    }
 }

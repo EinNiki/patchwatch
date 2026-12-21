@@ -8,7 +8,7 @@ use http_body_util::BodyExt;
 use patchwatch_server::config::Config;
 use patchwatch_server::containers::announce::announce;
 use patchwatch_server::containers::registry::Registries;
-use patchwatch_server::{admin, router, AppState};
+use patchwatch_server::{admin, AppState};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -17,6 +17,13 @@ const PW: &str = "TESTWERT-passwort-0001";
 const REG: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const LOCAL: &str = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const CFG: &str = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+
+/// `X-Forwarded-For` only counts from a trusted peer, and `oneshot` requests have none. So these tests stand in for a
+/// reverse proxy on the loopback address.
+fn router(st: AppState) -> Router {
+    let proxy = std::net::SocketAddr::from(([127, 0, 0, 1], 40_000));
+    patchwatch_server::router(st).layer(axum::Extension(axum::extract::ConnectInfo(proxy)))
+}
 
 fn state(pool: PgPool) -> AppState {
     let cfg = Config::from_sources(None, &|k| {
@@ -116,7 +123,8 @@ async fn login(app: &Router, pool: &PgPool, name: &str, role: &str, ip: &str) ->
 
 async fn host(pool: &PgPool, name: &str, docker: Option<&str>) -> i64 {
     sqlx::query_scalar(
-        "INSERT INTO hosts (name, token_hash, docker_state) VALUES ($1, decode(md5($1), 'hex'), $2) RETURNING id",
+        "INSERT INTO hosts (name, token_hash, docker_state, docker_checked_at) \
+         VALUES ($1, decode(md5($1), 'hex'), $2::text, CASE WHEN $2::text IS NOT NULL THEN now() END) RETURNING id",
     )
     .bind(name)
     .bind(docker)
@@ -153,6 +161,37 @@ async fn registry_state(pool: &PgPool, digest: &str, age: Duration) {
     .execute(pool)
     .await
     .unwrap();
+}
+
+/// Recreating a container gives it a new ID. The old row stays until it expires, but only the containers of the latest
+/// Docker report are listed.
+#[sqlx::test]
+async fn recreated_container_is_listed_once(pool: PgPool) {
+    let app = router(state(pool.clone()));
+    let s = login(&app, &pool, "viewer1", "viewer", "10.0.0.1").await;
+    let h = host(&pool, "h1", Some("ok")).await;
+    container(&pool, h, "old", "app:latest", Some("web")).await;
+    sqlx::query("UPDATE host_containers SET last_seen = now() - interval '1 hour'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    container(&pool, h, "new", "app:latest", Some("web")).await;
+    let r = call(
+        &app,
+        Method::GET,
+        &format!("/api/v1/hosts/{h}/containers"),
+        &s.h(),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.json);
+    let names: Vec<_> = r.json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["new"], "{}", r.json);
 }
 
 /// Ein Host ohne aktivierte Docker-Erfassung zeigt keine Container, auch wenn noch Zeilen vorliegen.

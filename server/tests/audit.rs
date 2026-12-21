@@ -6,10 +6,17 @@ use axum::Router;
 use http_body_util::BodyExt;
 use patchwatch_server::admin::{self, Bootstrap};
 use patchwatch_server::config::Config;
-use patchwatch_server::{router, security, AppState};
+use patchwatch_server::{security, AppState};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use tower::ServiceExt;
+
+/// `X-Forwarded-For` only counts from a trusted peer, and `oneshot` requests have none. So these tests stand in for a
+/// reverse proxy on the loopback address.
+fn router(st: AppState) -> Router {
+    let proxy = std::net::SocketAddr::from(([127, 0, 0, 1], 40_000));
+    patchwatch_server::router(st).layer(axum::Extension(axum::extract::ConnectInfo(proxy)))
+}
 
 fn state(pool: PgPool, env: &'static [(&'static str, &'static str)]) -> AppState {
     let cfg = Config::from_sources(None, &|k| {

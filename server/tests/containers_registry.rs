@@ -122,7 +122,7 @@ fn standard(index_digest: &'static str, arm_cfg: &'static str) -> Mock {
 
 async fn host(pool: &PgPool) -> i64 {
     sqlx::query_scalar(
-        "INSERT INTO hosts (name, token_hash, docker_state) VALUES ('h', 'x', 'ok') RETURNING id",
+        "INSERT INTO hosts (name, token_hash, docker_state, docker_checked_at) VALUES ('h', 'x', 'ok', now()) RETURNING id",
     )
     .fetch_one(pool)
     .await
@@ -323,7 +323,7 @@ async fn one_fetch_for_many_hosts_and_cached(pool: PgPool) {
     let regs = Registries::for_tests(&serve(mock.clone()).await);
     let h1 = host(&pool).await;
     let h2: i64 = sqlx::query_scalar(
-        "INSERT INTO hosts (name, token_hash, docker_state) VALUES ('h2', 'y', 'ok') RETURNING id",
+        "INSERT INTO hosts (name, token_hash, docker_state, docker_checked_at) VALUES ('h2', 'y', 'ok', now()) RETURNING id",
     )
     .fetch_one(&pool)
     .await
@@ -374,7 +374,18 @@ async fn fixed_tag_reports_patch_minor_major(pool: PgPool) {
     let mock = standard(IDX, CFG_ARM);
     let regs = Registries::for_tests(&serve(mock.clone()).await);
     let h = host(&pool).await;
-    container(&pool, h, "c1", "tool:1.2.3", CFG_ARM, None, "arm64", None).await;
+    let d = format!("tool@{IDX}");
+    container(
+        &pool,
+        h,
+        "c1",
+        "tool:1.2.3",
+        CFG_ARM,
+        Some(&d),
+        "arm64",
+        None,
+    )
+    .await;
     run_due(&pool, &regs, Utc::now(), hours(6), None)
         .await
         .unwrap();
@@ -465,8 +476,29 @@ async fn throttling_is_recorded_and_stops_registry(pool: PgPool) {
     };
     let regs = Registries::for_tests(&serve(mock.clone()).await);
     let h = host(&pool).await;
-    container(&pool, h, "c1", "app:latest", CFG_ARM, None, "arm64", None).await;
-    container(&pool, h, "c2", "other:latest", CFG_ARM, None, "arm64", None).await;
+    let d = format!("app@{IDX}");
+    container(
+        &pool,
+        h,
+        "c1",
+        "app:latest",
+        CFG_ARM,
+        Some(&d),
+        "arm64",
+        None,
+    )
+    .await;
+    container(
+        &pool,
+        h,
+        "c2",
+        "other:latest",
+        CFG_ARM,
+        Some(&d),
+        "arm64",
+        None,
+    )
+    .await;
     let s = run_due(&pool, &regs, Utc::now(), hours(6), None)
         .await
         .unwrap();
@@ -508,14 +540,25 @@ async fn oversize_redirect_and_timeout_are_errors(pool: PgPool) {
     };
     let regs = Registries::for_tests(&serve(mock.clone()).await);
     let h = host(&pool).await;
-    container(&pool, h, "c1", "big/x:1.0.0", CFG_ARM, None, "arm64", None).await;
+    let d = format!("x@{IDX}");
+    container(
+        &pool,
+        h,
+        "c1",
+        "big/x:1.0.0",
+        CFG_ARM,
+        Some(&d),
+        "arm64",
+        None,
+    )
+    .await;
     container(
         &pool,
         h,
         "c2",
         "redir/x:latest",
         CFG_ARM,
-        None,
+        Some(&d),
         "arm64",
         None,
     )
@@ -542,7 +585,18 @@ async fn docker_hub_budget_defers(pool: PgPool) {
     let mock = standard(IDX, CFG_ARM);
     let regs = Registries::for_tests(&serve(mock.clone()).await);
     let h = host(&pool).await;
-    container(&pool, h, "c1", "app:latest", CFG_ARM, None, "arm64", None).await;
+    let d = format!("app@{IDX}");
+    container(
+        &pool,
+        h,
+        "c1",
+        "app:latest",
+        CFG_ARM,
+        Some(&d),
+        "arm64",
+        None,
+    )
+    .await;
     sqlx::query(
         "INSERT INTO container_image_checks (registry, repository, tag, platform, checked_at, status, get_count) \
          VALUES ('docker.io', 'library/other', 'latest', '', now(), 'ok', $1)",
@@ -560,13 +614,27 @@ async fn docker_hub_budget_defers(pool: PgPool) {
         &pool,
         "app:latest",
         CFG_ARM,
-        &[],
+        &[d],
         "latest",
         "library/app",
         "",
     )
     .await;
     assert_eq!(v, Verdict::Deferred);
+}
+
+/// An image without a repository digest was built locally. The registry cannot know it, so it is not asked at all.
+#[sqlx::test]
+async fn locally_built_image_is_not_looked_up(pool: PgPool) {
+    let mock = standard(IDX, CFG_ARM);
+    let regs = Registries::for_tests(&serve(mock.clone()).await);
+    let h = host(&pool).await;
+    container(&pool, h, "c1", "app:latest", CFG_ARM, None, "arm64", None).await;
+    let s = run_due(&pool, &regs, Utc::now(), hours(6), None)
+        .await
+        .unwrap();
+    assert_eq!((s.checked, s.failed, s.deferred), (0, 0, 0));
+    assert!(mock.log.lock().unwrap().is_empty());
 }
 
 /// Nie mehr als eine Anfrage gleichzeitig je Registry (zwei Sitzungen laufen nacheinander).

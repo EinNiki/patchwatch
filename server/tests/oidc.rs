@@ -10,7 +10,7 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
 use http_body_util::BodyExt;
 use patchwatch_server::config::Config;
-use patchwatch_server::{admin, router, AppState};
+use patchwatch_server::{admin, AppState};
 use ring::rand::SystemRandom;
 use ring::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_FIXED_SIGNING};
 use serde_json::{json, Value};
@@ -222,6 +222,13 @@ async fn start_mock() -> Option<Arc<Mock>> {
         .with_state(m.clone());
     tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
     Some(m)
+}
+
+/// `X-Forwarded-For` only counts from a trusted peer, and `oneshot` requests have none. So these tests stand in for a
+/// reverse proxy on the loopback address.
+fn router(st: AppState) -> Router {
+    let proxy = std::net::SocketAddr::from(([127, 0, 0, 1], 40_000));
+    patchwatch_server::router(st).layer(axum::Extension(axum::extract::ConnectInfo(proxy)))
 }
 
 fn cfg(m: &Mock, with_env_oidc: bool) -> Config {
