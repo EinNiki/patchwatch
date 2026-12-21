@@ -316,4 +316,5 @@ export const hosts = {
   "hosts.cves.otherContainerNone": "Container images: no known findings",
   "hosts.cves.otherOpen": "Open list",
   "hosts.cves.otherNote": "These findings come from the software inventory (OSV) and are not part of “Open” above, which only assesses the running kernel.",
+  "hosts.det.network": "Hostname and IP",
 } as const;

@@ -480,6 +480,15 @@ pub async fn post_report(
             .await?;
     }
 
+    // Absenderadresse merken (Anzeige in den Host-Details; „unknown“ ohne Verbindungsdaten wird nicht gespeichert).
+    if ip != "unknown" {
+        sqlx::query("UPDATE hosts SET last_report_ip = $2 WHERE id = $1")
+            .bind(host_id)
+            .bind(&ip)
+            .execute(&mut *tx)
+            .await?;
+    }
+
     crate::containers::intake::store(&mut tx, host_id, rep.docker.as_ref(), now).await?;
 
     let stale_after = crate::schedule::stale_after(&st.pool, st.cfg.stale_after_hours).await;

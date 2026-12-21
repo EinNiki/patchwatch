@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/Controls";
 import { ContainerTable } from "@/components/ContainerTable";
 import { ContainerCheck } from "@/components/ContainerCheck";
+import { SbomJobsDialog } from "@/components/SbomJobsDialog";
 import { FilterGroup } from "@/components/FilterGroup";
 import { Empty, ErrorNote, Loading } from "@/components/States";
 import type { ContainersOverview } from "@/lib/types";
@@ -38,6 +39,8 @@ export default function ContainersPage() {
   const path = `/containers?limit=${limit}${flags}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
   const list = useApi<ContainersOverview>(path, 60_000, ["report_received", "software_inventory", "sbom_job"], undefined, { keepPrevious: true });
   const rows = list.data?.items ?? [];
+  const [jobsOpen, setJobsOpen] = useState(false);
+  const activeJobs = rows.filter((c) => c.sbom_job && (c.sbom_job.status === "queued" || c.sbom_job.status === "running")).length;
   const rest = (list.data?.total ?? 0) - rows.length;
   const c = list.data?.counts;
   const reset = () => setLimit(PAGE);
@@ -51,6 +54,7 @@ export default function ContainersPage() {
 
   return (
     <>
+      <SbomJobsDialog open={jobsOpen} onClose={() => setJobsOpen(false)} />
       <PageHeader
         title={t("containers.page.title")}
         count={c ? t(c.hosts === 1 ? "containers.page.countOne" : "containers.page.countOther", { all: c.all, hosts: c.hosts, running: c.running, updates: c.updates, vulnerable: c.vulnerable }) : undefined}
@@ -77,7 +81,13 @@ export default function ContainersPage() {
           }}
         />
         {canCheck ? (
-          <ContainerCheck className="ml-auto" reload={list.reload} items={list.data?.items} title={t("containers.page.checkTitle")} />
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            {/* Aufträge im Hintergrund (SBOM-Erzeugung): Zahl der laufenden/wartenden direkt am Knopf. */}
+            <Button onClick={() => setJobsOpen(true)} aria-haspopup="dialog">
+              {activeJobs > 0 ? t("containers.jobs.buttonActive", { n: activeJobs }) : t("containers.jobs.button")}
+            </Button>
+            <ContainerCheck reload={list.reload} items={list.data?.items} title={t("containers.page.checkTitle")} />
+          </div>
         ) : null}
       </div>
       {list.error && !list.data ? <ErrorNote message={list.error} /> : null}

@@ -46,6 +46,8 @@ export interface Host {
   last_report_at: string | null;
   created_at: string;
   agent_version: string | null;
+  /** Absenderadresse des letzten Berichts (wie der Server sie sieht). */
+  last_report_ip?: string | null;
   last_checkin_at: string | null;
   report_requested_at: string | null;
   cve_vulnerable: number;

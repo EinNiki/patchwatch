@@ -465,10 +465,7 @@ pub async fn create(
             "other".into()
         }
     });
-    if !matches!(
-        category.as_str(),
-        "system" | "reachability" | "other"
-    ) {
+    if !matches!(category.as_str(), "system" | "reachability" | "other") {
         return Err(bad("Kategorie: system, reachability oder other"));
     }
     let stale = parse_stale(b.stale_state.as_deref())?;

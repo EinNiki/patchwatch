@@ -161,6 +161,12 @@ fn matrix() -> Vec<(Method, &'static str, Permission, bool)> {
         ),
         (
             Method::GET,
+            "/api/v1/containers/sbom",
+            ContainersRead,
+            true,
+        ),
+        (
+            Method::GET,
             "/api/v1/containers/sbom/1",
             ContainersRead,
             true,

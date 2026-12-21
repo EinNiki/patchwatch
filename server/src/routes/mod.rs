@@ -198,7 +198,10 @@ pub fn router(state: AppState) -> Router {
         .route("/hosts/{id}/containers", get(containers::host_containers))
         .route("/containers", get(containers::overview))
         .route("/containers/check", post(containers::check))
-        .route("/containers/sbom", post(sbom_jobs::create))
+        .route(
+            "/containers/sbom",
+            post(sbom_jobs::create).get(sbom_jobs::list),
+        )
         .route("/containers/sbom/{id}", get(sbom_jobs::get))
         .route("/sbom-worker/claim", post(sbom_jobs::claim))
         .route(

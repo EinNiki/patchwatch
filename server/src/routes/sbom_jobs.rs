@@ -166,6 +166,36 @@ pub async fn get(
     Ok(Json(json!({ "job": job, "worker": worker })))
 }
 
+/// GET /containers/sbom: die letzten SBOM-Aufträge (neueste zuerst, höchstens 100) für die Auftragsübersicht,
+/// mit Hostnamen und Zustand des Workers. Ohne `cves.read` ohne Zahl der verwundbaren Komponenten.
+pub async fn list(
+    user: Authed<authz::p::ContainersRead>,
+    State(st): State<AppState>,
+) -> ApiResult<Json<Value>> {
+    expire_stale(&st).await?;
+    let mut items: Vec<JobView> = sqlx::query_as(&format!(
+        "SELECT {JOB_COLUMNS} FROM sbom_jobs ORDER BY id DESC LIMIT 100"
+    ))
+    .fetch_all(&st.pool)
+    .await?;
+    if !user.0.can(authz::Permission::CvesRead) {
+        for j in &mut items {
+            j.vulnerable = None;
+        }
+    }
+    let hosts: Vec<(i64, String)> = sqlx::query_as("SELECT id, name FROM hosts")
+        .fetch_all(&st.pool)
+        .await?;
+    let host_names: serde_json::Map<String, Value> = hosts
+        .into_iter()
+        .map(|(id, name)| (id.to_string(), Value::from(name)))
+        .collect();
+    let worker = jobs::worker_state(&st.pool, st.cfg.sbom_worker_token.is_some()).await?;
+    Ok(Json(
+        json!({ "items": items, "hosts": host_names, "worker": worker }),
+    ))
+}
+
 /// Aufträge, deren Worker verschwunden ist, nicht ewig „läuft“ lassen.
 async fn expire_stale(st: &AppState) -> sqlx::Result<()> {
     sqlx::query(

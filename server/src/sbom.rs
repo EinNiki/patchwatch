@@ -56,6 +56,13 @@ pub fn osv_ecosystem(ty: &str) -> Option<&'static str> {
     }
 }
 
+/// „go1.22.1“ bzw. „v1.2.3“ im Versionsfeld gegenüber „1.22.1“ bzw. „1.2.3“ in der PURL: gleiche Version.
+fn same_version_prefixed(field: &str, purl: &str) -> bool {
+    ["go", "v"]
+        .iter()
+        .any(|p| field.strip_prefix(p) == Some(purl))
+}
+
 fn component(
     v: &Value,
     reference: String,
@@ -71,9 +78,15 @@ fn component(
             text(&raw, 2048)?;
             let mut p: PackageUrl<'static> =
                 raw.parse().map_err(|_| "Ungültige Package URL (PURL).")?;
+            // Widersprüchliche Versionen werden abgelehnt (nicht raten). Nur die harmlose Schreibweise mit Präfix gilt als
+            // gleich: syft schreibt für die Go-Standardbibliothek „go1.22.1“ ins Versionsfeld, aber „1.22.1“ in die PURL
+            // (sonst scheiterten z. B. Grafana-Images mit mehreren Go-Programmen). Dann gilt die PURL-Version.
             if let (Some(a), Some(b)) = (version.as_deref(), p.version()) {
                 if a != b {
-                    return Err(format!("Widersprüchliche Versionen bei {name}."));
+                    if !same_version_prefixed(a, b) {
+                        return Err(format!("Widersprüchliche Versionen bei {name}."));
+                    }
+                    version = Some(b.to_owned());
                 }
             }
             if version.is_none() {
@@ -214,6 +227,21 @@ pub fn parse(bom: &Value) -> Result<Inventory, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn purl_version_wins_over_differing_version_field() {
+        // syft: Go-Standardbibliothek mit „go“-Präfix im Versionsfeld, ohne in der PURL.
+        let v = serde_json::json!({ "name": "stdlib", "version": "go1.22.1" });
+        let c = component(
+            &v,
+            "r1".into(),
+            Some("pkg:golang/stdlib@1.22.1".into()),
+            None,
+        )
+        .expect("kein Abbruch");
+        assert_eq!(c.version.as_deref(), Some("1.22.1"));
+        assert_eq!(c.purl.as_deref(), Some("pkg:golang/stdlib@1.22.1"));
+    }
     use serde_json::json;
     #[test]
     fn nested_components_and_multiple_versions_survive() {

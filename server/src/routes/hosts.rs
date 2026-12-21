@@ -16,7 +16,7 @@ const HOST_SELECT: &str = "SELECT h.id, h.name, h.hostname, h.os_id, h.os_versio
     (COALESCE(h.reboot_required_file, false) OR COALESCE(h.reboot_needed_kernel, false)) AS reboot_needed, \
     h.updates_pending, h.updates_security, h.uptime_seconds, h.is_proxmox, h.proxmox_version, \
     h.status, h.status_changed_at, h.last_report_at, h.created_at, \
-    h.agent_version, h.last_checkin_at, h.report_requested_at, h.docker_state, \
+    h.agent_version, h.last_checkin_at, h.report_requested_at, h.docker_state, h.last_report_ip, \
     COALESCE(c.vulnerable, 0) AS cve_vulnerable, COALESCE(c.fix_pending, 0) AS cve_fix_pending, \
     COALESCE(c.unknown, 0) AS cve_unknown, COALESCE(c.reboot, 0) AS cve_reboot, COALESCE(c.fixed, 0) AS cve_fixed \
     FROM hosts h LEFT JOIN LATERAL ( \
@@ -86,6 +86,8 @@ pub struct HostRow {
     created_at: DateTime<Utc>,
     agent_version: Option<String>,
     last_checkin_at: Option<DateTime<Utc>>,
+    /// Absenderadresse des letzten Berichts.
+    last_report_ip: Option<String>,
     report_requested_at: Option<DateTime<Utc>>,
     cve_vulnerable: i64,
     cve_fix_pending: i64,

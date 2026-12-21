@@ -13,6 +13,7 @@ import { NavIcon } from "@/components/Icons";
 import { SectionHeader } from "@/components/PageHeader";
 import { Empty, ErrorNote, Loading } from "@/components/States";
 import { Mono } from "@/components/Version";
+import { RelTime } from "@/components/RelTime";
 import { num, useT } from "@/i18n";
 import { problemFilters, isProblem, type ProblemFilter, type ServiceList } from "@/lib/monitoring";
 
@@ -28,6 +29,15 @@ export function HostChecks({ hostId, hostName }: { hostId: number; hostName: str
   const list = useApi<ServiceList>(`/monitoring/services?host_id=${hostId}`, 60_000, ["service_state"], undefined, { keepPrevious: true });
   const data = list.data;
   const rows = (data?.items ?? []).filter((s) => filter === "all" || isProblem(s.state));
+  const items = data?.items ?? [];
+  const lastRun = items.reduce<string | null>((m, s) => (s.last_check_at && (!m || s.last_check_at > m) ? s.last_check_at : m), null);
+  const facts: [string, React.ReactNode][] = [
+    [t("monitoring.host.checks"), num(items.length)],
+    [t("monitoring.host.factProblems"), num(items.filter((s) => isProblem(s.state)).length)],
+    [t("monitoring.host.factLastRun"), lastRun ? <RelTime iso={lastRun} /> : "–"],
+    [t("monitoring.host.factMaint"), num(items.filter((s) => s.in_maintenance).length)],
+    [t("monitoring.host.factAck"), num(items.filter((s) => s.ack).length)],
+  ];
 
   return (
     <section aria-labelledby="chk-h" className="min-w-0">
@@ -58,7 +68,16 @@ export function HostChecks({ hostId, hostName }: { hostId: number; hostName: str
         </Empty>
       ) : (
         <>
-          <ChecksSummary counts={data.counts} info={[[t("monitoring.host.checks"), num(data.counts.total)]]} />
+          {/* Eckdaten in einer Zeile statt eines fast leeren Übersichtskastens. */}
+          <dl className="mb-3 flex flex-wrap gap-x-6 gap-y-1 text-sm" aria-label={t("monitoring.sum.overview")}>
+            {facts.map(([k, v]) => (
+              <div key={k} className="flex items-center gap-1.5">
+                <dt className="text-fg3">{k}</dt>
+                <dd className="tabular-nums">{v}</dd>
+              </div>
+            ))}
+          </dl>
+          <ChecksSummary counts={data.counts} />
           <div className="mb-2">
             <FilterGroup label={t("monitoring.host.filter")} options={problemFilters()} value={filter} onChange={setFilter} />
           </div>

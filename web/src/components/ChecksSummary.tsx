@@ -68,17 +68,20 @@ function Totals({ title, what, counts }: { title: string; what: string; counts: 
 }
 
 /** Kopfbereich der Check-Ansichten wie in Thruk: Übersicht, Host-Summen und Check-Summen nebeneinander, gleich hoch. */
-export function ChecksSummary({ counts, hostCounts, info }: { counts: ServiceCounts; hostCounts?: ServiceCounts; info: [string, React.ReactNode][] }) {
+export function ChecksSummary({ counts, hostCounts, info }: { counts: ServiceCounts; hostCounts?: ServiceCounts; info?: [string, React.ReactNode][] }) {
   const t = useT();
   return (
     // Container-Abfrage statt Bildschirmbreite: Auf der Host-Seite steht die Übersicht neben den Host-Details und ist
     // deutlich schmaler als auf /checks. Schmal: untereinander; mittel: Übersicht über die ganze Breite, die beiden
     // Summenkästen nebeneinander; breit: alle drei nebeneinander.
     <div className="@container mb-3">
-    <div className="grid gap-3 @[40rem]:grid-cols-2 @[62rem]:grid-cols-3 [&>section]:h-full">
-      <Panel title={t("monitoring.sum.overview")} className="@[40rem]:col-span-2 @[62rem]:col-span-1">
-        <Rows rows={info} />
-      </Panel>
+    <div className={`grid gap-3 @[40rem]:grid-cols-2 [&>section]:h-full ${info ? "@[62rem]:grid-cols-3" : ""}`}>
+      {/* Ohne `info` (Host-Seite) nur die beiden Summenkästen; die Eckdaten stehen dort in einer Zeile darüber. */}
+      {info ? (
+        <Panel title={t("monitoring.sum.overview")} className="@[40rem]:col-span-2 @[62rem]:col-span-1">
+          <Rows rows={info} />
+        </Panel>
+      ) : null}
       {hostCounts ? <Totals title={t("monitoring.sum.hostTotals")} what={t("monitoring.sum.allHosts")} counts={hostCounts} /> : <Totals title={t("monitoring.sum.hostTotals")} what={t("monitoring.sum.allHosts")} counts={{ total: 1, ok: counts.critical + counts.unknown + counts.warning === 0 ? 1 : 0, warning: counts.critical + counts.unknown === 0 && counts.warning > 0 ? 1 : 0, unknown: counts.critical === 0 && counts.unknown > 0 ? 1 : 0, critical: counts.critical > 0 ? 1 : 0, pending: 0, acknowledged: 0 }} />}
       <Totals title={t("monitoring.sum.checkTotals")} what={t("monitoring.sum.allChecks")} counts={counts} />
     </div>

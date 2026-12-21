@@ -20,18 +20,23 @@ pub struct Areas {
 
 impl Default for Areas {
     fn default() -> Self {
-        Self { software: true, monitoring: true }
+        Self {
+            software: true,
+            monitoring: true,
+        }
     }
 }
 
 async fn load(st: &AppState) -> Areas {
-    let v: Option<serde_json::Value> = sqlx::query_scalar("SELECT value FROM settings WHERE key = $1")
-        .bind(KEY)
-        .fetch_optional(&st.pool)
-        .await
-        .ok()
-        .flatten();
-    v.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
+    let v: Option<serde_json::Value> =
+        sqlx::query_scalar("SELECT value FROM settings WHERE key = $1")
+            .bind(KEY)
+            .fetch_optional(&st.pool)
+            .await
+            .ok()
+            .flatten();
+    v.and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default()
 }
 
 /// GET /settings/areas — jedes angemeldete Konto (die Seitenleiste braucht es).
@@ -47,6 +52,15 @@ pub async fn put(
     Json(b): Json<Areas>,
 ) -> ApiResult<Json<Areas>> {
     crate::schedule::set(&st.pool, KEY, &serde_json::to_value(b).unwrap_or_default()).await?;
-    audit::record(&st.pool, Some(admin.id), &admin.username, "settings.areas_changed", None, Outcome::Ok, &ip).await;
+    audit::record(
+        &st.pool,
+        Some(admin.id),
+        &admin.username,
+        "settings.areas_changed",
+        None,
+        Outcome::Ok,
+        &ip,
+    )
+    .await;
     Ok(Json(b))
 }

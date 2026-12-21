@@ -8,8 +8,8 @@
 //!
 //! Die Schnittstelle versteht nur Selektoren (`name{label="x", label=~"a|b"}`), keine PromQL-Funktionen, und liefert
 //! höchstens `MAX_SERIES` Reihen mit höchstens `MAX_POINTS` Punkten.
-use crate::authz::Permission;
 use crate::authz::p::MonitoringRead;
+use crate::authz::Permission;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Authed;
 use crate::monitoring::metrics;
@@ -32,11 +32,16 @@ const MAX_POINTS: i64 = 2000;
 
 /// GET /auth/grafana
 pub async fn auth(Authed(admin, _): Authed<MonitoringRead>) -> ApiResult<impl IntoResponse> {
-    let role = if admin.can(Permission::MonitoringWrite) { "Editor" } else { "Viewer" };
+    let role = if admin.can(Permission::MonitoringWrite) {
+        "Editor"
+    } else {
+        "Viewer"
+    };
     let mut h = HeaderMap::new();
     h.insert(
         "x-webauth-user",
-        HeaderValue::from_str(&admin.username).map_err(|_| ApiError::Forbidden("Benutzername nicht als Kopfzeile darstellbar"))?,
+        HeaderValue::from_str(&admin.username)
+            .map_err(|_| ApiError::Forbidden("Benutzername nicht als Kopfzeile darstellbar"))?,
     );
     h.insert("x-webauth-role", HeaderValue::from_static(role));
     Ok((StatusCode::NO_CONTENT, h))
@@ -127,7 +132,23 @@ async fn catalog(st: &AppState) -> sqlx::Result<Vec<Series>> {
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut totals = [0f64; 4];
-    for (sid, name, kind, cat, host, state, mid, label, unit, warn, crit, last, last_at, last_result) in rows {
+    for (
+        sid,
+        name,
+        kind,
+        cat,
+        host,
+        state,
+        mid,
+        label,
+        unit,
+        warn,
+        crit,
+        last,
+        last_at,
+        last_result,
+    ) in rows
+    {
         let host = host.unwrap_or_else(|| "-".into());
         let base = |extra: &[(&str, &str)]| {
             let mut l = BTreeMap::new();
@@ -162,7 +183,9 @@ async fn catalog(st: &AppState) -> sqlx::Result<Vec<Series>> {
                 last: last.zip(last_at).map(|(v, t)| (t, v)),
             });
             for (sev, r) in [("warn", &warn), ("crit", &crit)] {
-                let v = r.as_ref().and_then(|r| r["end"].as_f64().or_else(|| r["start"].as_f64()));
+                let v = r
+                    .as_ref()
+                    .and_then(|r| r["end"].as_f64().or_else(|| r["start"].as_f64()));
                 if let Some(v) = v {
                     out.push(Series {
                         name: format!("pw_threshold_{suffix}"),
@@ -213,12 +236,19 @@ fn parse_selector(q: &str) -> Result<Selector, String> {
         None => (q, ""),
     };
     let name = name.trim();
-    if !name.is_empty() && !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == ':') {
+    if !name.is_empty()
+        && !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == ':')
+    {
         return Err("nur Selektoren der Form name{label=\"wert\"} werden unterstützt".into());
     }
     let mut matchers = Vec::new();
     if !rest.is_empty() {
-        let inner = rest.strip_prefix('{').and_then(|r| r.strip_suffix('}')).ok_or("Selektor: {…} nicht geschlossen")?;
+        let inner = rest
+            .strip_prefix('{')
+            .and_then(|r| r.strip_suffix('}'))
+            .ok_or("Selektor: {…} nicht geschlossen")?;
         let b: Vec<char> = inner.chars().collect();
         let mut i = 0;
         while i < b.len() {
@@ -281,7 +311,14 @@ fn parse_selector(q: &str) -> Result<Selector, String> {
             matchers.push((key, op, v));
         }
     }
-    Ok(Selector { name: if name.is_empty() { None } else { Some(name.to_owned()) }, matchers })
+    Ok(Selector {
+        name: if name.is_empty() {
+            None
+        } else {
+            Some(name.to_owned())
+        },
+        matchers,
+    })
 }
 
 /// Vollständiger Abgleich eines einfachen Regex: Alternativen mit `|`, `.*`, `.+`, `\x`. Mehr braucht Grafana für
@@ -314,7 +351,9 @@ fn re_match(pat: &str, text: &str) -> bool {
         }
     }
     parts.push(cur);
-    parts.iter().any(|p| alt(&p.chars().collect::<Vec<_>>(), &t))
+    parts
+        .iter()
+        .any(|p| alt(&p.chars().collect::<Vec<_>>(), &t))
 }
 
 fn matches(sel: &Selector, s: &Series) -> bool {
@@ -326,7 +365,11 @@ fn matches(sel: &Selector, s: &Series) -> bool {
         }
     }
     sel.matchers.iter().all(|(k, op, v)| {
-        let have = if k == "__name__" { Some(&s.name) } else { s.labels.get(k) };
+        let have = if k == "__name__" {
+            Some(&s.name)
+        } else {
+            s.labels.get(k)
+        };
         let empty = String::new();
         let h = have.unwrap_or(&empty);
         match op {
@@ -394,7 +437,11 @@ impl Params {
         self.0.iter().find(|(a, _)| a == k).map(|(_, v)| v.as_str())
     }
     fn all(&self, k: &str) -> Vec<&str> {
-        self.0.iter().filter(|(a, _)| a == k).map(|(_, v)| v.as_str()).collect()
+        self.0
+            .iter()
+            .filter(|(a, _)| a == k)
+            .map(|(_, v)| v.as_str())
+            .collect()
     }
 }
 
@@ -411,14 +458,21 @@ fn prom_err(msg: impl Into<String>) -> ApiError {
 
 /// Zeit als Unix-Sekunden (auch mit Nachkommastellen) oder RFC 3339.
 fn parse_time(s: &str) -> Option<f64> {
-    s.parse::<f64>()
-        .ok()
-        .or_else(|| DateTime::parse_from_rfc3339(s).ok().map(|t| t.timestamp_millis() as f64 / 1000.0))
+    s.parse::<f64>().ok().or_else(|| {
+        DateTime::parse_from_rfc3339(s)
+            .ok()
+            .map(|t| t.timestamp_millis() as f64 / 1000.0)
+    })
 }
 
 fn select(all: &[Series], q: &str) -> ApiResult<Vec<Series>> {
     let sel = parse_selector(q).map_err(prom_err)?;
-    Ok(all.iter().filter(|s| matches(&sel, s)).take(MAX_SERIES).cloned().collect())
+    Ok(all
+        .iter()
+        .filter(|s| matches(&sel, s))
+        .take(MAX_SERIES)
+        .cloned()
+        .collect())
 }
 
 fn ok(data: Value) -> Json<Value> {
@@ -429,12 +483,16 @@ fn ok(data: Value) -> Json<Value> {
 
 /// GET …/api/v1/status/buildinfo: Grafana erkennt daran die Version der Datenquelle.
 pub async fn buildinfo(_: GrafanaToken) -> Json<Value> {
-    ok(json!({ "version": "2.45.0", "revision": "patchwatch", "branch": "patchwatch", "goVersion": "none" }))
+    ok(
+        json!({ "version": "2.45.0", "revision": "patchwatch", "branch": "patchwatch", "goVersion": "none" }),
+    )
 }
 
 /// GET …/api/v1/labels
 pub async fn labels(_: GrafanaToken) -> Json<Value> {
-    Json(json!({ "status": "success", "data": ["__name__", "category", "check", "host", "kind", "label", "severity", "state"] }))
+    Json(
+        json!({ "status": "success", "data": ["__name__", "category", "check", "host", "kind", "label", "severity", "state"] }),
+    )
 }
 
 /// GET …/api/v1/label/{name}/values (mit optionalem `match[]`)
@@ -463,11 +521,17 @@ pub async fn label_values(
             vals.insert(v.clone());
         }
     }
-    Ok(Json(json!({ "status": "success", "data": vals.into_iter().collect::<Vec<_>>() })))
+    Ok(Json(
+        json!({ "status": "success", "data": vals.into_iter().collect::<Vec<_>>() }),
+    ))
 }
 
 /// GET …/api/v1/series?match[]=…
-pub async fn series_list(_: GrafanaToken, State(st): State<AppState>, p: Params) -> ApiResult<Json<Value>> {
+pub async fn series_list(
+    _: GrafanaToken,
+    State(st): State<AppState>,
+    p: Params,
+) -> ApiResult<Json<Value>> {
     let all = catalog(&st).await?;
     let mut out = Vec::new();
     for q in p.all("match[]") {
@@ -482,11 +546,19 @@ pub async fn metadata(_: GrafanaToken) -> Json<Value> {
 }
 
 fn fmt(v: f64) -> String {
-    if v.is_finite() { v.to_string() } else { "NaN".into() }
+    if v.is_finite() {
+        v.to_string()
+    } else {
+        "NaN".into()
+    }
 }
 
 /// GET …/api/v1/query?query=… (Momentaufnahme: jeweils der letzte Wert)
-pub async fn query(_: GrafanaToken, State(st): State<AppState>, p: Params) -> ApiResult<Json<Value>> {
+pub async fn query(
+    _: GrafanaToken,
+    State(st): State<AppState>,
+    p: Params,
+) -> ApiResult<Json<Value>> {
     let q = p.get("query").ok_or_else(|| prom_err("query fehlt"))?;
     let now = Utc::now();
     let all = catalog(&st).await?;
@@ -503,16 +575,28 @@ pub async fn query(_: GrafanaToken, State(st): State<AppState>, p: Params) -> Ap
 }
 
 /// GET …/api/v1/query_range?query=…&start=…&end=…&step=…
-pub async fn query_range(_: GrafanaToken, State(st): State<AppState>, p: Params) -> ApiResult<Json<Value>> {
+pub async fn query_range(
+    _: GrafanaToken,
+    State(st): State<AppState>,
+    p: Params,
+) -> ApiResult<Json<Value>> {
     let q = p.get("query").ok_or_else(|| prom_err("query fehlt"))?;
-    let end = p.get("end").and_then(parse_time).ok_or_else(|| prom_err("end fehlt"))?;
-    let start = p.get("start").and_then(parse_time).ok_or_else(|| prom_err("start fehlt"))?;
+    let end = p
+        .get("end")
+        .and_then(parse_time)
+        .ok_or_else(|| prom_err("end fehlt"))?;
+    let start = p
+        .get("start")
+        .and_then(parse_time)
+        .ok_or_else(|| prom_err("start fehlt"))?;
     if end <= start {
         return Err(prom_err("end muss nach start liegen"));
     }
     let step = p.get("step").and_then(parse_time).unwrap_or(60.0).max(1.0);
-    let from = DateTime::from_timestamp_millis((start * 1000.0) as i64).ok_or_else(|| prom_err("start ungültig"))?;
-    let to = DateTime::from_timestamp_millis((end * 1000.0) as i64).ok_or_else(|| prom_err("end ungültig"))?;
+    let from = DateTime::from_timestamp_millis((start * 1000.0) as i64)
+        .ok_or_else(|| prom_err("start ungültig"))?;
+    let to = DateTime::from_timestamp_millis((end * 1000.0) as i64)
+        .ok_or_else(|| prom_err("end ungültig"))?;
     let now = Utc::now();
     let set = Settings::load(&st.pool).await;
     // Welche Tabelle (roh, Stunden, Tage) gilt, richtet sich nach dem Alter des Anfangs; die Eimer nie feiner als gefragt.
@@ -570,10 +654,21 @@ async fn metric_points(
              FROM monitor_samples_daily WHERE metric_id = $1 AND bucket >= $3 AND bucket <= $4 GROUP BY 1 ORDER BY 1"
         }
     };
-    sqlx::query_as(sql).bind(id).bind(bucket as f64).bind(from).bind(to).fetch_all(&st.pool).await
+    sqlx::query_as(sql)
+        .bind(id)
+        .bind(bucket as f64)
+        .bind(from)
+        .bind(to)
+        .fetch_all(&st.pool)
+        .await
 }
 
-async fn state_points(st: &AppState, id: i64, from: DateTime<Utc>, to: DateTime<Utc>) -> sqlx::Result<Vec<(f64, f64)>> {
+async fn state_points(
+    st: &AppState,
+    id: i64,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> sqlx::Result<Vec<(f64, f64)>> {
     let rows: Vec<(DateTime<Utc>, i16)> = sqlx::query_as(
         "SELECT at, state FROM monitor_results WHERE service_id = $1 AND at >= $2 AND at <= $3 ORDER BY at LIMIT 5000",
     )
@@ -582,7 +677,10 @@ async fn state_points(st: &AppState, id: i64, from: DateTime<Utc>, to: DateTime<
     .bind(to)
     .fetch_all(&st.pool)
     .await?;
-    Ok(rows.into_iter().map(|(t, s)| (t.timestamp_millis() as f64 / 1000.0, f64::from(s))).collect())
+    Ok(rows
+        .into_iter()
+        .map(|(t, s)| (t.timestamp_millis() as f64 / 1000.0, f64::from(s)))
+        .collect())
 }
 
 #[cfg(test)]
@@ -591,7 +689,8 @@ mod tests {
 
     #[test]
     fn selectors_and_regex() {
-        let s = parse_selector(r#"pw_metric_percent{host="a", check=~"load|mem", label!="x"}"#).unwrap();
+        let s = parse_selector(r#"pw_metric_percent{host="a", check=~"load|mem", label!="x"}"#)
+            .unwrap();
         assert_eq!(s.name.as_deref(), Some("pw_metric_percent"));
         assert_eq!(s.matchers.len(), 3);
         assert!(re_match("load|mem", "mem"));
@@ -613,7 +712,7 @@ mod tests {
 // ---------- Einstellung: welches Grafana ----------
 
 use crate::audit::{self, Outcome};
-use crate::authz::p::{SettingsWrite};
+use crate::authz::p::SettingsWrite;
 use crate::extract::{ClientIp, CsrfAuthed};
 use serde::Deserialize;
 
@@ -639,8 +738,18 @@ async fn load_settings(st: &AppState) -> (String, String) {
         .and_then(|v| v["mode"].as_str())
         .filter(|m| matches!(*m, "off" | "builtin" | "external"))
         .map(str::to_owned)
-        .unwrap_or_else(|| if st.cfg.grafana_token.is_some() { "builtin".into() } else { "off".into() });
-    let url = v.as_ref().and_then(|v| v["url"].as_str()).unwrap_or("").to_owned();
+        .unwrap_or_else(|| {
+            if st.cfg.grafana_token.is_some() {
+                "builtin".into()
+            } else {
+                "off".into()
+            }
+        });
+    let url = v
+        .as_ref()
+        .and_then(|v| v["url"].as_str())
+        .unwrap_or("")
+        .to_owned();
     (mode, url)
 }
 
@@ -653,7 +762,12 @@ fn clean_url(u: &str) -> Result<String, String> {
         .or_else(|| u.strip_prefix("http://"))
         .ok_or("Adresse muss mit http:// oder https:// beginnen")?;
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-    if host.is_empty() || host.contains('@') || u.len() > 200 || u.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"' || c == '<' || c == '>') {
+    if host.is_empty()
+        || host.contains('@')
+        || u.len() > 200
+        || u.chars()
+            .any(|c| c.is_whitespace() || c.is_control() || c == '"' || c == '<' || c == '>')
+    {
         return Err("Adresse ungültig (kein Benutzername, keine Leer- oder Sonderzeichen)".into());
     }
     if u.contains('?') || u.contains('#') {
@@ -682,17 +796,51 @@ pub async fn grafana_put(
     Json(b): Json<GrafanaIn>,
 ) -> ApiResult<Json<Value>> {
     let url = match b.mode.as_str() {
-        "off" => b.url.as_deref().map(clean_url).transpose().ok().flatten().unwrap_or_default(),
+        "off" => b
+            .url
+            .as_deref()
+            .map(clean_url)
+            .transpose()
+            .ok()
+            .flatten()
+            .unwrap_or_default(),
         "builtin" => {
             if st.cfg.grafana_token.is_none() {
-                return Err(ApiError::BadRequest("Eingebautes Grafana: PATCHWATCH_GRAFANA_TOKEN fehlt in der Konfiguration".into()));
+                return Err(ApiError::BadRequest(
+                    "Eingebautes Grafana: PATCHWATCH_GRAFANA_TOKEN fehlt in der Konfiguration"
+                        .into(),
+                ));
             }
-            b.url.as_deref().map(clean_url).transpose().ok().flatten().unwrap_or_default()
+            b.url
+                .as_deref()
+                .map(clean_url)
+                .transpose()
+                .ok()
+                .flatten()
+                .unwrap_or_default()
         }
         "external" => clean_url(b.url.as_deref().unwrap_or("")).map_err(ApiError::BadRequest)?,
-        _ => return Err(ApiError::BadRequest("Modus: off, builtin oder external".into())),
+        _ => {
+            return Err(ApiError::BadRequest(
+                "Modus: off, builtin oder external".into(),
+            ))
+        }
     };
-    crate::schedule::set(&st.pool, SETTINGS_KEY, &json!({ "mode": b.mode, "url": url })).await?;
-    audit::record(&st.pool, Some(admin.id), &admin.username, "monitoring.grafana_changed", None, Outcome::Ok, &ip).await;
+    crate::schedule::set(
+        &st.pool,
+        SETTINGS_KEY,
+        &json!({ "mode": b.mode, "url": url }),
+    )
+    .await?;
+    audit::record(
+        &st.pool,
+        Some(admin.id),
+        &admin.username,
+        "monitoring.grafana_changed",
+        None,
+        Outcome::Ok,
+        &ip,
+    )
+    .await;
     Ok(Json(json!({ "mode": b.mode, "url": url })))
 }

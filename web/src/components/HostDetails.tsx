@@ -44,6 +44,16 @@ export function HostDetails({ host: h, feeds, notice }: { host: Host; feeds: Fee
       <Fact label={t("hosts.det.distro")}>
         {h.pretty_name ?? "–"} {h.os_codename ? <span className="text-fg3">({h.os_codename})</span> : null}
       </Fact>
+      <Fact label={t("hosts.det.network")}>
+        {h.hostname || h.last_report_ip ? (
+          <span className="inline-flex flex-wrap items-baseline gap-x-2">
+            {h.hostname ? <Ver>{h.hostname}</Ver> : null}
+            {h.last_report_ip ? <Ver className="text-fg2">{h.last_report_ip}</Ver> : null}
+          </span>
+        ) : (
+          <span className="text-fg3">–</span>
+        )}
+      </Fact>
       <Fact label={t("hosts.det.runningKernel")}>
         {h.running_kernel ? <Ver>{h.running_kernel}</Ver> : "–"}
       </Fact>

@@ -505,4 +505,8 @@ export const monitoring = {
   "monitoring.chart.colMean": "Mittel",
   "monitoring.chart.colMin": "Minimum",
   "monitoring.chart.colMax": "Maximum",
+  "monitoring.host.factProblems": "Probleme",
+  "monitoring.host.factLastRun": "Letzter Lauf",
+  "monitoring.host.factMaint": "In Wartung",
+  "monitoring.host.factAck": "Best\u00e4tigt",
 } as const;
