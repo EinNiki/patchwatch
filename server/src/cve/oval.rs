@@ -11,7 +11,7 @@ use super::http::{parse_retry_after, RETRY_AFTER_CAP};
 use super::{BulkRelease, Entry, FeedError, Heartbeat, Record, SourceStatus};
 use chrono::{DateTime, NaiveDate, Utc};
 use quick_xml::events::{BytesStart, Event};
-use quick_xml::Reader;
+use quick_xml::{Reader, XmlVersion};
 use std::io::{self, BufReader, Read};
 use std::time::Duration;
 
@@ -134,7 +134,9 @@ fn attr(e: &BytesStart<'_>, name: &[u8]) -> Option<String> {
     e.attributes()
         .flatten()
         .find(|a| a.key.as_ref() == name)
-        .and_then(|a| a.unescape_value().ok().map(|v| v.into_owned()))
+        // The OVAL files are XML 1.0; resolves entities such as `&apos;` in the value.
+        .and_then(|a| a.normalized_value(XmlVersion::Implicit1_0).ok())
+        .map(|v| v.into_owned())
 }
 
 /// Zählt die gelesenen (entpackten) Bytes.
@@ -538,6 +540,23 @@ mod tests {
         assert!(parse_cve_oval(FIXTURE.as_bytes(), "jammy", 1 << 30)
             .unwrap()
             .is_empty());
+    }
+
+    /// Escaped quotes in attributes must read the same as plain ones (guards against parser upgrades).
+    #[test]
+    fn entities_in_attributes_are_resolved() {
+        let plain = "comment=\"'linux' kernel in noble was vulnerable but has been fixed (note: '6.8.0-100.100').\"";
+        assert!(FIXTURE.contains(plain), "Fixture geändert");
+        let escaped = FIXTURE.replace(
+            plain,
+            &plain.replace('\'', "&apos;").replace("(note", "&#40;note"),
+        );
+        assert_ne!(escaped, FIXTURE);
+        let read = |xml: &str| {
+            let recs = parse_cve_oval(xml.as_bytes(), "noble", 1 << 30).unwrap();
+            format!("{recs:?}")
+        };
+        assert_eq!(read(&escaped), read(FIXTURE));
     }
 
     #[test]

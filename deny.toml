@@ -1,9 +1,33 @@
 [advisories]
 version = 2
+# Only notices without a fixed version belong here, each with a reason. An ignore covers exactly one advisory ID: a real
+# vulnerability in the same crate gets its own ID and still fails the check.
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono: maintenance notice, not a vulnerability; no fixed version exists. Replacing it (jiff/time) also means changing the sqlx types." },
+    { id = "RUSTSEC-2026-0555", reason = "chrono-tz: same notice as chrono, replaced together with it." },
+]
 
 [licenses]
 version = 2
-allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Unicode-3.0", "Zlib", "MPL-2.0", "CC0-1.0", "OpenSSL"]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "MPL-2.0",
+    "CC0-1.0",
+    "OpenSSL",
+    # quoted_printable (via lettre): permissive, no attribution required
+    "0BSD",
+    # libbz2-rs-sys (via bzip2): permissive, BSD style
+    "bzip2-1.0.6",
+    # webpki-roots: Mozilla's CA certificate list, permissive data licence
+    "CDLA-Permissive-2.0",
+]
 
 [bans]
 multiple-versions = "warn"
