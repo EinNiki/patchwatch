@@ -1,5 +1,6 @@
 "use client";
 
+import { translateServer } from "@/i18n/serverMessages";
 import { Dialog } from "@/components/Dialog";
 import { StatusBadge } from "@/components/StatusBadge";
 import { FindingLink } from "@/components/FindingLinks";
@@ -30,7 +31,7 @@ export function FindingsDialog({ item, onClose }: { item: SoftwareItem | null; o
                   <td><FindingLink finding={f} /></td>
                   <td className="text-fg2">{f.source}</td>
                   <td><StatusBadge info={softwareStatus(f.status)} /></td>
-                  <td className="text-xs text-fg2">{f.reason}</td>
+                  <td className="text-xs text-fg2">{translateServer(f.reason)}</td>
                 </tr>
               ))}</tbody>
             </table>

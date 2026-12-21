@@ -25,6 +25,8 @@ import { num, useT } from "@/i18n";
 
 const PAGE = 100;
 const CVE_RE = /^CVE-\d{4}-\d{4,7}$/;
+/** Letzte Filter der CVE-Liste in diesem Tab (sessionStorage). */
+const FILTER_KEY = "pw-cves-filters";
 /** Ansicht "nur Watchlist": eine entfernte CVE bleibt so lange sichtbar (mit Rückgängig), dann blendet sie aus. */
 const HIDE_WAIT_MS = 4000;
 const FADE_MS = 150;
@@ -79,13 +81,49 @@ function CveView() {
     router.replace(p.toString() ? `${pathname}?${p}` : pathname, { scroll: false });
   }
   const [qInput, setQInput] = useState(urlQ);
-  // Neue Suche über die Adresse (Schnellsuche, während die Seite schon offen ist) übernehmen.
+  const q = useDebounced(qInput, 150);
+  // Neue Suche über die Adresse (Schnellsuche, Zurück, Wiederherstellen) übernehmen; die eigene, verzögert
+  // geschriebene Suche nicht (sonst spränge das Feld beim Tippen auf einen älteren Stand zurück).
   const [seenQ, setSeenQ] = useState(urlQ);
   if (urlQ !== seenQ) {
     setSeenQ(urlQ);
-    setQInput(urlQ);
+    if (urlQ !== q.trim()) setQInput(urlQ);
   }
-  const q = useDebounced(qInput, 150);
+  // Suchtext in die Adresse: Neuladen, Zurück und geteilte Links behalten ihn (wie die übrigen Filter).
+  useEffect(() => {
+    const next = q.trim();
+    if ((params.get("q") ?? "") === next) return;
+    const p = new URLSearchParams(params.toString());
+    if (next) p.set("q", next);
+    else p.delete("q");
+    router.replace(p.toString() ? `${pathname}?${p}` : pathname, { scroll: false });
+  }, [q, params, pathname, router]);
+  // Letzte Filter dieses Tabs merken: Wer über die Seitenleiste zurückkommt, sieht wieder dieselbe Auswahl.
+  // „Alle zurücksetzen“ leert sie (leere Adresse wird gespeichert).
+  const restored = useRef(false);
+  useEffect(() => {
+    const qs = params.toString();
+    if (!restored.current) {
+      restored.current = true;
+      if (!qs) {
+        let saved = "";
+        try {
+          saved = sessionStorage.getItem(FILTER_KEY) ?? "";
+        } catch {
+          /* Speicher gesperrt */
+        }
+        if (saved) {
+          router.replace(`${pathname}?${saved}`, { scroll: false });
+          return;
+        }
+      }
+    }
+    try {
+      sessionStorage.setItem(FILTER_KEY, qs);
+    } catch {
+      /* Speicher gesperrt: Filter gelten dann nur bis zum Verlassen der Seite */
+    }
+  }, [params, pathname, router]);
   const [limit, setLimit] = useState(PAGE);
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
   const [watching, setWatching] = useState(false);

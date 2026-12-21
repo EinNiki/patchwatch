@@ -8,6 +8,7 @@ import { RelTime } from "@/components/RelTime";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Mono } from "@/components/Version";
 import { securityView, stateInfo } from "@/lib/containers";
+import { softwareStatus } from "@/lib/software";
 import { Button } from "@/components/Controls";
 import type { ContainerItem, SbomWorker } from "@/lib/types";
 import { useT } from "@/i18n";
@@ -77,6 +78,7 @@ export function ContainerDialog({ item, onClose, onSbom, onEdit, worker }: { ite
                 <p className="max-w-prose text-xs text-fg2">{t("containers.dlg.noRights")}</p>
               )}
             </div>
+            {/* Gleiche Spalten wie das CVE-Fenster der Software (CVE, Quelle, Bewertung), dazu Komponente und Version. */}
             {item.sbom && item.sbom.findings.length > 0 ? (
               <div className="@container/tbl">
                 <table className="tbl">
@@ -86,6 +88,8 @@ export function ContainerDialog({ item, onClose, onSbom, onEdit, worker }: { ite
                       <th scope="col"><span className="th-pad">{t("containers.dlg.colCve")}</span></th>
                       <th scope="col"><span className="th-pad">{t("containers.dlg.colComponent")}</span></th>
                       <th scope="col"><span className="th-pad">{t("containers.dlg.colVersion")}</span></th>
+                      <th scope="col"><span className="th-pad">{t("cves.dialog.source")}</span></th>
+                      <th scope="col"><span className="th-pad">{t("cves.dialog.rating")}</span></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -94,6 +98,8 @@ export function ContainerDialog({ item, onClose, onSbom, onEdit, worker }: { ite
                         <td><FindingLink finding={{ id: f.id, url: f.url, source: "osv", status: "vulnerable", fix_version: null, reason: "" }} /></td>
                         <td><Mono>{f.package}</Mono></td>
                         <td className="text-fg2"><Mono>{f.version ?? "–"}</Mono></td>
+                        <td className="text-fg2">osv</td>
+                        <td><StatusBadge info={softwareStatus("vulnerable")} /></td>
                       </tr>
                     ))}
                   </tbody>

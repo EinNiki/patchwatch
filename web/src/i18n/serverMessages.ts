@@ -103,8 +103,15 @@ const EN: Record<string, string> = {
   "Ungültige Sortierung": "Invalid sort order",
 };
 
+function staleWhat(de: string): string {
+  return de === "die Paketliste" ? "the package list is" : de === "die Sicherheitsquelle" ? "the security source is" : "package list and security source are";
+}
+
 /** Servermeldungen mit eingesetzten Namen (Quelle, Release): Muster statt fester Sätze. */
 const EN_PATTERNS: [RegExp, (m: RegExpMatchArray) => string][] = [
+  [/^Laut (.+) behoben ab (.+) \(installiert (.+)\); nicht abschließend, weil (die Paketliste|die Sicherheitsquelle|Paketliste und Sicherheitsquelle) veraltet (?:ist|sind)\.$/, (m) => `${m[1]} says fixed in ${m[2]} (installed ${m[3]}); not conclusive because ${staleWhat(m[4]!)} outdated.`],
+  [/^Laut (.+) behoben; nicht abschließend, weil (die Paketliste|die Sicherheitsquelle|Paketliste und Sicherheitsquelle) veraltet (?:ist|sind)\.$/, (m) => `${m[1]} says fixed; not conclusive because ${staleWhat(m[2]!)} outdated.`],
+  [/^Laut (.+) nicht betroffen; nicht abschließend, weil (die Paketliste|die Sicherheitsquelle|Paketliste und Sicherheitsquelle) veraltet (?:ist|sind)\.$/, (m) => `${m[1]} says not affected; not conclusive because ${staleWhat(m[2]!)} outdated.`],
   [/^Quelle (.+) veraltet$/, (m) => `Source ${m[1]} outdated`],
   [/^Quelle (.+) unvollständig \(Abruf wird noch aufgebaut\)$/, (m) => `Source ${m[1]} incomplete (initial fetch still in progress)`],
   [/^Quelle (.+) noch nie erfolgreich abgerufen$/, (m) => `Source ${m[1]} never fetched successfully`],

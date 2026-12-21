@@ -362,12 +362,21 @@ pub async fn list(
                 fix_version: r.fix_version.clone(),
             };
             let mut v = crate::software::evaluate(version, &row);
-            if (stale || source_missing.get(&p.host_id) == Some(&true))
+            let source_old = source_missing.get(&p.host_id) == Some(&true);
+            if (stale || source_old)
                 && matches!(v.status, CveStatus::Fixed | CveStatus::NotAffected)
             {
+                // Nie „sicher“ bei veralteten Daten (Grundregel); der Hinweis sagt aber, was die Quelle meldet und was
+                // fehlt, damit das nicht wie ein Widerspruch zur CVE-Seite („behoben“) aussieht.
+                v.reason = stale_reason(
+                    &r.source,
+                    v.status,
+                    r.fix_version.as_deref(),
+                    version,
+                    stale,
+                    source_old,
+                );
                 v.status = CveStatus::Unknown;
-                v.reason =
-                    "Paketliste oder Sicherheitsquelle ist nicht aktuell und vollständig.".into();
             }
             findings.push(Finding {
                 id: r.cve_id.clone(),
@@ -439,7 +448,10 @@ pub async fn list(
             });
     }
     // Counts and the status filter cover the whole scope; paging happens after the verdicts are known.
-    let mut counts = Counts { all: items.len() as i64, ..Counts::default() };
+    let mut counts = Counts {
+        all: items.len() as i64,
+        ..Counts::default()
+    };
     let mut vulnerable_hosts = std::collections::HashSet::new();
     for item in &items {
         match bucket(item.status) {
@@ -483,4 +495,46 @@ pub async fn list(
         counts,
         capped: total > SCOPE_CAP,
     }))
+}
+/// Hinweis für „laut Quelle behoben/nicht betroffen, aber Daten veraltet“: nennt Quelle, Fix- und installierte Version
+/// und welcher Teil veraltet ist.
+fn stale_reason(
+    source: &str,
+    status: CveStatus,
+    fix: Option<&str>,
+    installed: Option<&str>,
+    list_old: bool,
+    source_old: bool,
+) -> String {
+    let said = match (status, fix) {
+        (CveStatus::Fixed, Some(f)) => format!(
+            "Laut {source} behoben ab {f} (installiert {})",
+            installed.unwrap_or("?")
+        ),
+        (CveStatus::Fixed, None) => format!("Laut {source} behoben"),
+        _ => format!("Laut {source} nicht betroffen"),
+    };
+    let what = match (list_old, source_old) {
+        (true, true) => "Paketliste und Sicherheitsquelle veraltet sind",
+        (true, false) => "die Paketliste veraltet ist",
+        _ => "die Sicherheitsquelle veraltet ist",
+    };
+    format!("{said}; nicht abschließend, weil {what}.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stale_reason_names_source_versions_and_missing_part() {
+        assert_eq!(
+            stale_reason("debian", CveStatus::Fixed, Some("0.7.21"), Some("3.0.4"), true, false),
+            "Laut debian behoben ab 0.7.21 (installiert 3.0.4); nicht abschließend, weil die Paketliste veraltet ist."
+        );
+        assert_eq!(
+            stale_reason("debian", CveStatus::NotAffected, None, None, false, true),
+            "Laut debian nicht betroffen; nicht abschließend, weil die Sicherheitsquelle veraltet ist."
+        );
+    }
 }
