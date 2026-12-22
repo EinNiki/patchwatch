@@ -52,12 +52,14 @@ async fn software_inventory_maps_source_versions_and_never_confirms_stale_fixes(
         None,
     )
     .await;
-    sqlx::query("UPDATE hosts SET updates_list = $2 WHERE id = $1")
-        .bind(id)
-        .bind(json!([{"name":"libexample1","to":"99.1","security":true}]))
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO host_updates (host_id, name, kind, candidate, security, first_seen, last_seen) \
+         VALUES ($1, 'libexample1', 'upgrade', '99.1', true, now(), now())",
+    )
+    .bind(id)
+    .execute(&pool)
+    .await
+    .unwrap();
     let uri = format!("/api/v1/software?host_id={id}");
     let (r, _) = call(&app, Method::GET, &uri, Some(&s), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.json);

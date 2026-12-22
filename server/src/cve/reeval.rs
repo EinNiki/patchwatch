@@ -216,7 +216,9 @@ pub async fn evaluate_host(pool: &PgPool, host_id: i64, stale_after: Duration) -
             .await?;
     // Quelle unvollständig, veraltet oder Release ohne Import: daraus entsteht nie ein NEUES "gefixt" oder
     // "nicht betroffen" (bereits bekannte Einträge bleiben stehen).
-    let source_missing = hostops::cve_source_missing(&mut tx, host_id, Utc::now()).await?;
+    let source_missing = hostops::hosts_without_cve_source(&mut tx, &[host_id], Utc::now())
+        .await?
+        .contains(&host_id);
 
     let mut changes = 0;
     let mut events: Vec<(&String, Option<String>, CveStatus)> = Vec::new();

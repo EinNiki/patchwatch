@@ -673,3 +673,54 @@ async fn a_new_channel_does_not_subscribe_to_the_security_update_event(pool: PgP
         );
     }
 }
+
+/// The software page shows the pending updates of the last report, like the package list does.
+#[sqlx::test(migrations = "./migrations")]
+async fn software_list_shows_the_updates_of_the_last_report(pool: PgPool) {
+    let app = router(state(pool.clone()));
+    let id = add_host(&pool, "web1").await;
+    let cookie = login(&app, &pool).await;
+    let installed = |openssl: &str| {
+        vec![
+            pkg("bash", "5.2", "amd64"),
+            pkg("oldpkg", "0.9", "amd64"),
+            pkg("openssl", openssl, "amd64"),
+        ]
+    };
+    let software = |filter: &'static str| {
+        let (app, cookie) = (app.clone(), cookie.clone());
+        async move {
+            let uri = format!("/api/v1/software?host_id={id}{filter}");
+            let r = call(&app, Method::GET, &uri, &[("cookie", &cookie)], None).await;
+            assert_eq!(r.status, StatusCode::OK, "{}", r.json);
+            let rows = r.json["items"].as_array().unwrap().iter();
+            rows.map(|i| {
+                (
+                    i["name"].as_str().unwrap().to_owned(),
+                    i["candidate"].as_str().map(str::to_owned),
+                    i["security_update"].as_bool().unwrap(),
+                )
+            })
+            .collect::<Vec<_>>()
+        }
+    };
+    let openssl = [("openssl".to_owned(), Some("3.0.2".to_owned()), true)];
+
+    let first = report(Some(installed("3.0.1")), Some(HASH_A), Some(items()));
+    assert_eq!(send(&app, first).await.status, StatusCode::NO_CONTENT);
+    // A package that is about to be removed has no newer version, so it is no update.
+    assert_eq!(
+        software("").await,
+        [
+            ("bash".to_owned(), None, false),
+            ("oldpkg".to_owned(), None, false),
+            openssl[0].clone(),
+        ]
+    );
+    assert_eq!(software("&updates=updates").await, openssl);
+    assert_eq!(software("&updates=security").await, openssl);
+
+    let second = report(Some(installed("3.0.2")), Some(HASH_B), Some(json!([])));
+    assert_eq!(send(&app, second).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(software("&updates=updates").await, []);
+}

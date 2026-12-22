@@ -1,6 +1,7 @@
 use crate::status::{self, HostStatus, Snapshot};
 use chrono::{DateTime, Duration, Utc};
 use sqlx::PgConnection;
+use std::collections::HashSet;
 
 /// Setzt den Host-Status; bei Änderung entsteht ein Event (und ein NOTIFY für den Worker).
 pub async fn set_status(conn: &mut PgConnection, host_id: i64, new: &str) -> sqlx::Result<bool> {
@@ -59,21 +60,22 @@ fn cve_source_missing_sql(h: &str) -> String {
     )
 }
 
-/// Fehlt diesem Host eine nutzbare CVE-Quelle (unvollständig, veraltet, Release ohne Import)? Dieselbe Regel wie für
-/// "CVE-Lage unbekannt"; Proxmox-Hosts und Hosts anderer Distributionen: nein.
-pub async fn cve_source_missing(
+/// Welchen dieser Hosts fehlt eine nutzbare CVE-Quelle (unvollständig, veraltet, Release ohne Import)? Dieselbe Regel
+/// wie für "CVE-Lage unbekannt"; Proxmox-Hosts und Hosts anderer Distributionen sind nie dabei.
+pub async fn hosts_without_cve_source(
     conn: &mut PgConnection,
-    host_id: i64,
+    hosts: &[i64],
     now: DateTime<Utc>,
-) -> sqlx::Result<bool> {
-    sqlx::query_scalar(&format!(
-        "SELECT {} FROM hosts WHERE id = $1 AND $2::timestamptz IS NOT NULL",
+) -> sqlx::Result<HashSet<i64>> {
+    let ids: Vec<i64> = sqlx::query_scalar(&format!(
+        "SELECT id FROM hosts WHERE id = ANY($1) AND {}",
         cve_source_missing_sql("hosts")
     ))
-    .bind(host_id)
+    .bind(hosts)
     .bind(now)
-    .fetch_one(conn)
-    .await
+    .fetch_all(conn)
+    .await?;
+    Ok(HashSet::from_iter(ids))
 }
 
 /// Gibt es Hosts dieser Distribution, die wegen der Quelle gerade "CVE-Lage unbekannt" zeigen müssten?
