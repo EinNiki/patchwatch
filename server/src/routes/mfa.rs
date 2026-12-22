@@ -239,10 +239,7 @@ pub async fn login_mfa(
     Json(b): Json<LoginMfa>,
 ) -> ApiResult<Response> {
     st.limiter
-        .check(&format!("mfa-ip:{ip}"), 30, Duration::from_secs(600))
-        .map_err(|w| ApiError::TooManyRequests {
-            retry_after_secs: w.as_secs().max(1),
-        })?;
+        .check_ip("mfa-ip", &ip, 30, Duration::from_secs(600))?;
     if b.code.len() > 64 || b.mfa_token.len() > 200 {
         return Err(ApiError::BadRequest("ungültige Eingabe".into()));
     }
@@ -253,15 +250,11 @@ pub async fn login_mfa(
             _ => return Err(ApiError::Unauthorized),
         }
     };
-    st.limiter
-        .check(
-            &format!("mfa-user:{admin_id}"),
-            10,
-            Duration::from_secs(600),
-        )
-        .map_err(|w| ApiError::TooManyRequests {
-            retry_after_secs: w.as_secs().max(1),
-        })?;
+    st.limiter.check(
+        &format!("mfa-user:{admin_id}"),
+        10,
+        Duration::from_secs(600),
+    )?;
     let used = check_code(&st, admin_id, &b.code).await?;
     let Some(used) = used else {
         {
@@ -328,15 +321,11 @@ pub async fn setup(
     State(st): State<AppState>,
     SelfCsrfAdmin(admin): SelfCsrfAdmin,
 ) -> ApiResult<Json<Value>> {
-    st.limiter
-        .check(
-            &format!("mfa-manage:{}", admin.id),
-            20,
-            Duration::from_secs(600),
-        )
-        .map_err(|w| ApiError::TooManyRequests {
-            retry_after_secs: w.as_secs().max(1),
-        })?;
+    st.limiter.check(
+        &format!("mfa-manage:{}", admin.id),
+        20,
+        Duration::from_secs(600),
+    )?;
     if enabled(&st, admin.id).await? {
         return Err(ApiError::Conflict(
             "Zwei-Faktor ist schon eingeschaltet".into(),
@@ -367,15 +356,11 @@ pub async fn enable(
     SelfCsrfAdmin(admin): SelfCsrfAdmin,
     Json(b): Json<CodeBody>,
 ) -> ApiResult<Json<Value>> {
-    st.limiter
-        .check(
-            &format!("mfa-manage:{}", admin.id),
-            20,
-            Duration::from_secs(600),
-        )
-        .map_err(|w| ApiError::TooManyRequests {
-            retry_after_secs: w.as_secs().max(1),
-        })?;
+    st.limiter.check(
+        &format!("mfa-manage:{}", admin.id),
+        20,
+        Duration::from_secs(600),
+    )?;
     let row: Option<(Option<String>, bool)> =
         sqlx::query_as("SELECT totp_secret, totp_enabled FROM admin_users WHERE id = $1")
             .bind(admin.id)
@@ -438,15 +423,11 @@ pub async fn disable(
     SelfCsrfAdmin(admin): SelfCsrfAdmin,
     Json(b): Json<DisableBody>,
 ) -> ApiResult<StatusCode> {
-    st.limiter
-        .check(
-            &format!("mfa-manage:{}", admin.id),
-            20,
-            Duration::from_secs(600),
-        )
-        .map_err(|w| ApiError::TooManyRequests {
-            retry_after_secs: w.as_secs().max(1),
-        })?;
+    st.limiter.check(
+        &format!("mfa-manage:{}", admin.id),
+        20,
+        Duration::from_secs(600),
+    )?;
     let hash: Option<String> =
         sqlx::query_scalar("SELECT password_hash FROM admin_users WHERE id = $1")
             .bind(admin.id)

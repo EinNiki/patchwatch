@@ -273,10 +273,7 @@ pub async fn test(
 ) -> ApiResult<Json<Value>> {
     known_kind(&kind)?;
     st.limiter
-        .check(&format!("notify-test:{kind}"), 5, Duration::from_secs(60))
-        .map_err(|w| ApiError::TooManyRequests {
-            retry_after_secs: w.as_secs().max(1),
-        })?;
+        .check(&format!("notify-test:{kind}"), 5, Duration::from_secs(60))?;
     let ch = store::load(&st.pool, &st.cfg, &kind)
         .await?
         .ok_or(ApiError::NotFound)?;

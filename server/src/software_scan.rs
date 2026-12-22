@@ -183,15 +183,11 @@ pub async fn scan(st: &AppState, id: i64) -> ApiResult<Json<Value>> {
     let _guard = lock
         .try_lock()
         .map_err(|_| ApiError::Conflict("Dieses Inventar wird bereits geprüft.".into()))?;
-    st.limiter
-        .check(
-            &format!("software-scan:{id}"),
-            3,
-            StdDuration::from_secs(60),
-        )
-        .map_err(|w| ApiError::TooManyRequests {
-            retry_after_secs: w.as_secs().max(1),
-        })?;
+    st.limiter.check(
+        &format!("software-scan:{id}"),
+        3,
+        StdDuration::from_secs(60),
+    )?;
     let snapshot: Option<(i64, i64)> =
         sqlx::query_as("SELECT host_id,generation FROM software_inventories WHERE id=$1")
             .bind(id)

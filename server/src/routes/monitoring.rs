@@ -60,14 +60,8 @@ impl FromRequestParts<AppState> for PassiveService {
 
     async fn from_request_parts(parts: &mut Parts, st: &AppState) -> Result<Self, ApiError> {
         let Ok(ClientIp(ip)) = ClientIp::from_request_parts(parts, st).await;
-        let limit = |key: String, n: u32, secs: u64| {
-            st.limiter
-                .check(&key, n, StdDuration::from_secs(secs))
-                .map_err(|w| ApiError::TooManyRequests {
-                    retry_after_secs: w.as_secs().max(1),
-                })
-        };
-        limit(format!("passive:{ip}"), 120, 60)?;
+        let minute = StdDuration::from_secs(60);
+        st.limiter.check_ip("passive", &ip, 120, minute)?;
         let token = bearer(&parts.headers).filter(|t| t.starts_with("pwp_") && t.len() <= 200);
         let row: Option<(i64, Option<i64>)> = match token {
             Some(t) => sqlx::query_as(
@@ -79,11 +73,11 @@ impl FromRequestParts<AppState> for PassiveService {
             None => None,
         };
         let Some((id, host_id)) = row else {
-            limit(format!("passive-bad:{ip}"), 20, 600)?;
+            st.limiter.check_ip("passive-bad", &ip, 20, 10 * minute)?;
             return Err(ApiError::Unauthorized);
         };
         // Je Service höchstens 12 Meldungen je Minute (der Verlauf soll nicht geflutet werden können).
-        limit(format!("passive-svc:{id}"), 12, 60)?;
+        st.limiter.check(&format!("passive-svc:{id}"), 12, minute)?;
         Ok(Self { id, host_id })
     }
 }

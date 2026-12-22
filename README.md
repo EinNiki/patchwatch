@@ -419,7 +419,9 @@ abgelehnt) oder, wenn nichts gesetzt ist, mit einem Zufallspasswort (32 Zeichen,
 stderr** erscheint (`docker compose logs server`) und nie gespeichert wird. Ein erzeugtes Passwort muss beim ersten
 Login geändert werden; bis dahin sind nur Passwortwechsel und Abmelden möglich. Bestehende Installationen, deren
 Admin noch das frühere Standardpasswort hat, werden beim Start erkannt und müssen es beim nächsten Login ändern.
-Anmeldeversuche sind je IP und je Konto auf 10 pro 10 Minuten begrenzt (danach `429` mit `Retry-After`). Weitere
+Anmeldeversuche sind je IP und je Konto auf 10 pro 10 Minuten begrenzt (danach `429` mit `Retry-After`). Bei IPv6 hat ein
+Anschluss nicht eine Adresse, sondern ein ganzes Netz; dort gilt jede Grenze je IP zusätzlich je Netz (/64 das Zehnfache,
+/48 das Hundertfache). Weitere
 Konten oder ein neues Passwort per Kommandozeile:
 `docker compose exec -T -e PATCHWATCH_ADMIN_PASSWORD='…mind. 12 Zeichen…' server patchwatch-server create-admin ops`.
 

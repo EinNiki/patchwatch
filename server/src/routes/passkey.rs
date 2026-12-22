@@ -342,12 +342,9 @@ pub async fn login_start(
     if b.username.len() > 64 || super::has_nul(&b.username) {
         return Err(ApiError::BadRequest("ungültige Eingabe".into()));
     }
+    let window = Duration::from_secs(600);
+    st.limiter.check_ip("passkey-ip", &ip, 20, window)?;
     if b.username.is_empty() {
-        st.limiter
-            .check(&format!("passkey-ip:{ip}"), 20, Duration::from_secs(600))
-            .map_err(|w| ApiError::TooManyRequests {
-                retry_after_secs: w.as_secs().max(1),
-            })?;
         let (options, state) = webauthn(&st)?
             .start_discoverable_authentication()
             .map_err(|e| ApiError::Internal(anyhow::anyhow!("webauthn: {e}")))?;
@@ -361,16 +358,8 @@ pub async fn login_start(
         }
         return Ok(Json(json!({"ceremony": ceremony, "options": options})));
     }
-    for key in [
-        format!("passkey-ip:{ip}"),
-        format!("passkey-user:{}", b.username.to_lowercase()),
-    ] {
-        st.limiter
-            .check(&key, 20, Duration::from_secs(600))
-            .map_err(|w| ApiError::TooManyRequests {
-                retry_after_secs: w.as_secs().max(1),
-            })?;
-    }
+    let user = format!("passkey-user:{}", b.username.to_lowercase());
+    st.limiter.check(&user, 20, window)?;
     let w = webauthn(&st)?;
     let acct: Option<i64> = sqlx::query_scalar(
         "SELECT id FROM admin_users WHERE status = 'active' AND deleted_at IS NULL AND username = $1",
@@ -448,10 +437,7 @@ pub async fn login_finish(
     Json(b): Json<LoginFinish>,
 ) -> ApiResult<Response> {
     st.limiter
-        .check(&format!("passkey-fin:{ip}"), 20, Duration::from_secs(600))
-        .map_err(|w| ApiError::TooManyRequests {
-            retry_after_secs: w.as_secs().max(1),
-        })?;
+        .check_ip("passkey-fin", &ip, 20, Duration::from_secs(600))?;
     let w = webauthn(&st)?;
     // Beide Wege liefern Konto, Ergebnis und die gespeicherte Zeile des benutzten Passkeys.
     let (admin_id, result, row) = match take(&b.ceremony) {

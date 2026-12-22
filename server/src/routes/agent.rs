@@ -31,14 +31,7 @@ impl<const PER_MINUTE: u32> FromRequestParts<AppState> for AgentHost<PER_MINUTE>
             .get::<MatchedPath>()
             .map_or("", MatchedPath::as_str);
         st.limiter
-            .check(
-                &format!("{route}:{ip}"),
-                PER_MINUTE,
-                Duration::from_secs(60),
-            )
-            .map_err(|w| ApiError::TooManyRequests {
-                retry_after_secs: w.as_secs().max(1),
-            })?;
+            .check_ip(route, &ip, PER_MINUTE, Duration::from_secs(60))?;
         let token = bearer(&parts.headers).filter(|t| !t.is_empty() && t.len() <= 200);
         let host = match token {
             Some(t) => {
@@ -53,10 +46,7 @@ impl<const PER_MINUTE: u32> FromRequestParts<AppState> for AgentHost<PER_MINUTE>
             return Ok(Self(id));
         }
         st.limiter
-            .check(&format!("{route}-bad:{ip}"), 20, Duration::from_secs(600))
-            .map_err(|w| ApiError::TooManyRequests {
-                retry_after_secs: w.as_secs().max(1),
-            })?;
+            .check_ip(&format!("{route}-bad"), &ip, 20, Duration::from_secs(600))?;
         Err(ApiError::Unauthorized)
     }
 }

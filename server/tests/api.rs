@@ -568,6 +568,35 @@ async fn login_cookie_flags_and_rate_limit(pool: PgPool) {
     assert!(retry.is_some());
 }
 
+/// An IPv6 client can send every attempt from a new address, and with a new name on top.
+#[sqlx::test(migrations = "./migrations")]
+async fn a_new_ipv6_address_per_attempt_does_not_lift_the_login_limit(pool: PgPool) {
+    // `X-Forwarded-For` only counts from a trusted peer, so the test stands in for a reverse proxy on this machine.
+    let proxy = std::net::SocketAddr::from(([127, 0, 0, 1], 1));
+    let app = router(state(pool, &[("PATCHWATCH_TRUST_PROXY", "true")]))
+        .layer(axum::Extension(axum::extract::ConnectInfo(proxy)));
+    for i in 0..=100 {
+        let ip = format!("2001:db8::{i:x}");
+        // Names with NUL count, too, but are answered without the expensive password check.
+        let body = json!({"username": format!("user{i}\0"), "password": PASSWORD});
+        let headers = [("x-forwarded-for", ip.as_str())];
+        let r = call(
+            &app,
+            Method::POST,
+            "/api/v1/auth/login",
+            &headers,
+            Some(body),
+        )
+        .await;
+        let expected = if i < 100 {
+            StatusCode::BAD_REQUEST
+        } else {
+            StatusCode::TOO_MANY_REQUESTS
+        };
+        assert_eq!(r.status, expected, "attempt {i}");
+    }
+}
+
 #[sqlx::test(migrations = "./migrations")]
 async fn matrix_never_reports_missing_data_as_ok(pool: PgPool) {
     let app = router(state(pool.clone(), &[]));

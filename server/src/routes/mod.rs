@@ -46,10 +46,7 @@ async fn api_rate_limit(
     next: Next,
 ) -> Result<Response, ApiError> {
     st.limiter
-        .check(&format!("api:{ip}"), 600, Duration::from_secs(60))
-        .map_err(|wait| ApiError::TooManyRequests {
-            retry_after_secs: wait.as_secs().max(1),
-        })?;
+        .check_ip("api", &ip, 600, Duration::from_secs(60))?;
     Ok(next.run(req).await)
 }
 

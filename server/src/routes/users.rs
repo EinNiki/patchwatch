@@ -200,10 +200,7 @@ fn role_of(raw: &str) -> ApiResult<Role> {
 /// Eigenes Passwort bzw. frische Anmeldung (OIDC) für Administratorrechte verlangen.
 pub(super) async fn reauth(st: &AppState, me: &Admin, password: Option<&str>) -> ApiResult<()> {
     st.limiter
-        .check(&format!("reauth:{}", me.id), 5, Duration::from_secs(600))
-        .map_err(|w| ApiError::TooManyRequests {
-            retry_after_secs: w.as_secs().max(1),
-        })?;
+        .check(&format!("reauth:{}", me.id), 5, Duration::from_secs(600))?;
     if matches!(me.auth_kind.as_str(), "oidc" | "ldap") {
         if (Utc::now() - me.session_created).num_seconds() > FRESH_LOGIN_SECS {
             return Err(ApiError::Forbidden(

@@ -144,15 +144,11 @@ pub async fn check(
     State(st): State<AppState>,
     Json(body): Json<CheckBody>,
 ) -> ApiResult<Json<Value>> {
-    st.limiter
-        .check(
-            &format!("containers-check:{}", admin.username.to_lowercase()),
-            6,
-            std::time::Duration::from_secs(60),
-        )
-        .map_err(|w| ApiError::TooManyRequests {
-            retry_after_secs: w.as_secs().max(1),
-        })?;
+    st.limiter.check(
+        &format!("containers-check:{}", admin.username.to_lowercase()),
+        6,
+        std::time::Duration::from_secs(60),
+    )?;
     let now = Utc::now();
     let all = view::load(&st.pool, body.host_id, now).await?;
     let facts = Facts::load(&st.pool).await?;

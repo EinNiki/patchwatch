@@ -477,15 +477,11 @@ pub async fn settings_test(
     State(st): State<AppState>,
     ClientIp(ip): ClientIp,
 ) -> ApiResult<Json<Value>> {
-    st.limiter
-        .check(
-            &format!("oidc-test:{}", me.id),
-            10,
-            Duration::from_secs(600),
-        )
-        .map_err(|w| ApiError::TooManyRequests {
-            retry_after_secs: w.as_secs().max(1),
-        })?;
+    st.limiter.check(
+        &format!("oidc-test:{}", me.id),
+        10,
+        Duration::from_secs(600),
+    )?;
     let Some(o) = resolve_any(&st).await else {
         return Err(ApiError::BadRequest(
             "OIDC ist nicht eingerichtet (Issuer, Client-ID, Secret)".into(),
@@ -582,10 +578,7 @@ pub async fn login(
 ) -> ApiResult<Response> {
     let o = resolve(&st).await.ok_or(ApiError::NotFound)?;
     st.limiter
-        .check(&format!("oidc-start:{ip}"), 20, Duration::from_secs(600))
-        .map_err(|w| ApiError::TooManyRequests {
-            retry_after_secs: w.as_secs().max(1),
-        })?;
+        .check_ip("oidc-start", &ip, 20, Duration::from_secs(600))?;
     let d = match oidc::discover(&o.issuer, &st.cfg.notify_allowed_hosts).await {
         Ok(d) => d,
         Err(f) => return Ok(fail(&st, &ip, f.code(), "oidc").await),
@@ -896,10 +889,7 @@ pub async fn callback(
 ) -> ApiResult<Response> {
     let o = resolve(&st).await.ok_or(ApiError::NotFound)?;
     st.limiter
-        .check(&format!("oidc-cb:{ip}"), 20, Duration::from_secs(600))
-        .map_err(|w| ApiError::TooManyRequests {
-            retry_after_secs: w.as_secs().max(1),
-        })?;
+        .check_ip("oidc-cb", &ip, 20, Duration::from_secs(600))?;
     if q.error.is_some() {
         return Ok(fail(&st, &ip, "anbieter_meldet_fehler", "oidc").await);
     }

@@ -29,16 +29,9 @@ pub async fn login(
     }
     // Zwei Limits: je IP und je Benutzername (gegen verteilte Versuche).
     let window = Duration::from_secs(600);
-    for key in [
-        format!("login-ip:{ip}"),
-        format!("login-user:{}", body.username.to_lowercase()),
-    ] {
-        st.limiter
-            .check(&key, 10, window)
-            .map_err(|w| ApiError::TooManyRequests {
-                retry_after_secs: w.as_secs().max(1),
-            })?;
-    }
+    st.limiter.check_ip("login-ip", &ip, 10, window)?;
+    let user = format!("login-user:{}", body.username.to_lowercase());
+    st.limiter.check(&user, 10, window)?;
 
     // Nach dem Rate-Limit: auch Versuche mit NUL werden gezählt. Gleiche Antwort für jeden Namen (verrät kein Konto).
     if super::has_nul(&body.username) {
@@ -116,15 +109,11 @@ pub async fn change_password(
     ClientIp(ip): ClientIp,
     Json(body): Json<ChangePassword>,
 ) -> ApiResult<StatusCode> {
-    st.limiter
-        .check(
-            &format!("pwchange:{}", admin.username.to_lowercase()),
-            5,
-            Duration::from_secs(600),
-        )
-        .map_err(|w| ApiError::TooManyRequests {
-            retry_after_secs: w.as_secs().max(1),
-        })?;
+    st.limiter.check(
+        &format!("pwchange:{}", admin.username.to_lowercase()),
+        5,
+        Duration::from_secs(600),
+    )?;
     if body.current_password.len() > 256 || body.new_password.len() > 256 {
         return Err(ApiError::BadRequest("ungültige Eingabe".into()));
     }
@@ -275,15 +264,11 @@ pub async fn avatar_put(
     headers: axum::http::HeaderMap,
     body: Bytes,
 ) -> ApiResult<StatusCode> {
-    st.limiter
-        .check(
-            &format!("avatar:{}", admin.username.to_lowercase()),
-            10,
-            Duration::from_secs(600),
-        )
-        .map_err(|w| ApiError::TooManyRequests {
-            retry_after_secs: w.as_secs().max(1),
-        })?;
+    st.limiter.check(
+        &format!("avatar:{}", admin.username.to_lowercase()),
+        10,
+        Duration::from_secs(600),
+    )?;
     let kind = crate::avatar::validate(&body).map_err(|m| ApiError::BadRequest(m.into()))?;
     // Der angegebene Typ muss zum Inhalt passen (kein „image/png“ über WebP-Daten und umgekehrt).
     let declared = headers

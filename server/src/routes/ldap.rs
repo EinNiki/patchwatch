@@ -318,15 +318,11 @@ pub async fn settings_test(
     State(st): State<AppState>,
     ClientIp(ip): ClientIp,
 ) -> ApiResult<Json<Value>> {
-    st.limiter
-        .check(
-            &format!("ldap-test:{}", me.id),
-            10,
-            Duration::from_secs(600),
-        )
-        .map_err(|w| ApiError::TooManyRequests {
-            retry_after_secs: w.as_secs().max(1),
-        })?;
+    st.limiter.check(
+        &format!("ldap-test:{}", me.id),
+        10,
+        Duration::from_secs(600),
+    )?;
     let Some(cfg) = load(&st).await.filter(|c| !c.server.is_empty()) else {
         return Err(ApiError::BadRequest(
             "LDAP ist nicht eingerichtet (zuerst speichern)".into(),

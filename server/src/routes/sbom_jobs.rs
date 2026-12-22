@@ -54,15 +54,11 @@ pub async fn create(
             "Die SBOM-Erzeugung ist nicht eingerichtet (kein SBOM-Worker konfiguriert).".into(),
         ));
     }
-    st.limiter
-        .check(
-            &format!("sbom-job:{}", admin.username.to_lowercase()),
-            6,
-            std::time::Duration::from_secs(60),
-        )
-        .map_err(|w| ApiError::TooManyRequests {
-            retry_after_secs: w.as_secs().max(1),
-        })?;
+    st.limiter.check(
+        &format!("sbom-job:{}", admin.username.to_lowercase()),
+        6,
+        std::time::Duration::from_secs(60),
+    )?;
     let row: Option<ContainerRow> = sqlx::query_as(
         "SELECT c.image_ref, c.repo_digests, c.os, c.arch, c.variant FROM host_containers c \
          JOIN hosts h ON h.id = c.host_id WHERE c.host_id = $1 AND c.name = $2 AND h.docker_state = 'ok' \
