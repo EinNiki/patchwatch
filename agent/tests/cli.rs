@@ -1,5 +1,6 @@
 //! Bedienung von `set-token` und `status` über das echte Binary. Alle Ausgaben werden mitgeschnitten und dürfen den
 //! Token nie enthalten.
+#![cfg(unix)]
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;

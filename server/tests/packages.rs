@@ -780,3 +780,77 @@ async fn software_list_shows_the_updates_of_the_last_report(pool: PgPool) {
     assert_eq!(send(&app, second).await.status, StatusCode::NO_CONTENT);
     assert_eq!(software("&updates=updates").await, []);
 }
+
+fn windows_report(security: i32, items: Value) -> Value {
+    json!({
+        "schema_version": 2, "agent_version": "0.2.0", "hostname": "WIN-SRV01", "collected_at_unix": 1,
+        "os": {"id": "windows", "version_id": "10.0.26100.2605", "codename": "24H2", "pretty_name": "Windows Server 2025 Standard 24H2"},
+        "kernel": {"running_release": "10.0.26100.2605", "running_package": null,
+                   "newest_installed_release": null, "newest_installed_package": null, "reboot_needed_kernel": null},
+        "reboot_required_file": false,
+        "updates": {"pending": items.as_array().unwrap().len(), "security": security, "remove": 0, "items": items},
+        "packages": [
+            {"name": "7-Zip 24.09 (x64)", "version": "24.09", "arch": "x64", "source": null, "source_version": null},
+            {"name": "Büro & Co, Version 3", "version": "3, 0, 1 (de)", "arch": "x86", "source": null, "source_version": null}
+        ],
+        "packages_hash": HASH_A, "packages_count": 2, "packages_truncated": false,
+        "apt_lists_updated_unix": 1_700_000_000
+    })
+}
+
+/// Windows names carry spaces and other characters. There is no CVE source for them, so nothing may look safe.
+#[sqlx::test(migrations = "./migrations")]
+async fn windows_hosts_report_and_are_never_rated_safe(pool: PgPool) {
+    let app = router(state(pool.clone()));
+    let id = add_host(&pool, "win1").await;
+    let cookie = login(&app, &pool).await;
+    let kb = "2024-12 Cumulative Update for Windows Server 2025 (KB5048667)";
+    let item = json!([{"name": kb, "kind": "upgrade", "from": null, "to": "KB5048667", "origin": "Windows Update", "security": true}]);
+    let r = send(&app, windows_report(1, item)).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.json);
+    let status = || async {
+        sqlx::query_scalar::<_, String>("SELECT status FROM hosts WHERE id = $1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    assert_eq!(status().await, "security_updates");
+
+    // Everything installed: still not "ok", because nobody checked the CVEs.
+    let r = send(&app, windows_report(0, json!([]))).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.json);
+    assert_eq!(status().await, "cve_unknown");
+
+    let get = |uri: String| {
+        let (app, cookie) = (app.clone(), cookie.clone());
+        async move {
+            let r = call(&app, Method::GET, &uri, &[("cookie", &cookie)], None).await;
+            assert_eq!(r.status, StatusCode::OK, "{}", r.json);
+            r.json
+        }
+    };
+    let list = get(format!("/api/v1/software?host_id={id}")).await;
+    let rows = list["items"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for row in rows {
+        assert_eq!(row["status"], "unknown", "{row}");
+        assert_eq!(row["ecosystem"], "windows", "{row}");
+    }
+    let cves = get(format!("/api/v1/hosts/{id}/cves")).await;
+    assert_eq!(cves["issue"], "Für Windows gibt es keine CVE-Quelle");
+
+    // The strict rules of the other systems stay as they are, and control characters are refused everywhere.
+    let mut linux = windows_report(0, json!([]));
+    linux["os"]["id"] = json!("debian");
+    assert_eq!(send(&app, linux).await.status, StatusCode::BAD_REQUEST);
+    for bad in ["", "a\nb", &"x".repeat(300)] {
+        let mut win = windows_report(0, json!([]));
+        win["packages"][0]["name"] = json!(bad);
+        assert_eq!(
+            send(&app, win).await.status,
+            StatusCode::BAD_REQUEST,
+            "{bad:?}"
+        );
+    }
+}

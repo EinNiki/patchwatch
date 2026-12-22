@@ -1,6 +1,6 @@
 name: Images
 
-# Baut die Docker-Images auf GitHub (nichts lokal) und veröffentlicht sie in ghcr.io: latest + dev + sha-<commit>. Schreibrecht auf die ghcr-Pakete kommt aus den Paketeinstellungen (Actions access: Repository mit Write oder Admin).
+# Baut die Docker-Images auf GitHub (nichts lokal) und veröffentlicht sie in ghcr.io: main als latest, dev als dev, beide zusätzlich als sha-<commit>. Schreibrecht auf die ghcr-Pakete kommt aus den Paketeinstellungen (Actions access: Repository mit Write oder Admin).
 # Versionierte Images (v1.2.3) und Agent-Binaries kommen weiterhin aus release.yml beim Tag.
 on:
   push:
@@ -31,12 +31,12 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           set -eu
-          images='["server","web"]'
+          images='["server","sbom-worker","web"]'
           if [ "$EVENT" = push ] && [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             files=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
             if ! echo "$files" | grep -q '^\.github/workflows/images\.yml$'; then
               list=""
-              if echo "$files" | grep -Eq '^(server/|crates/|agent/|Cargo\.)'; then list='"server"'; fi
+              if echo "$files" | grep -Eq '^(server/|crates/|agent/|Cargo\.)'; then list='"server","sbom-worker"'; fi
               if echo "$files" | grep -q '^web/'; then list="${list:+$list,}\"web\""; fi
               images="[$list]"
             fi
@@ -70,13 +70,15 @@ jobs:
         with:
           images: ghcr.io/einniki/patchwatch-${{ matrix.image }}
           tags: |
-            type=raw,value=latest
-            type=raw,value=dev
+            type=raw,value=latest,enable=${{ github.ref_name == 'main' }}
+            type=raw,value=dev,enable=${{ github.ref_name == 'dev' }}
             type=sha,prefix=sha-
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: ${{ matrix.image }}/Dockerfile
+          # Der SBOM-Worker ist eine eigene Stufe im Dockerfile des Servers.
+          file: ${{ matrix.image == 'sbom-worker' && 'server' || matrix.image }}/Dockerfile
+          target: ${{ matrix.image != 'web' && matrix.image || '' }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

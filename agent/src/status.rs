@@ -1,6 +1,8 @@
 //! `patchwatch-agent status` und die Aufzeichnung des letzten Laufs. Gibt nie den Token aus, nur seinen Fingerabdruck.
 use crate::config::Config;
 use crate::error::AgentError;
+use crate::pkgstate::state_dir;
+use crate::report::now_secs;
 use crate::token;
 use std::io::Write;
 use std::os::unix::fs::MetadataExt;
@@ -8,24 +10,6 @@ use std::path::{Path, PathBuf};
 
 const LAST_RUN: &str = "last-run";
 const DEFAULT_STATE_DIR: &str = "/var/lib/patchwatch-agent";
-
-pub fn now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-}
-
-/// Zustandsverzeichnis, in das systemd (`StateDirectory=`) schreiben lässt.
-fn state_dir_env() -> Option<PathBuf> {
-    let dir = std::env::var_os("STATE_DIRECTORY")?;
-    let first = dir
-        .to_string_lossy()
-        .split(':')
-        .next()
-        .unwrap_or("")
-        .to_owned();
-    (!first.is_empty()).then(|| PathBuf::from(first))
-}
 
 /// Kurzform des Ergebnisses ohne Meldungstext (nie Geheimnisse): `ok`, `abgelehnt:<HTTP>`, `netzwerk`, `konfiguration`, `erfassung`.
 pub fn outcome_word(r: &Result<(), AgentError>) -> String {
@@ -41,7 +25,7 @@ pub fn outcome_word(r: &Result<(), AgentError>) -> String {
 
 /// Ergebnis des Laufs festhalten (best effort; ohne Zustandsverzeichnis passiert nichts).
 pub fn record_run(r: &Result<(), AgentError>) {
-    if let Some(dir) = state_dir_env() {
+    if let Some(dir) = state_dir() {
         let _ = std::fs::write(
             dir.join(LAST_RUN),
             format!("{}\t{}\n", now_secs(), outcome_word(r)),
@@ -190,7 +174,7 @@ pub fn run(config_path: &Path, out: &mut dyn Write) -> Result<(), AgentError> {
         }
     }
 
-    let dir = state_dir_env().unwrap_or_else(|| PathBuf::from(DEFAULT_STATE_DIR));
+    let dir = state_dir().unwrap_or_else(|| PathBuf::from(DEFAULT_STATE_DIR));
     match std::fs::read_to_string(dir.join(LAST_RUN)) {
         Ok(s) => {
             let mut it = s.trim().splitn(2, '\t');

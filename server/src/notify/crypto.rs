@@ -17,7 +17,7 @@ pub fn encrypt(key: &[u8; 32], kind: &str, plaintext: &str) -> Result<Vec<u8>> {
     OsRng.fill_bytes(&mut nonce);
     let ct = cipher
         .encrypt(
-            XNonce::from_slice(&nonce),
+            &XNonce::from(nonce),
             Payload {
                 msg: plaintext.as_bytes(),
                 aad: kind.as_bytes(),
@@ -33,11 +33,13 @@ pub fn decrypt(key: &[u8; 32], kind: &str, blob: &[u8]) -> Result<String> {
     if blob.len() < NONCE_LEN + 16 {
         bail!("gespeichertes Geheimnis ist beschädigt");
     }
-    let (nonce, ct) = blob.split_at(NONCE_LEN);
+    let (nonce, ct) = blob
+        .split_first_chunk::<NONCE_LEN>()
+        .ok_or_else(|| anyhow!("gespeichertes Geheimnis ist beschädigt"))?;
     let cipher = XChaCha20Poly1305::new(key.into());
     let pt = cipher
         .decrypt(
-            XNonce::from_slice(nonce),
+            &XNonce::from(*nonce),
             Payload {
                 msg: ct,
                 aad: kind.as_bytes(),
@@ -62,6 +64,17 @@ mod tests {
         assert_ne!(a, b, "jede Verschlüsselung nutzt eine neue Nonce");
         assert!(!String::from_utf8_lossy(&a).contains("app-token"));
         assert_eq!(decrypt(&KEY, "gotify", &a).unwrap(), "app-token");
+    }
+
+    /// Written by chacha20poly1305 0.10: secrets already in the database must stay readable after an update of the crate.
+    #[test]
+    fn reads_secrets_of_older_versions() {
+        let mut blob = vec![7u8; NONCE_LEN];
+        blob.extend([
+            0xa2, 0x9c, 0x25, 0x89, 0x89, 0x7a, 0xc3, 0x5a, 0xc6, 0x82, 0x7b, 0x36, 0x3f, 0x2b,
+            0x54, 0x15, 0xa4, 0xf9, 0xf6, 0x9e, 0x70, 0x0c, 0x47, 0x39, 0x88,
+        ]);
+        assert_eq!(decrypt(&KEY, "gotify", &blob).unwrap(), "app-token");
     }
 
     #[test]

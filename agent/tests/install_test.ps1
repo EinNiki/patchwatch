@@ -1,0 +1,84 @@
+﻿# Installer-Test auf echtem Windows (CI, als Administrator): installieren, Bericht empfangen, Rechte, Update, entfernen.
+# Der Gegenpart ist ein kleiner HTTP-Server in einem Hintergrundjob, der jeden Bericht in eine Datei schreibt.
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$Exe)
+$ErrorActionPreference = 'Stop'
+$install = Join-Path $PSScriptRoot '..\dist\install.ps1'
+$Exe = (Resolve-Path $Exe).ProviderPath
+$work = Join-Path $env:TEMP "patchwatch-test-$PID"
+$dir = Join-Path $env:ProgramW6432 'patchwatch'
+$url = 'http://127.0.0.1:18096'
+New-Item -ItemType Directory -Path $work | Out-Null
+$tokenFile = Join-Path $work 'token'
+$token = 'ci-token-0123456789abcdef'
+[IO.File]::WriteAllText($tokenFile, $token)
+
+function Assert([bool]$Condition, [string]$Message) {
+    if (-not $Condition) { throw "FEHLER: $Message" }
+    Write-Host "ok: $Message"
+}
+
+$server = Start-Job -ArgumentList $url, $work, $token {
+    param($url, $work, $token)
+    $listener = New-Object Net.HttpListener
+    $listener.Prefixes.Add("$url/")
+    $listener.Start()
+    New-Item -ItemType File -Path "$work\ready" | Out-Null
+    while ($true) {
+        $context = $listener.GetContext()
+        $reader = New-Object IO.StreamReader($context.Request.InputStream, [Text.Encoding]::UTF8)
+        $body = $reader.ReadToEnd()
+        $reply = '{"report_requested":false}'
+        if ($context.Request.Headers['Authorization'] -ne "Bearer $token") {
+            $context.Response.StatusCode = 401
+        } elseif ($context.Request.Url.AbsolutePath -eq '/api/v1/report') {
+            [IO.File]::WriteAllText("$work\report.json", $body)
+            $reply = '{"need_packages":false}'
+        } else {
+            New-Item -ItemType File -Force -Path "$work\checkin" | Out-Null
+        }
+        $bytes = [Text.Encoding]::UTF8.GetBytes($reply)
+        $context.Response.ContentType = 'application/json'
+        $context.Response.OutputStream.Write($bytes, 0, $bytes.Length)
+        $context.Response.Close()
+    }
+}
+
+try {
+    $deadline = (Get-Date).AddSeconds(60)
+    while (-not (Test-Path "$work\ready")) {
+        if ((Get-Date) -gt $deadline) { Receive-Job $server; throw 'Testserver startet nicht' }
+        Start-Sleep -Milliseconds 200
+    }
+
+    & $install -ServerUrl $url -InsecureHttp -TokenFile $tokenFile -ExePath $Exe
+    $report = [IO.File]::ReadAllText("$work\report.json") | ConvertFrom-Json
+    Write-Host "Bericht: $($report.os.pretty_name), $(@($report.packages).Count) Programme, Updates: $(if ($null -eq $report.updates) { 'unbekannt' } else { @($report.updates).Count })"
+    Assert ($report.os.id -eq 'windows') 'der Bericht nennt Windows'
+    Assert ($report.hostname -eq $env:COMPUTERNAME) 'der Bericht nennt den Rechnernamen'
+    Assert (@($report.packages).Count -gt 0) 'der Bericht enthält Software'
+
+    $acl = (Get-Acl "$dir\token").Access | ForEach-Object {
+        $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
+    }
+    Assert ((($acl | Sort-Object -Unique) -join ',') -eq 'S-1-5-18,S-1-5-19,S-1-5-32-544') 'den Token lesen nur System, Administratoren und der Agent'
+    foreach ($name in 'patchwatch-agent', 'patchwatch-agent-checkin') {
+        $principal = (Get-ScheduledTask -TaskName $name).Principal
+        Assert ($principal.RunLevel -eq 'Limited') "$name läuft ohne Administratorrechte"
+    }
+    $deadline = (Get-Date).AddMinutes(3)
+    while (-not (Test-Path "$work\checkin") -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+    Assert (Test-Path "$work\checkin") 'der Agent fragt von selbst nach'
+
+    Remove-Item "$work\report.json"
+    & $install -ExePath $Exe
+    Assert (Test-Path "$work\report.json") 'nach dem Update meldet er mit den bisherigen Einstellungen'
+
+    & $install -Uninstall
+    Assert (-not (Test-Path $dir)) 'der Programmordner ist weg'
+    Assert (-not (Get-ScheduledTask -TaskName 'patchwatch-agent*' -ErrorAction SilentlyContinue)) 'die Aufgaben sind weg'
+} finally {
+    Stop-Job $server
+    Remove-Job $server -Force
+    Remove-Item $work -Recurse -Force
+}

@@ -30,20 +30,25 @@ pub struct Config {
     #[serde(default = "default_checkin_wait")]
     pub checkin_wait_secs: u64,
     /// Docker-Container und Image-Versionen erfassen. Standard: aus; ohne diesen Schalter öffnet der Agent den Socket nie.
+    #[cfg(unix)]
     #[serde(default)]
     pub docker_enabled: bool,
     /// `unix:///var/run/docker.sock` oder ein Socket-Proxy auf Loopback (`http://127.0.0.1:2375`).
+    #[cfg(unix)]
     #[serde(default = "default_docker_endpoint")]
     pub docker_endpoint: String,
     /// Verzeichnis der lokalen Check-Definitionen (`*.toml`, root-eigen); nur diese Plugins führt der Agent aus.
+    #[cfg(unix)]
     #[serde(default = "default_checks_dir")]
     pub checks_dir: PathBuf,
 }
 
+#[cfg(unix)]
 fn default_checks_dir() -> PathBuf {
     PathBuf::from(crate::checks::defs::DEFAULT_DIR)
 }
 
+#[cfg(unix)]
 fn default_docker_endpoint() -> String {
     crate::docker_client::DEFAULT_ENDPOINT.to_owned()
 }
@@ -97,6 +102,7 @@ impl Config {
                 "checkin_wait_secs muss zwischen 0 und 55 liegen".into(),
             ));
         }
+        #[cfg(unix)]
         crate::docker_client::Endpoint::parse(&cfg.docker_endpoint).map_err(AgentError::Config)?;
         Ok(cfg)
     }
@@ -165,9 +171,11 @@ mod tests {
         );
         assert_eq!(c.report_url(), "https://pw.example.org/api/v1/report");
         assert_eq!(c.checks_url(), "https://pw.example.org/api/v1/agent/checks");
+        #[cfg(unix)]
         assert_eq!(c.checks_dir, PathBuf::from("/etc/patchwatch/checks.d"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn docker_is_off_by_default_and_the_endpoint_is_checked() {
         let base = "server_url = \"https://x\"\ntoken = \"t\"\n";
@@ -189,6 +197,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn example_config_parses_and_checks_dir_is_configurable() {
         let example = include_str!("../dist/agent.toml.example");

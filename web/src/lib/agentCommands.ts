@@ -4,3 +4,26 @@ export const SET_TOKEN_COMMAND = "sudo patchwatch-agent set-token";
 export function installCommand(origin: string, releaseBase: string): string {
   return `curl -fsSL -o install.sh ${releaseBase}/install.sh && sudo sh install.sh --server-url ${origin}`;
 }
+
+/**
+ * For an elevated PowerShell: fetches the installer of the latest release and runs it. Without options it updates.
+ * TLS 1.2 is named explicitly because Windows Server 2016 does not offer it by itself.
+ */
+export function windowsCommand(releaseBase: string, opts: { server?: string; newToken?: boolean } = {}): string {
+  const file = "$env:TEMP\\install.ps1";
+  return (
+    `[Net.ServicePointManager]::SecurityProtocol = 'Tls12'; Invoke-WebRequest -UseBasicParsing ${releaseBase}/install.ps1 -OutFile ${file}; ` +
+    `powershell -ExecutionPolicy Bypass -File ${file}${opts.server ? ` -ServerUrl ${opts.server}` : ""}${opts.newToken ? " -NewToken" : ""}`
+  );
+}
+
+const RELEASE_BASE = "https://github.com/EinNiki/patchwatch/releases/latest/download";
+
+const origin = () => (typeof window === "undefined" ? "https://patchwatch.example.org" : window.location.origin);
+
+/** The install command for the server this page comes from. */
+export const installHere = (): string => installCommand(origin(), RELEASE_BASE);
+
+export const windowsInstallHere = (): string => windowsCommand(RELEASE_BASE, { server: origin() });
+export const WINDOWS_TOKEN_COMMAND = windowsCommand(RELEASE_BASE, { newToken: true });
+export const WINDOWS_UPDATE_COMMAND = windowsCommand(RELEASE_BASE);

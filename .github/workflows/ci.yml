@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@035fceb3c12fb0c6a9461b52775e16473133e591 # 1.95.0
+      - uses: dtolnay/rust-toolchain@be52e43a62bf64eb2a436df752ae83cd2f34e88b # 1.100.1
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -47,6 +47,27 @@ jobs:
         run: |
           sh agent/tests/install_test.sh
           shellcheck -s sh -S warning agent/dist/install.sh
+
+  # Derselbe Build wie im Release (windows-gnu), hier auf echtem Windows getestet und samt Aufgabenplanung installiert.
+  windows:
+    name: windows (test, Installer)
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@be52e43a62bf64eb2a436df752ae83cd2f34e88b # 1.100.1
+        with:
+          targets: x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo test --locked -p patchwatch-agent --target x86_64-pc-windows-gnu
+      - run: cargo build --release --locked -p patchwatch-agent --target x86_64-pc-windows-gnu
+      # Windows PowerShell 5.1, weil Anwender das Skript damit starten.
+      - name: Installer (Bericht, Rechte, Update, Entfernen)
+        shell: powershell
+        run: agent/tests/install_test.ps1 -Exe target/x86_64-pc-windows-gnu/release/patchwatch-agent.exe
 
   web:
     name: web (lint, typecheck, build)

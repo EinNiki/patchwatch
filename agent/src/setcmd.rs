@@ -139,7 +139,7 @@ pub fn run(
         let backup_path = PathBuf::from(format!(
             "{}.bak-{}",
             config_path.display(),
-            crate::status::now_secs()
+            crate::report::now_secs()
         ));
         token::write_atomic_text(&backup_path, &backup)?;
         let meta = std::fs::metadata(config_path)

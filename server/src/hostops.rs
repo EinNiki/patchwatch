@@ -46,16 +46,18 @@ fn source_usable_sql(h: &str) -> String {
 }
 
 /// SQL-Ausdruck: Für diesen Host (`h` = Tabellenalias von `hosts`) fehlt eine nutzbare CVE-Quelle. Gilt für
-/// Debian/Ubuntu-Hosts außer Proxmox. Es müssen alle eingeschalteten Quellen der Distribution nutzbar sein, und
-/// es muss mindestens eine geben. (Das Auswerten selbst bleibt in `eval.rs` unverändert: hier wird nur
-/// entschieden, ob die Daten für ein "grün" ausreichen.)
+/// Debian/Ubuntu-Hosts außer Proxmox; für Windows gibt es gar keine Quelle, sie fehlt dort also immer. Es müssen alle
+/// eingeschalteten Quellen der Distribution nutzbar sein, und es muss mindestens eine geben. `os_id` is NULL until a host
+/// has reported its system; without the COALESCE the whole expression would then be NULL, not false.
+/// (Das Auswerten selbst bleibt in `eval.rs` unverändert: hier wird nur entschieden, ob die Daten für ein "grün"
+/// ausreichen.)
 fn cve_source_missing_sql(h: &str) -> String {
     format!(
-        "(EXISTS (SELECT 1 FROM settings WHERE key = 'cve_sources.seeded') AND NOT {h}.is_proxmox \
+        "COALESCE({h}.os_id = 'windows' OR EXISTS (SELECT 1 FROM settings WHERE key = 'cve_sources.seeded') AND NOT {h}.is_proxmox \
            AND {h}.os_id IN ('debian', 'ubuntu') \
            AND (NOT EXISTS (SELECT 1 FROM cve_sources d WHERE d.kind = {h}.os_id AND d.enabled AND d.deleted_at IS NULL) \
                 OR EXISTS (SELECT 1 FROM cve_sources d WHERE d.kind = {h}.os_id AND d.enabled AND d.deleted_at IS NULL \
-                           AND NOT {usable})))",
+                           AND NOT {usable})), FALSE)",
         usable = source_usable_sql(h),
     )
 }
@@ -146,6 +148,10 @@ pub async fn cve_source_issues(pool: &sqlx::PgPool) -> sqlx::Result<SourceIssues
     .fetch_all(pool)
     .await?;
     let mut out = SourceIssues::default();
+    out.by_kind.insert(
+        "windows".to_owned(),
+        "Für Windows gibt es keine CVE-Quelle".to_owned(),
+    );
     let mut seen_kinds = std::collections::HashSet::new();
     let codenames: Vec<(String, String)> = sqlx::query_as(
         "SELECT DISTINCT os_id, os_codename FROM hosts WHERE os_id IN ('debian', 'ubuntu') AND NOT is_proxmox \

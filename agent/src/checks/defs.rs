@@ -100,7 +100,7 @@ impl Trust {
     }
 
     /// Jedes Verzeichnis vom Wurzelverzeichnis bis `dir` (einschließlich) muss vertrauenswürdig sein.
-    fn dirs_ok(&self, dir: &Path) -> Result<(), String> {
+    pub fn dirs_ok(&self, dir: &Path) -> Result<(), String> {
         let mut cur = PathBuf::new();
         for c in dir.components() {
             cur.push(c);
@@ -109,6 +109,22 @@ impl Trust {
             self.meta_ok(&m, "Verzeichnis", &cur)?;
         }
         Ok(())
+    }
+
+    /// Inhalt einer Datei, die nur vertraute Benutzer ändern können (die Verzeichnisse prüft [`Trust::dirs_ok`]).
+    pub fn read(&self, path: &Path, what: &str) -> Result<String, String> {
+        let m = std::fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        if !m.file_type().is_file() {
+            return Err(format!(
+                "{} ist keine normale Datei (Symlinks werden nicht gelesen)",
+                path.display()
+            ));
+        }
+        self.meta_ok(&m, what, path)?;
+        if m.len() > MAX_FILE_BYTES {
+            return Err(format!("{} ist größer als 16 KiB", path.display()));
+        }
+        std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
     }
 }
 
@@ -210,33 +226,10 @@ pub fn load_dir(dir: &Path, trust: &Trust) -> Loaded {
         .collect();
     files.sort();
     for path in files {
-        let m = match std::fs::symlink_metadata(&path) {
-            Ok(m) => m,
-            Err(e) => {
-                out.problems.push(format!("{}: {e}", path.display()));
-                continue;
-            }
-        };
-        if !m.file_type().is_file() {
-            out.problems.push(format!(
-                "{} ist keine normale Datei (Symlinks werden nicht gelesen)",
-                path.display()
-            ));
-            continue;
-        }
-        if let Err(e) = trust.meta_ok(&m, "Definition", &path) {
-            out.problems.push(e);
-            continue;
-        }
-        if m.len() > MAX_FILE_BYTES {
-            out.problems
-                .push(format!("{} ist größer als 16 KiB", path.display()));
-            continue;
-        }
-        let text = match std::fs::read_to_string(&path) {
+        let text = match trust.read(&path, "Definition") {
             Ok(t) => t,
             Err(e) => {
-                out.problems.push(format!("{}: {e}", path.display()));
+                out.problems.push(e);
                 continue;
             }
         };

@@ -261,6 +261,8 @@ export const containers = {
   "containers.sw.showCves": "{n} {unit} zu {name} anzeigen",
   "containers.sw.note": "Bewertet werden gemeldete Paketlisten und importierte SBOMs, keine laufenden Prozesse. Fehlende Meldungen sind kein Nachweis für Sicherheit.",
   "containers.hostSw.title": "Software",
+  "containers.hostSw.winNone": "Bei der letzten Suche hat Windows keine offenen Updates gefunden.",
+  "containers.hostSw.winUpdates": "Offene Windows-Updates ({n})",
   "containers.hostSw.titleCount": "Software ({n})",
   "containers.hostSw.open": "In der Software-Übersicht öffnen",
   "containers.hostSw.search": "Software suchen",

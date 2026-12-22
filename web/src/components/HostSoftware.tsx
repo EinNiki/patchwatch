@@ -15,17 +15,17 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { FindingLinks } from "@/components/FindingLinks";
 import { softwareStatus, type SoftwareResponse } from "@/lib/software";
 import { listNotices } from "@/lib/packages";
-import type { PackagesResponse } from "@/lib/types";
+import type { PackagesResponse, UpdateItem } from "@/lib/types";
 import { useT } from "@/i18n";
 
 const PAGE = 50;
 const LIVE = ["report_received", "host_cve_status", "software_inventory"] as const;
 
 /** Reiter „Software“ der Host-Seite: Software dieses Hosts mit Sicherheitslage und direkten Links zu den CVEs. */
-export function HostSoftware({ hostId, initialUpdates = "" }: { hostId: number; initialUpdates?: "" | "updates" | "security" }) {
+export function HostSoftware({ hostId, windows, initialUpdates = "" }: { hostId: number; windows: boolean; initialUpdates?: "" | "updates" | "security" }) {
   const t = useT();
   const [status, setStatus] = useState("");
-  const [updates, setUpdates] = useState<"" | "updates" | "security">(initialUpdates);
+  const [updates, setUpdates] = useState<"" | "updates" | "security">(windows ? "" : initialUpdates);
   const [text, setText] = useState("");
   const q = useDebounced(text.trim(), 250);
   const filters = `host_id=${hostId}&limit=${PAGE}${q ? `&q=${encodeURIComponent(q)}` : ""}${status ? `&status=${status}` : ""}${updates ? `&updates=${updates}` : ""}`;
@@ -33,7 +33,7 @@ export function HostSoftware({ hostId, initialUpdates = "" }: { hostId: number; 
   const list = useApi<SoftwareResponse>(`/software?${filters}&offset=${offset}`, 60_000, LIVE, undefined, { keepPrevious: true });
   const data = list.data;
   const packages = useApi<PackagesResponse>(`/hosts/${hostId}/packages?limit=1`, 0, ["report_received"], undefined, { keepPrevious: true });
-  const notices = packages.data ? listNotices(packages.data.host) : [];
+  const notices = packages.data ? listNotices(packages.data.host, undefined, windows) : [];
 
   return (
     <section aria-labelledby="sw-h">
@@ -48,9 +48,10 @@ export function HostSoftware({ hostId, initialUpdates = "" }: { hostId: number; 
           {text}
         </p>
       ))}
+      {windows ? <WindowsUpdates hostId={hostId} /> : null}
       <label className="mb-3 flex max-w-sm flex-col gap-1 text-sm font-semibold">
         {t("containers.hostSw.search")}
-        <TextInput type="search" maxLength={200} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("containers.hostSw.searchPlaceholder")} />
+        <TextInput type="search" maxLength={200} value={text} onChange={(e) => setText(e.target.value)} placeholder={windows ? undefined : t("containers.hostSw.searchPlaceholder")} />
       </label>
       <div className="mb-3 flex flex-wrap gap-x-6 gap-y-2">
         <FilterGroup label={t("containers.hostSw.secFilter")} value={status} onChange={setStatus} options={[
@@ -59,11 +60,11 @@ export function HostSoftware({ hostId, initialUpdates = "" }: { hostId: number; 
           { id: "unknown", label: `${t("containers.hostSw.fUnknown")}${data ? ` ${data.counts.unknown}` : ""}` },
           { id: "fixed", label: `${t("containers.hostSw.fFixed")}${data ? ` ${data.counts.fixed}` : ""}` },
         ]} />
-        <FilterGroup label={t("containers.hostSw.updFilter")} value={updates} onChange={setUpdates} options={[
+        {windows ? null : <FilterGroup label={t("containers.hostSw.updFilter")} value={updates} onChange={setUpdates} options={[
           { id: "", label: t("containers.hostSw.uAll") },
           { id: "updates", label: t("containers.hostSw.uUpdates") },
           { id: "security", label: t("containers.hostSw.uSecurity") },
-        ]} />
+        ]} />}
       </div>
       {list.error && (list.stale || !data) ? <ErrorNote message={list.error} /> : null}
       {!data && !list.error ? <Loading what={t("containers.hostSw.title")} /> : null}
@@ -81,7 +82,7 @@ export function HostSoftware({ hostId, initialUpdates = "" }: { hostId: number; 
                 <tr key={item.id}>
                   <td data-label={t("containers.hostSw.colSoftware")} className="cell-primary">
                     <span className="mono font-semibold [overflow-wrap:anywhere]">{item.name}</span>
-                    <span className="mt-0.5 block text-xs text-fg3">{item.context_label ?? t("containers.hostSw.systemPackage")}</span>
+                    {windows && !item.context_label ? null : <span className="mt-0.5 block text-xs text-fg3">{item.context_label ?? t("containers.hostSw.systemPackage")}</span>}
                   </td>
                   <td data-label={t("containers.hostSw.colVersion")}><span className="mono [overflow-wrap:anywhere]">{item.version ?? t("containers.hostSw.notDetermined")}</span>
                     {item.candidate ? <span className="block text-xs text-fg3">{t("containers.hostSw.update")} <span className="mono">{item.candidate}</span>{item.security_update ? <span className="font-semibold text-crit">{t("containers.hostSw.securityShort")}</span> : null}</span> : null}
@@ -97,5 +98,31 @@ export function HostSoftware({ hostId, initialUpdates = "" }: { hostId: number; 
         </Paged>
       ) : null}
     </section>
+  );
+}
+
+/** Open Windows updates. They belong to the system, not to one of the listed programs, so the list below cannot show them. */
+function WindowsUpdates({ hostId }: { hostId: number }) {
+  const t = useT();
+  const list = useApi<{ items: UpdateItem[] | null }>(`/hosts/${hostId}/updates`, 0, ["report_received"]);
+  const items = list.data?.items;
+  if (list.error && !list.data) return <ErrorNote message={list.error} />;
+  if (!items) return null;
+  return (
+    <div className="mb-4">
+      <h3 className="m-0 mb-1 text-sm font-semibold">{t("containers.hostSw.winUpdates", { n: items.length })}</h3>
+      {items.length === 0 ? (
+        <p className="m-0 text-sm text-fg2">{t("containers.hostSw.winNone")}</p>
+      ) : (
+        <ul className="m-0 list-none divide-y divide-line border-y border-line p-0 text-sm">
+          {items.map((u) => (
+            <li key={u.name} className="py-2 [overflow-wrap:anywhere]">
+              {u.name}
+              {u.security ? <span className="font-semibold text-crit"> · {t("containers.hostSw.uSecurity")}</span> : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

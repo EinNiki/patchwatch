@@ -11,11 +11,19 @@ use std::path::{Path, PathBuf};
 const SAVED: &str = "packages-hash";
 const PENDING: &str = "packages-hash.pending";
 
-/// `$STATE_DIRECTORY` (systemd `StateDirectory=`), bei mehreren Verzeichnissen das erste.
+/// `$STATE_DIRECTORY` (systemd `StateDirectory=`), bei mehreren Verzeichnissen das erste (systemd trennt mit ':').
+#[cfg(unix)]
 pub fn state_dir() -> Option<PathBuf> {
     let dir = std::env::var_os("STATE_DIRECTORY")?;
     let first = dir.to_string_lossy().split(':').next()?.to_owned();
     (!first.is_empty()).then(|| PathBuf::from(first))
+}
+
+/// Windows: `state` next to the program, the only directory there the scheduled tasks may write to.
+#[cfg(windows)]
+pub fn state_dir() -> Option<PathBuf> {
+    let dir = std::env::current_exe().ok()?.parent()?.join("state");
+    dir.is_dir().then_some(dir)
 }
 
 fn read(dir: &Path, name: &str) -> Option<String> {

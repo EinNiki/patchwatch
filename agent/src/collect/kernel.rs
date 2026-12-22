@@ -134,7 +134,7 @@ pub fn collect(r: &dyn Runner, boot: &Path, running_release: &str) -> KernelInfo
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::collections::HashMap;

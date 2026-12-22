@@ -188,6 +188,7 @@ export const SERVER_TEXTS: Record<string, string> = {
   "Import fehlgeschlagen oder veraltet": "import failed or outdated",
   "noch nicht importiert": "not imported yet",
   "keine aktive CVE-Quelle": "no active CVE source",
+  "Für Windows gibt es keine CVE-Quelle": "There is no CVE source for Windows",
   "gesperrte Adresse (Loopback, Link-Local, Multicast)": "blocked address (loopback, link-local, multicast)",
   "internes Ziel nicht freigegeben (PATCHWATCH_MONITOR_ALLOWED_TARGETS)": "internal target not allowed (PATCHWATCH_MONITOR_ALLOWED_TARGETS)",
   "Name nicht auflösbar (Zeitüberschreitung)": "name cannot be resolved (timeout)",

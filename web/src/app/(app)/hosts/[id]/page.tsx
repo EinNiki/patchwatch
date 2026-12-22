@@ -77,6 +77,7 @@ export default function HostDetailPage() {
   const h = host.data;
   if (!h) return <Loading what={t("hosts.detail.loading")} />;
 
+  const windows = h.os_id === "windows";
   const info = HOST_STATUS[h.status];
   const notice = feedNotice(feeds.data, h.os_id, h.os_codename, h.cve_source_issue ? translateServer(h.cve_source_issue) : null);
 
@@ -122,7 +123,7 @@ export default function HostDetailPage() {
         ) : tab === "checks" ? (
           <HostChecks hostId={h.id} hostName={h.name} />
         ) : (
-          <HostSoftware hostId={h.id} initialUpdates={initialUpdates} />
+          <HostSoftware hostId={h.id} windows={windows} initialUpdates={initialUpdates} />
         )}
       </Tabs>
       <div>
@@ -140,7 +141,7 @@ export default function HostDetailPage() {
               <thead>
                 <tr>
                   <th scope="col"><span className="th-pad">{t("hosts.detail.colTime")}</span></th>
-                  <th scope="col"><span className="th-pad">{t("hosts.det.runningKernel")}</span></th>
+                  <th scope="col"><span className="th-pad">{t(windows ? "hosts.det.build" : "hosts.det.runningKernel")}</span></th>
                   <th scope="col" className="num"><span className="th-pad">{t("hosts.list.colUpdates")}</span></th>
                   <th scope="col"><span className="th-pad">{t("hosts.detail.colReboot")}</span></th>
                   <th scope="col"><span className="th-pad">{t("hosts.list.colStatus")}</span></th>
@@ -152,7 +153,7 @@ export default function HostDetailPage() {
                     <td className="cell-primary">
                       <time dateTime={r.received_at}>{absTime(r.received_at)}</time>
                     </td>
-                    <td data-label={t("hosts.list.sortKernel")}>
+                    <td data-label={t(windows ? "hosts.det.build" : "hosts.list.sortKernel")}>
                       <Mono>{r.running_kernel ?? "–"}</Mono>
                     </td>
                     <td data-label={t("hosts.list.colUpdates")} className="num">

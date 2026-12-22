@@ -34,6 +34,7 @@ function responsibleFeeds(feeds: Feed[] | undefined, osId: string | null): Feed[
 /** Host-Details: ab 1280 px als rechte Spalte, darunter als aufklappbarer Abschnitt (siehe Seite). */
 export function HostDetails({ host: h, feeds, notice }: { host: Host; feeds: Feed[] | undefined; notice: FeedNotice }) {
   const t = useT();
+  const windows = h.os_id === "windows";
   const newer = h.newest_kernel && h.running_kernel && h.newest_kernel !== h.running_kernel;
   const used = responsibleFeeds(feeds, h.os_id);
   const issue = h.cve_source_issue ? translateServer(h.cve_source_issue) : null;
@@ -41,7 +42,7 @@ export function HostDetails({ host: h, feeds, notice }: { host: Host; feeds: Fee
     // Container: in der schmalen Spalte steht die Beschriftung über dem Wert, ab 24 rem Breite daneben.
     <div className="@container">
     <dl className="grid grid-cols-1 gap-x-4 gap-y-0 text-sm @sm:grid-cols-[max-content_minmax(0,1fr)] @sm:gap-y-1.5">
-      <Fact label={t("hosts.det.distro")}>
+      <Fact label={t(windows ? "hosts.det.system" : "hosts.det.distro")}>
         {h.pretty_name ?? "–"} {h.os_codename ? <span className="text-fg3">({h.os_codename})</span> : null}
       </Fact>
       <Fact label={t("hosts.det.network")}>
@@ -54,9 +55,11 @@ export function HostDetails({ host: h, feeds, notice }: { host: Host; feeds: Fee
           <span className="text-fg3">–</span>
         )}
       </Fact>
-      <Fact label={t("hosts.det.runningKernel")}>
+      <Fact label={t(windows ? "hosts.det.build" : "hosts.det.runningKernel")}>
         {h.running_kernel ? <Ver>{h.running_kernel}</Ver> : "–"}
       </Fact>
+      {windows ? null : (
+      <>
       <Fact label={t("hosts.det.newestKernel")}>
         {h.newest_kernel ? (
           <>
@@ -75,6 +78,8 @@ export function HostDetails({ host: h, feeds, notice }: { host: Host; feeds: Fee
           <span className="text-fg3">{t("hosts.det.notDetermined")}</span>
         )}
       </Fact>
+      </>
+      )}
       <Fact label={t("hosts.det.rebootNeeded")}>
         {h.reboot_needed ? (
           <span className="inline-flex flex-wrap items-center gap-x-2 text-warn">
@@ -82,7 +87,7 @@ export function HostDetails({ host: h, feeds, notice }: { host: Host; feeds: Fee
             <span className="text-fg2">
               {newer ? t("hosts.det.kernelChange", { from: kernelBase(h.running_kernel), to: kernelBase(h.newest_kernel) }) : null}
               {newer && h.reboot_required_file ? " · " : null}
-              {h.reboot_required_file ? t("hosts.det.rebootFile") : null}
+              {h.reboot_required_file ? t(windows ? "hosts.det.rebootWindows" : "hosts.det.rebootFile") : null}
             </span>
           </span>
         ) : (
@@ -128,7 +133,7 @@ export function HostDetails({ host: h, feeds, notice }: { host: Host; feeds: Fee
       ) : null}
       <Fact label={t("hosts.det.sources")}>
         {used.length === 0 ? (
-          <span className="text-warn">{t("hosts.det.noSource", { os: h.os_id ?? t("hosts.det.thisDistro") })}</span>
+          <span className="text-warn">{t("hosts.det.noSource", { os: windows ? "Windows" : (h.os_id ?? t("hosts.det.thisDistro")) })}</span>
         ) : (
           <span className="flex flex-wrap gap-1">
             {used.map((f) => (

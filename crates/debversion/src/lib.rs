@@ -1,4 +1,4 @@
-//! Debian package version parsing and comparison following the dpkg rules
+//! Debian package names (Debian Policy 5.6.7), and version parsing and comparison following the dpkg rules
 //! (Debian Policy 5.6.12): `[epoch:]upstream[-revision]`.
 
 use std::cmp::Ordering;
@@ -177,6 +177,17 @@ pub fn compare(a: &str, b: &str) -> Result<Ordering, ParseError> {
     Ok(a.parse::<Version>()?.cmp(&b.parse::<Version>()?))
 }
 
+/// Name of a Debian package (policy 5.6.7). No option, no path, no pattern, no version, no `name-` ("remove").
+pub fn valid_package(name: &str) -> bool {
+    let word = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    (2..=128).contains(&name.len())
+        && name.bytes().next().is_some_and(word)
+        && name
+            .bytes()
+            .all(|b| word(b) || matches!(b, b'+' | b'-' | b'.'))
+        && !name.ends_with('-')
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -266,5 +277,35 @@ mod tests {
             Err(ParseError::InvalidChar(' '))
         );
         assert!(compare("1.0", "").is_err());
+    }
+
+    #[test]
+    fn package_names() {
+        for ok in ["jq", "g++", "libstdc++6", "0ad", "python3.13", "libc6"] {
+            assert!(valid_package(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "j",
+            "-y",
+            "--allow-unauthenticated",
+            "jq-",
+            "JQ",
+            "jq=1.7",
+            "jq/sid",
+            "./x.deb",
+            "/tmp/x.deb",
+            "a b",
+            "jq;id",
+            "jq*",
+            "^jq",
+            "~nlinux",
+            "jq\n",
+            "ä1",
+            "libc6:i386",
+        ] {
+            assert!(!valid_package(bad), "{bad:?}");
+        }
+        assert!(valid_package(&"a".repeat(128)) && !valid_package(&"a".repeat(129)));
     }
 }

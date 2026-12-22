@@ -8,10 +8,10 @@
 
 use crate::config::Config;
 use crate::error::AgentError;
+use crate::report::now_secs;
 use crate::send;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Der Timer feuert minütlich mit Verzögerung; ein Check-in darf deshalb etwas früher fällig sein.
 const SLACK_SECS: u64 = 30;
@@ -36,23 +36,14 @@ pub fn due(last: Option<u64>, now: u64, interval_secs: u64) -> bool {
     }
 }
 
-/// Zustandsverzeichnis: `$STATE_DIRECTORY` (setzt systemd über `StateDirectory=`). Ohne Verzeichnis
+/// Datei im Zustandsverzeichnis (`pkgstate::state_dir`). Ohne Verzeichnis
 /// (manueller Aufruf) ist jeder Aufruf fällig.
 pub fn state_file() -> Option<PathBuf> {
-    let dir = std::env::var_os("STATE_DIRECTORY")?;
-    // Bei mehreren Verzeichnissen trennt systemd sie mit ':'.
-    let first = dir.to_string_lossy().split(':').next()?.to_owned();
-    (!first.is_empty()).then(|| Path::new(&first).join(STATE_FILE))
+    crate::pkgstate::state_dir().map(|dir| dir.join(STATE_FILE))
 }
 
 fn read_stamp(path: &Path) -> Option<u64> {
     std::fs::read_to_string(path).ok()?.trim().parse().ok()
-}
-
-fn now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
 }
 
 /// Führt einen Check-in aus. `make_report` wird nur aufgerufen, wenn der Server einen Report wünscht.

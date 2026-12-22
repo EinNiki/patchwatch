@@ -24,6 +24,8 @@ struct ReportIn {
     schema_version: u32,
     agent_version: Option<String>,
     hostname: String,
+    /// Address of the real host, only sent by an agent in a container (the server itself would see Docker's).
+    host_address: Option<std::net::IpAddr>,
     /// The agent's clock, only for the history.
     collected_at_unix: Option<i64>,
     os: OsIn,
@@ -141,6 +143,7 @@ fn check_opt(s: &Option<String>, max: usize, extra: &str, what: &str) -> ApiResu
     s.as_deref().map_or(Ok(()), |v| check(v, max, extra, what))
 }
 
+const OS_WINDOWS: &str = "windows";
 const VERSION_CHARS: &str = ".+~:-_";
 const NAME_CHARS: &str = ".+-_:";
 
@@ -151,7 +154,24 @@ fn check_pkg(p: &PkgInfoIn) -> ApiResult<()> {
     check_opt(&p.source_version, 128, VERSION_CHARS, "Quellversion")
 }
 
+/// Names and versions of Windows software are free text ("Microsoft Visual C++ 2022 (x64)", "3, 0, 1").
+fn check_text(s: &str, what: &str) -> ApiResult<()> {
+    if s.trim().is_empty() || s.len() > 128 || s.chars().any(char::is_control) {
+        return Err(ApiError::BadRequest(format!("ungültiger Wert für {what}")));
+    }
+    Ok(())
+}
+
 fn validate(r: &ReportIn) -> ApiResult<()> {
+    let windows = r.os.id == OS_WINDOWS;
+    // Debian package names and versions stay strict, only Windows has free text here.
+    let check_named = |s: &str, extra: &str, what: &str| {
+        if windows {
+            check_text(s, what)
+        } else {
+            check(s, 128, extra, what)
+        }
+    };
     if !(1..=2).contains(&r.schema_version) {
         return Err(bad("nicht unterstützte schema_version"));
     }
@@ -219,9 +239,10 @@ fn validate(r: &ReportIn) -> ApiResult<()> {
             return Err(bad("zu viele Update-Einträge"));
         }
         for i in items.iter() {
-            check(&i.name, 128, NAME_CHARS, "Update-Paketname")?;
-            check_opt(&i.from, 128, VERSION_CHARS, "Update-Version")?;
-            check_opt(&i.to, 128, VERSION_CHARS, "Update-Version")?;
+            check_named(&i.name, NAME_CHARS, "Update-Paketname")?;
+            for v in [&i.from, &i.to].into_iter().flatten() {
+                check_named(v, VERSION_CHARS, "Update-Version")?;
+            }
             if !["upgrade", "new", "remove"].contains(&i.kind()) {
                 return Err(bad("ungültige Update-Art"));
             }
@@ -247,8 +268,8 @@ fn validate(r: &ReportIn) -> ApiResult<()> {
             return Err(bad("zu viele Pakete"));
         }
         for p in pkgs.iter() {
-            check(&p.name, 128, NAME_CHARS, "Paketname")?;
-            check(&p.version, 128, VERSION_CHARS, "Paketversion")?;
+            check_named(&p.name, NAME_CHARS, "Paketname")?;
+            check_named(&p.version, VERSION_CHARS, "Paketversion")?;
             check_opt(&p.arch, 32, "-_", "Architektur")?;
             check_opt(&p.source, 128, NAME_CHARS, "Quellpaket")?;
             check_opt(&p.source_version, 128, VERSION_CHARS, "Quellversion")?;
@@ -457,6 +478,7 @@ pub async fn post_report(
     }
 
     // Absenderadresse merken (Anzeige in den Host-Details; „unknown“ ohne Verbindungsdaten wird nicht gespeichert).
+    let ip = rep.host_address.map_or(ip, |a| a.to_string());
     if ip != "unknown" {
         sqlx::query("UPDATE hosts SET last_report_ip = $2 WHERE id = $1")
             .bind(host_id)

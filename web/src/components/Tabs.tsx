@@ -1,10 +1,11 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 
 /**
  * Reiter (WAI-ARIA-Muster): Pfeiltasten wechseln, nur der aktive Reiter ist per Tab erreichbar. Die Leiste und der Inhalt
  * gehören zusammen; `idPrefix` trennt mehrere Gruppen auf einer Seite. Höhe 32 px, Touch 44 px.
+ * Too many tabs for the width (phone): the bar scrolls sideways, never the page, and keeps the active tab in view.
  */
 export function Tabs<T extends string>({
   label,
@@ -22,6 +23,15 @@ export function Tabs<T extends string>({
   children: React.ReactNode;
 }) {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Not scrollIntoView: that would also move the page up or down.
+    const b = bar.current?.getBoundingClientRect();
+    const a = refs.current[value]?.getBoundingClientRect();
+    if (!b || !a) return;
+    if (a.left < b.left) bar.current!.scrollLeft += a.left - b.left;
+    else if (a.right > b.right) bar.current!.scrollLeft += a.right - b.right;
+  }, [value]);
   function onKey(e: React.KeyboardEvent, i: number) {
     const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     if (!d) return;
@@ -32,7 +42,7 @@ export function Tabs<T extends string>({
   }
   return (
     <>
-      <div role="tablist" aria-label={label} className="mb-4 flex gap-1 border-b border-line">
+      <div ref={bar} role="tablist" aria-label={label} className="mb-4 flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_var(--line)] [scrollbar-width:none]">
         {tabs.map((t, i) => (
           <button
             key={t.id}
@@ -47,7 +57,7 @@ export function Tabs<T extends string>({
             tabIndex={value === t.id ? 0 : -1}
             onClick={() => onChange(t.id)}
             onKeyDown={(e) => onKey(e, i)}
-            className={`-mb-px min-h-8 border-b-2 px-3 text-sm font-semibold max-md:min-h-11 ${value === t.id ? "border-accent text-fg" : "border-transparent text-fg2 hover:text-fg"}`}
+            className={`min-h-8 shrink-0 border-b-2 px-3 text-sm font-semibold whitespace-nowrap focus-visible:-outline-offset-2 max-md:min-h-11 ${value === t.id ? "border-accent text-fg" : "border-transparent text-fg2 hover:text-fg"}`}
           >
             {t.label}
           </button>

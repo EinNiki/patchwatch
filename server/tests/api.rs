@@ -714,6 +714,27 @@ async fn matrix_never_reports_missing_data_as_ok(pool: PgPool) {
     );
 }
 
+/// A host without a reported system must not stop the run for all others, also once the CVE sources are set up.
+#[sqlx::test(migrations = "./migrations")]
+async fn stale_hosts_without_a_system_are_marked_with_cve_sources(pool: PgPool) {
+    sqlx::query("INSERT INTO settings (key, value) VALUES ('cve_sources.seeded', 'true')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let id = add_host(&pool, "web1", TOKEN).await;
+    sqlx::query("UPDATE hosts SET status = 'ok', os_id = NULL, last_report_at = now() - interval '27 hours' WHERE id = $1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        hostops::mark_stale_hosts(&pool, Duration::hours(26))
+            .await
+            .unwrap(),
+        1
+    );
+}
+
 #[sqlx::test(migrations = "./migrations")]
 async fn stale_hosts_get_event_and_notification_job(pool: PgPool) {
     let st = state(
@@ -1529,5 +1550,39 @@ async fn wrong_agent_clock_does_not_matter(pool: PgPool) {
             "Abweichung {skew} s: {last}"
         );
         assert_ne!(status, "stale", "Abweichung {skew} s");
+    }
+}
+
+/// An agent in a container knows the real host's address, the server only sees Docker's. Display only, but still checked.
+#[sqlx::test(migrations = "./migrations")]
+async fn a_reported_host_address_counts_more_than_the_peer(pool: PgPool) {
+    let peer = std::net::SocketAddr::from(([172, 24, 0, 8], 1));
+    let app =
+        router(state(pool.clone(), &[])).layer(axum::Extension(axum::extract::ConnectInfo(peer)));
+    let id = add_host(&pool, "web1", TOKEN).await;
+    let auth = bearer(TOKEN);
+    for (address, status, shown) in [
+        (None, StatusCode::NO_CONTENT, "172.24.0.8"),
+        (
+            Some("192.168.10.20"),
+            StatusCode::NO_CONTENT,
+            "192.168.10.20",
+        ),
+        (Some("<b>x</b>"), StatusCode::BAD_REQUEST, "192.168.10.20"),
+    ] {
+        let mut body = report("web1", "6.8.0-31.31", "6.8.0-35.35", 0, 0);
+        if let Some(a) = address {
+            body["host_address"] = json!(a);
+        }
+        let headers = [("authorization", auth.as_str())];
+        let r = call(&app, Method::POST, "/api/v1/report", &headers, Some(body)).await;
+        assert_eq!(r.status, status, "{address:?}");
+        let ip: Option<String> =
+            sqlx::query_scalar("SELECT last_report_ip FROM hosts WHERE id = $1")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(ip.as_deref(), Some(shown), "{address:?}");
     }
 }

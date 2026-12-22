@@ -1,5 +1,6 @@
 //! Die mitgelieferten Beispiel-Plugins laufen mit /bin/sh, liefern einen gültigen Exit-Code und Performance-Daten,
 //! die der gemeinsame Parser versteht; die Beispiel-Definitionen sind gültiges TOML mit absolutem Plugin-Pfad.
+#![cfg(unix)]
 use std::process::Command;
 
 fn run(plugin: &str, args: &[&str]) -> (i32, nagios_plugin::Output) {

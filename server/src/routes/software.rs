@@ -99,7 +99,7 @@ const SCOPE: &str = r#"WITH scope AS (
                 names_release, osv)::text COLLATE "C" AS facts
   FROM (
     SELECT 'dpkg:' || p.host_id || ':' || p.name AS id, p.host_id, h.name AS host_name, p.name, p.version,
-           'deb' AS ecosystem, p.source_name, p.source_version, seen AS last_seen, u.candidate,
+           CASE h.os_id WHEN 'windows' THEN 'windows' ELSE 'deb' END AS ecosystem, p.source_name, p.source_version, seen AS last_seen, u.candidate,
            COALESCE(u.security, false) AS security_update, NULL::bigint AS inventory_id, NULL AS context_label,
            NULL AS context_kind, NULL AS identity, NULL AS purl, NULL AS location, NULL::timestamptz AS assessed_at,
            '[]'::jsonb AS findings, h.last_report_at IS NULL OR seen < GREATEST(h.last_report_at, $4) AS stale,

@@ -108,7 +108,7 @@ pub struct HostRow {
     cve_source_issue: Option<String>,
 }
 
-/// Trägt die Begründung "keine nutzbare CVE-Quelle" ein (nur Debian/Ubuntu-Hosts außer Proxmox).
+/// Trägt die Begründung "keine nutzbare CVE-Quelle" ein (Debian/Ubuntu-Hosts außer Proxmox und Windows).
 async fn with_source_issues(st: &AppState, mut rows: Vec<HostRow>) -> ApiResult<Vec<HostRow>> {
     let issues = crate::hostops::cve_source_issues(&st.pool).await?;
     for r in &mut rows {

@@ -138,6 +138,30 @@ Server-Container gibt es bewusst nicht: Ein Container sieht die Paketdatenbank, 
 Hosts nicht, und sie hineinzureichen würde dem Server mehr Zugriff geben als nötig. Der Agent läuft getrennt, nur lesend
 und mit eigenem Token.
 
+### Windows
+
+Für 64-Bit-Windows ab Windows 10 / Server 2016. Unter **Agents → Agent hinzufügen** das System *Windows* wählen und den
+angezeigten Befehl in einer PowerShell „Als Administrator“ ausführen; er lädt `install.ps1` und fragt den Token ohne Anzeige ab.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1 -ServerUrl https://patchwatch.example.org
+powershell -ExecutionPolicy Bypass -File install.ps1              # aktualisieren (dafür das neue install.ps1 laden)
+powershell -ExecutionPolicy Bypass -File install.ps1 -NewToken    # nach „Token erneuern“
+powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
+```
+
+- **Meldet:** Windows-Version und Build, installierte Software (für alle Benutzer), offene Updates, ausstehender Neustart. Er
+  ändert nichts und öffnet keinen Port.
+- **Rechte:** zwei geplante Aufgaben unter dem Konto „Lokaler Dienst“, ohne Administratorrechte. Alles liegt in
+  `C:\Program Files\patchwatch`; den Token lesen nur System, Administratoren und dieses Konto.
+- **Updates:** Der Agent fragt nur den Zwischenstand der letzten Windows-Suche ab und löst selbst keine Suche aus. Hat Windows
+  noch nie gesucht, gelten die Updates als unbekannt, nicht als „keine“.
+- **Keine CVE-Bewertung:** Für Windows gibt es noch keine Datenquelle. Der Host steht deshalb auf „Nicht bewertbar“, nie auf „sicher“.
+- **Echtheit:** `install.ps1` enthält die SHA-256-Summe des dazugehörigen Programms und bricht bei Abweichung ab. Die
+  minisign-Signatur (`.minisig`) liegt für eine Prüfung von Hand im Release.
+- **Fehlersuche:** `C:\Program Files\patchwatch\state\last-report.txt` und `last-checkin.txt` nennen das letzte Ergebnis.
+- Container und eigene Checks gibt es unter Windows noch nicht.
+
 ### Agent einrichten: Schritt für Schritt und Beispiele
 
 [▶ Video: Agent in der Oberfläche hinzufügen](docs/media/agent-hinzufuegen.webm) (1920 × 1080, 60 Bilder/s)
@@ -307,6 +331,16 @@ Empfohlen ist ein Socket-Proxy (z. B. `tecnativa/docker-socket-proxy` mit `CONTA
 den Befehl `usermod -aG docker patchwatch` und führt ihn nur nach ausdrücklichem „ja“ aus. Ist Docker aus oder nicht
 erreichbar, zeigt die Oberfläche einen Hinweis mit Grund (Socket fehlt, keine Berechtigung, Zeitüberschreitung, unerwartete
 Antwort). Details und Annahmen: [docs/containers-security.md](docs/containers-security.md).
+
+**Agent selbst in einem Container:** Empfohlen ist die normale Installation mit `install.sh`; im Container meldet der Agent
+Distribution, Pakete und Updates **des Containers**, nicht des Hosts. Damit wenigstens Name und IP-Adresse vom Host stammen
+(statt Container-ID und Docker-IP), diese beiden Pfade nur lesend einhängen:
+
+```yaml
+volumes:
+  - /etc/hostname:/host/hostname:ro
+  - /proc/1/net:/host/net:ro
+```
 
 **Image-Versionen** prüft der **Server** bei den Registries `docker.io`, `ghcr.io` und `quay.io` (anonym, nur https; alles
 andere ist „nicht prüfbar, Registry nicht unterstützt“). Ein Abruf gilt für alle Hosts (Zwischenspeicher je Registry,

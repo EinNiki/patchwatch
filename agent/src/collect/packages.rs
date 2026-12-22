@@ -1,5 +1,5 @@
 use crate::cmd::Runner;
-use crate::token::sha256;
+use crate::sha256::sha256;
 use serde::Serialize;
 
 /// Höchstzahl der gemeldeten Pakete; darüber wird abgeschnitten und `truncated` gesetzt.

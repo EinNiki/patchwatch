@@ -1,5 +1,10 @@
 use std::fmt;
 
+#[cfg(unix)]
+const SET_TOKEN: &str = "`sudo patchwatch-agent set-token`";
+#[cfg(not(unix))]
+const SET_TOKEN: &str = "`install.ps1`";
+
 /// Fehlerklassen mit festen Exit-Codes (1 Config, 2 Erfassung, 3 Netzwerk, 4 Server lehnt ab).
 #[derive(Debug)]
 pub enum AgentError {
@@ -33,7 +38,7 @@ impl fmt::Display for AgentError {
             Self::Rejected(c @ (401 | 403)) => write!(
                 f,
                 "Server lehnt den Token ab (HTTP {c}). Mögliche Ursachen: Token erneuert, Host gelöscht oder Datenbank zurückgesetzt. \
-                 In der Weboberfläche unter Agents einen Token erzeugen und mit `sudo patchwatch-agent set-token` setzen."
+                 In der Weboberfläche unter Agents einen Token erzeugen und mit {SET_TOKEN} setzen."
             ),
             Self::Rejected(c) => write!(f, "Server lehnt Report ab (HTTP {c})"),
             Self::Exit(_) => write!(f, "beendet"),
@@ -59,7 +64,7 @@ mod tests {
             assert!(
                 t.contains("Token erneuert")
                     && t.contains("Datenbank zurückgesetzt")
-                    && t.contains("sudo patchwatch-agent set-token")
+                    && t.contains(SET_TOKEN)
             );
             assert!(!t.contains('\n'), "eine Zeile im Journal");
             assert_eq!(e.code(), 4, "Exit-Code bleibt 4");

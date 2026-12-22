@@ -9,8 +9,13 @@ rust-version.workspace = true
 
 [dependencies]
 debversion = { path = "../crates/debversion" }
-nagios-plugin = { path = "../crates/nagios-plugin" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-toml = { version = "0.8", default-features = false, features = ["parse"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "serde"] }
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
+
+[target.'cfg(unix)'.dependencies]
+nagios-plugin = { path = "../crates/nagios-plugin" }
+
+[target.'cfg(windows)'.dependencies]
+windows-registry = "0.6.1"

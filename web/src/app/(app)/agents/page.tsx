@@ -13,7 +13,8 @@ import { Button, Field, TextInput } from "@/components/Controls";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { CodeField } from "@/components/CopyButton";
 import { Dialog } from "@/components/Dialog";
-import { SET_TOKEN_COMMAND, installCommand } from "@/lib/agentCommands";
+import { FilterGroup } from "@/components/FilterGroup";
+import { SET_TOKEN_COMMAND, WINDOWS_TOKEN_COMMAND, WINDOWS_UPDATE_COMMAND, installHere, windowsInstallHere } from "@/lib/agentCommands";
 import { writeFailure } from "@/lib/apiErrors";
 import { toast } from "@/lib/toastStore";
 import { Icon, NavIcon } from "@/components/Icons";
@@ -30,17 +31,18 @@ import { useT } from "@/i18n";
 const NAME_RE = /^[A-Za-z0-9._-]{1,63}$/;
 /// Der Server vergibt eine Anforderung erneut, wenn nach 10 Minuten kein Report kam.
 const NO_ANSWER_MS = 10 * 60 * 1000;
-const RELEASE_BASE = "https://github.com/EinNiki/patchwatch/releases/latest/download";
 const LIVE_TYPES = ["report_received", "report_requested", "checkin", "host_status"] as const;
 
-function installCmd(): string {
-  const origin = typeof window === "undefined" ? "https://patchwatch.example.org" : window.location.origin;
-  return installCommand(origin, RELEASE_BASE);
-}
+type System = "linux" | "windows";
+const SYSTEMS = [
+  { id: "linux", label: "Linux" },
+  { id: "windows", label: "Windows" },
+] as const;
 
-function TokenStep({ name, token, rotated, onDone }: { name: string; token: string; rotated?: boolean; onDone: () => void }) {
+function TokenStep({ name, token, system, rotated, onDone }: { name: string; token: string; system: System; rotated?: boolean; onDone: () => void }) {
   const t = useT();
-  const cmd = rotated ? SET_TOKEN_COMMAND : installCmd();
+  const windows = system === "windows";
+  const cmd = windows ? (rotated ? WINDOWS_TOKEN_COMMAND : windowsInstallHere()) : rotated ? SET_TOKEN_COMMAND : installHere();
   return (
     <>
       <p className="mb-3 border-l-4 border-warn bg-warn-soft px-3 py-2 text-warn">
@@ -50,7 +52,11 @@ function TokenStep({ name, token, rotated, onDone }: { name: string; token: stri
       <CodeField className="mb-4" text={token} label={t("hosts.agents.copyToken")} />
       <p className="mb-1 text-xs font-semibold text-fg2">{t("hosts.agents.step2")}</p>
       <CodeField className="mb-1" text={cmd} label={t("common.copyCommand")} />
-      {rotated ? (
+      {windows ? (
+        <p className="mb-4 text-xs text-fg2">
+          {t(rotated ? "hosts.agents.winRotated" : "hosts.agents.winInstall")} <Mono>C:\Program Files\patchwatch\token</Mono>{t("hosts.agents.winToken")}
+        </p>
+      ) : rotated ? (
         <p className="mb-4 text-xs text-fg2">
           {t("hosts.agents.rot1")}<Mono>--stdin</Mono> {t("hosts.agents.rot2")} <Mono>--token-file {t("hosts.agents.path")}</Mono> {t("hosts.agents.rot3")}{" "}
           <Mono>/etc/patchwatch/token</Mono> {t("hosts.agents.rot4")}{" "}
@@ -75,12 +81,14 @@ function TokenStep({ name, token, rotated, onDone }: { name: string; token: stri
 function AddDialog({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: () => void }) {
   const t = useT();
   const [name, setName] = useState("");
+  const [system, setSystem] = useState<System>("linux");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<NewHost | null>(null);
 
   function close() {
     setName("");
+    setSystem("linux");
     setError(null);
     setCreated(null);
     onClose();
@@ -108,13 +116,18 @@ function AddDialog({ open, onClose, onCreated }: { open: boolean; onClose: () =>
   return (
     <Dialog open={open} title={created ? t("hosts.agents.createdTitle", { name: created.name }) : t("hosts.agents.add")} onClose={close} dismissible={!created}>
       {created ? (
-        <TokenStep name={created.name} token={created.token} onDone={close} />
+        <TokenStep name={created.name} token={created.token} system={system} onDone={close} />
       ) : (
         <form onSubmit={(e) => void create(e)}>
           <Field label={t("hosts.agents.hostName")}>
             <TextInput value={name} onChange={(e) => setName(e.target.value)} placeholder="web1" maxLength={63} autoComplete="off" autoFocus />
           </Field>
           <p className="mb-3 mt-1 text-xs text-fg3">{t("hosts.agents.nameHint")}</p>
+          <div className="mb-3">
+            <span className="mb-1 block text-xs font-semibold text-fg2" aria-hidden="true">{t("hosts.agents.system")}</span>
+            <FilterGroup label={t("hosts.agents.system")} value={system} onChange={setSystem} options={SYSTEMS} />
+          </div>
+          {system === "windows" ? <p className="m-0 mb-3 text-xs text-fg2">{t("hosts.agents.winMode")}</p> : null}
           {error ? <div className="mb-3"><ErrorNote message={error} /></div> : null}
           <div className="flex justify-end gap-2">
             <Button onClick={close}>{t("common.cancel")}</Button>
@@ -221,7 +234,7 @@ export default function AgentsPage() {
   const now = useNow();
   const settings = useApi<Settings>("/settings", 60_000);
   const [adding, setAdding] = useState(false);
-  const [shown, setShown] = useState<{ name: string; token: string } | null>(null);
+  const [shown, setShown] = useState<{ name: string; token: string; system: System } | null>(null);
   const [confirm, setConfirm] = useState<{ kind: "rotate" | "delete"; host: Host } | null>(null);
   const [limited, setLimited] = useState<Record<number, number>>({});
   const [busyAll, setBusyAll] = useState(false);
@@ -265,7 +278,7 @@ export default function AgentsPage() {
     try {
       if (kind === "rotate") {
         const r = await api.post<{ id: number; token: string }>(`/hosts/${host.id}/rotate-token`, undefined, { what: t("hosts.agents.rotateFailed", { name: host.name }) });
-        setShown({ name: host.name, token: r.token });
+        setShown({ name: host.name, token: r.token, system: host.os_id === "windows" ? "windows" : "linux" });
       } else {
         await api.del(`/hosts/${host.id}`, { what: t("hosts.agents.deleteFailed", { name: host.name }) });
         toast.success(t("hosts.agents.deleted", { name: host.name }));
@@ -313,6 +326,12 @@ export default function AgentsPage() {
           <span>{t("hosts.agents.update")}:</span>
           <CodeField inline text="sudo patchwatch-agent-update" label={t("common.copyCommand")} />
         </div>
+        {list?.some((h) => h.os_id === "windows") ? (
+          <div className="mt-1 text-sm text-fg2">
+            <p className="m-0 mb-1">{t("hosts.agents.winUpdate")}:</p>
+            <CodeField text={WINDOWS_UPDATE_COMMAND} label={t("common.copyCommand")} />
+          </div>
+        ) : null}
         <p className="m-0 mt-1 flex flex-wrap items-center gap-x-2 text-sm text-fg3">
           <span>{t("hosts.agents.older")}</span>
           <button type="button" aria-expanded={more} aria-controls={moreId} onClick={() => setMore(!more)} className="inline-flex min-h-6 items-center px-1 text-accent underline max-md:min-h-11 max-md:min-w-11 max-md:px-0">
@@ -400,7 +419,7 @@ export default function AgentsPage() {
       )}
       <AddDialog open={adding} onClose={() => setAdding(false)} onCreated={() => void hosts.reload()} />
       <Dialog open={shown !== null} title={t("hosts.agents.newToken", { name: shown?.name ?? "" })} onClose={() => setShown(null)} dismissible={false}>
-        {shown ? <TokenStep name={shown.name} token={shown.token} rotated onDone={() => setShown(null)} /> : null}
+        {shown ? <TokenStep name={shown.name} token={shown.token} system={shown.system} rotated onDone={() => setShown(null)} /> : null}
       </Dialog>
       <ConfirmDialog
         open={confirm !== null}

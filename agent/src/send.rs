@@ -6,7 +6,7 @@ use std::time::Duration;
 /// Antworten des Servers sind winzig; alles darüber wird abgelehnt.
 const MAX_RESPONSE_BYTES: u64 = 4096;
 
-pub(crate) fn http_agent(cfg: &Config) -> ureq::Agent {
+pub fn http_agent(cfg: &Config) -> ureq::Agent {
     http_agent_with(cfg, 0)
 }
 
