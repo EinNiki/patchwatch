@@ -1,12 +1,14 @@
-//! OSV.dev als optionale dritte Quelle, abgefragt je Host-Kernelversion (`POST /v1/query`).
+//! OSV.dev as an optional third source for host kernels (`GET /v1/vulns/{id}`).
 //!
-//! Aus Echtdaten gelernt: Die Antwort enthält in `affected[]` auch fremde Ökosysteme (z. B. `Ubuntu:Pro:…`),
-//! bei Ubuntu steckt die CVE-ID nur in der OSV-ID (`UBUNTU-CVE-…`, `aliases` leer), und Debian paginiert
-//! (`next_page_token`, ca. 2000 Treffer je Seite).
+//! The evaluation uses OSV only where Debian and Ubuntu say nothing about a CVE. Exactly these CVEs are looked up, one by
+//! one. Asking per kernel version (`/v1/query`) is not an option: a page has up to 78 MB, one Ubuntu kernel has over 80.
+//!
+//! Learned from real data: `affected[]` also lists other ecosystems (e.g. `Ubuntu:Pro:…`), and the OSV id of a CVE carries
+//! the name of the distribution (`UBUNTU-CVE-…`, `DEBIAN-CVE-…`).
 
 use super::http::{self, Limits};
 use super::{
-    is_cve_id, truncate, valid_version, CveSource, Entry, FeedError, FeedState, FetchCtx,
+    is_cve_id, runs, truncate, valid_version, CveSource, Entry, FeedError, FeedState, FetchCtx,
     FetchOutcome, HostRef, Record, SourceStatus,
 };
 use crate::config::CveConfig;
@@ -17,9 +19,10 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-const MAX_PAGES: usize = 5;
+/// CVEs per run; what is left over follows in the next run.
+const BATCH: usize = 50;
 /// Ergebnisse gelten höchstens so lange als aktuell (neue Abfrage spätestens nach 6 h).
-const REFRESH_SECS: u64 = 6 * 3600;
+pub(super) const REFRESH_SECS: u64 = 6 * 3600;
 
 pub struct Osv {
     base: String,
@@ -40,7 +43,7 @@ impl Osv {
             base: base.unwrap_or_else(|| c.osv_url.trim_end_matches('/').to_owned()),
             client,
             lim: Limits {
-                // Antworten sind auf 5 MiB begrenzt (Seiten sind begrenzt, siehe MAX_PAGES).
+                // A single CVE has up to about 500 KB (Ubuntu lists every version).
                 max_bytes: 5 * 1024 * 1024,
                 timeout: Duration::from_secs(c.request_timeout_secs),
                 attempts: c.retries,
@@ -54,6 +57,21 @@ impl Osv {
     pub fn with_ecosystem(mut self, eco: Option<String>) -> Self {
         self.eco = eco.filter(|e| !e.is_empty());
         self
+    }
+
+    /// The OSV data of one CVE; `None` if OSV does not know it.
+    async fn lookup(&self, client: &reqwest::Client, id: &str) -> Result<Option<Value>, FeedError> {
+        let url = format!("{}/v1/vulns/{id}", self.base);
+        let body: Value = match http::get(client, &url, &[], self.lim).await {
+            Ok(f) => serde_json::from_slice(&f.body)
+                .map_err(|e| FeedError::Format(format!("kein JSON: {e}")))?,
+            Err(FeedError::Http(404)) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        if body["id"] != id {
+            return Err(FeedError::Format(format!("Antwort gehört nicht zu {id}")));
+        }
+        Ok(Some(body))
     }
 }
 
@@ -74,106 +92,125 @@ pub fn ecosystem(distro_id: &str, os_version: &str) -> Option<String> {
     }
 }
 
-/// CVE-ID aus der OSV-ID (`UBUNTU-CVE-…`, `DEBIAN-CVE-…`) oder den Aliasen.
-fn cve_id(v: &Value) -> Option<String> {
-    let id = v.get("id")?.as_str()?;
-    let stripped = id
-        .strip_prefix("UBUNTU-")
-        .or_else(|| id.strip_prefix("DEBIAN-"))
-        .unwrap_or(id);
-    if is_cve_id(stripped) {
-        return Some(stripped.to_owned());
-    }
-    v.get("aliases")?
-        .as_array()?
-        .iter()
-        .filter_map(Value::as_str)
-        .find(|a| is_cve_id(a))
-        .map(str::to_owned)
-}
-
-/// Kleinste Fix-Version oberhalb der abgefragten Version; ohne Fix gilt "verwundbar".
-fn fix_above(affected: &Value, version: &Version) -> Option<String> {
-    affected
-        .get("ranges")?
-        .as_array()?
-        .iter()
-        .flat_map(|r| {
-            r.get("events")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-        })
-        .filter_map(|e| e.get("fixed").and_then(Value::as_str))
-        .filter_map(|f| f.parse::<Version>().ok().map(|p| (p, f)))
-        .filter(|(p, _)| p > version)
-        .min_by(|a, b| a.0.cmp(&b.0))
-        .map(|(_, f)| f.to_owned())
-}
-
-/// Antwort einer Versionsabfrage in Records übersetzen.
-pub fn parse_response(body: &Value, eco: &str, host: &HostRef) -> Result<Vec<Record>, FeedError> {
-    let Some(version) = host.version.parse::<Version>().ok() else {
-        return Err(FeedError::Format(format!(
-            "ungültige Hostversion {}",
-            host.version
-        )));
+/// OSV id of a CVE in the data of a distribution.
+fn osv_id(distro_id: &str, cve: &str) -> Option<String> {
+    let prefix = match distro_id {
+        "ubuntu" => "UBUNTU",
+        "debian" => "DEBIAN",
+        _ => return None,
     };
-    let mut out = Vec::new();
-    for v in body
-        .get("vulns")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        let Some(id) = cve_id(v) else { continue };
-        // Nur der Eintrag für exakt dieses Ökosystem und Paket zählt.
-        let Some(aff) = v
-            .get("affected")
-            .and_then(Value::as_array)
+    is_cve_id(cve).then(|| format!("{prefix}-{cve}"))
+}
+
+/// What OSV says about one package version. If that cannot be told for sure the answer is "unknown", never "safe".
+fn assess(affected: &Value, version: &Version) -> (SourceStatus, Option<String>) {
+    const UNCLEAR: (SourceStatus, Option<String>) = (SourceStatus::Unknown, None);
+    let mut open = false; // affected by a range that has no fix
+    let mut next: Option<(Version, String)> = None; // the fix that is still missing
+    let mut done: Option<(Version, String)> = None; // the latest fix that is already in
+    for range in affected["ranges"].as_array().into_iter().flatten() {
+        if range["type"] != "ECOSYSTEM" {
+            continue;
+        }
+        let mut events = Vec::new();
+        for (kind, at) in range["events"]
+            .as_array()
             .into_iter()
             .flatten()
-            .find(|a| {
-                a["package"]["ecosystem"] == eco && a["package"]["name"] == host.package.as_str()
-            })
-        else {
-            continue;
-        };
-        let fix = fix_above(aff, &version).filter(|f| valid_version(f));
-        let (status, fix_version) = match fix {
-            Some(f) => (SourceStatus::Fixed, Some(f)),
-            None => (SourceStatus::Vulnerable, None),
-        };
-        let time = |k: &str| {
-            v.get(k)
-                .and_then(Value::as_str)
-                .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-                .map(|d| d.with_timezone(&Utc))
-        };
-        out.push(Record {
-            cve_id: id,
-            description: v.get("details").and_then(Value::as_str).map(|d| truncate(d.trim(), 2000)).filter(|d| !d.is_empty()),
-            published_at: time("published"),
-            updated_at: time("modified"),
-            entries: vec![Entry {
-                release: host.codename.clone(),
-                package: host.package.clone(),
-                status,
-                fix_version: fix_version.clone(),
-                raw: json!({ "osv_id": v.get("id"), "ecosystem": eco, "queried_version": host.version, "fixed": fix_version }),
-            }],
-            ..Record::default()
-        });
+            .filter_map(Value::as_object)
+            .flatten()
+        {
+            let Some(text) = at.as_str() else {
+                return UNCLEAR;
+            };
+            let Ok(at) = text.parse::<Version>() else {
+                return UNCLEAR;
+            };
+            match kind.as_str() {
+                "introduced" => events.push((at, None)),
+                "fixed" if valid_version(text) => events.push((at, Some(text))),
+                _ => return UNCLEAR, // e.g. `last_affected`; does not occur for Debian and Ubuntu
+            }
+        }
+        events.sort_by(|a, b| a.0.cmp(&b.0));
+        let later = events.iter().position(|e| e.0 > *version);
+        let (past, future) = events.split_at(later.unwrap_or(events.len()));
+        match past.last() {
+            Some((_, None)) => match future.iter().find_map(|(v, f)| Some((v, (*f)?))) {
+                Some((v, f)) if next.as_ref().is_none_or(|n| n.0 < *v) => {
+                    next = Some((v.clone(), f.to_owned()));
+                }
+                Some(_) => {}
+                None => open = true,
+            },
+            Some((v, Some(f))) if done.as_ref().is_none_or(|d| d.0 < *v) => {
+                done = Some((v.clone(), (*f).to_owned()));
+            }
+            _ => {}
+        }
     }
-    Ok(out)
+    if open {
+        return (SourceStatus::Vulnerable, None);
+    }
+    match next.or(done) {
+        Some((_, fix)) => (SourceStatus::Fixed, Some(fix)),
+        None => UNCLEAR,
+    }
 }
 
-fn digest(hosts: &[(String, &HostRef)]) -> u64 {
+/// Translates the answer for one CVE; `None` if OSV does not know it. Every host gets an entry, so the CVE counts as asked.
+fn record(cve: &str, body: Option<&Value>, hosts: &[&HostRef]) -> Record {
+    let entries = hosts
+        .iter()
+        .map(|h| {
+            let eco = ecosystem(&h.distro_id, &h.os_version);
+            // Only the entry for exactly this ecosystem and package counts.
+            let affected = body
+                .and_then(|b| b["affected"].as_array())
+                .into_iter()
+                .flatten()
+                .find(|a| {
+                    a["package"]["ecosystem"].as_str() == eco.as_deref()
+                        && a["package"]["name"] == h.package.as_str()
+                });
+            let (status, fix_version) = match (affected, h.version.parse::<Version>()) {
+                (Some(a), Ok(v)) => assess(a, &v),
+                _ => (SourceStatus::Unknown, None),
+            };
+            Entry {
+                release: h.codename.clone(),
+                package: h.package.clone(),
+                status,
+                fix_version,
+                raw: json!({ "found": affected.is_some(), "ecosystem": eco, "queried_version": h.version }),
+            }
+        })
+        .collect();
+    let text = |k: &str| body.and_then(|b| b[k].as_str());
+    let time = |k: &str| {
+        text(k)
+            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+            .map(|d| d.with_timezone(&Utc))
+    };
+    Record {
+        cve_id: cve.to_owned(),
+        description: text("details")
+            .map(|d| truncate(d.trim(), 2000))
+            .filter(|d| !d.is_empty()),
+        published_at: time("published"),
+        updated_at: time("modified"),
+        entries,
+        ..Record::default()
+    }
+}
+
+/// What to look up: OSV id -> CVE and the hosts it is about.
+type Todo<'a> = BTreeMap<String, (&'a str, Vec<&'a HostRef>)>;
+
+fn digest(todo: &Todo) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    for (eco, host) in hosts {
-        (eco, &host.package, &host.version, &host.codename).hash(&mut h);
-    }
+    todo.hash(&mut h);
     h.finish()
 }
 
@@ -190,67 +227,58 @@ impl CveSource for Osv {
         ctx: &FetchCtx,
     ) -> Result<FetchOutcome, FeedError> {
         let client = self.client.as_ref().unwrap_or(shared);
-        let mut queries: BTreeMap<(String, String, String), (String, &HostRef)> = BTreeMap::new();
-        for h in &ctx.hosts {
-            if let Some(eco) = ecosystem(&h.distro_id, &h.os_version) {
-                if self
-                    .eco
-                    .as_deref()
-                    .is_some_and(|want| !eco.eq_ignore_ascii_case(want))
-                {
-                    continue;
-                }
-                queries.insert(
-                    (eco.clone(), h.package.clone(), h.version.clone()),
-                    (eco, h),
-                );
+        let mut todo = Todo::new();
+        for (cve, host) in &ctx.gaps {
+            let Some(host) = ctx.hosts.get(*host) else {
+                continue;
+            };
+            let Some(eco) = ecosystem(&host.distro_id, &host.os_version) else {
+                continue;
+            };
+            let wanted = |want: &str| eco.eq_ignore_ascii_case(want);
+            let Some(id) = osv_id(&host.distro_id, cve) else {
+                continue;
+            };
+            if !self.eco.as_deref().is_none_or(wanted) {
+                continue;
+            }
+            if todo.len() < BATCH || todo.contains_key(&id) {
+                todo.entry(id).or_insert((cve, Vec::new())).1.push(host);
             }
         }
-        let list: Vec<(String, &HostRef)> = queries.into_values().collect();
-        if list.is_empty() {
+        if todo.is_empty() {
             return Ok(FetchOutcome::NotModified);
         }
         // Cursor = Hash der Abfragen + 6-Stunden-Fenster: unverändert -> keine neue Anfrage.
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
-        let cursor = format!("{:x}:{}", digest(&list), now / REFRESH_SECS);
+        let cursor = format!("{:x}:{}", digest(&todo), now / REFRESH_SECS);
         if state.cursor.as_deref() == Some(cursor.as_str()) {
             return Ok(FetchOutcome::NotModified);
         }
 
         let mut records = Vec::new();
-        for (eco, host) in &list {
-            let mut token: Option<String> = None;
-            for _ in 0..MAX_PAGES {
-                let mut body = json!({ "version": host.version, "package": { "name": host.package, "ecosystem": eco } });
-                if let Some(t) = &token {
-                    body["page_token"] = json!(t);
-                }
-                let f =
-                    http::post_json(client, &format!("{}/v1/query", self.base), &body, self.lim)
-                        .await?;
-                let v: Value = serde_json::from_slice(&f.body)
-                    .map_err(|e| FeedError::Format(format!("kein JSON: {e}")))?;
-                if !v.is_object() {
-                    return Err(FeedError::Format("Antwort ist kein Objekt".into()));
-                }
-                records.extend(parse_response(&v, eco, host)?);
-                token = v
-                    .get("next_page_token")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned);
-                if token.is_none() {
+        let mut next = FeedState {
+            cursor: Some(cursor),
+            ..state.clone()
+        };
+        for (id, (cve, hosts)) in &todo {
+            match self.lookup(client, id).await {
+                Ok(body) => records.push(record(cve, body.as_ref(), hosts)),
+                Err(e) if records.is_empty() => return Err(e),
+                // Keep what has arrived; without the new cursor the next run asks for the rest.
+                Err(_) => {
+                    next = state.clone();
                     break;
                 }
             }
+            ctx.progress.beat();
         }
+        runs::report_phase(runs::Phase::Parse);
         Ok(FetchOutcome::Records {
             records,
-            state: FeedState {
-                cursor: Some(cursor),
-                ..state.clone()
-            },
+            state: next,
         })
     }
 }
@@ -299,47 +327,86 @@ mod tests {
         assert_eq!(ecosystem("proxmox", "9"), None);
     }
 
-    /// Echte Ubuntu-Antwort: ID nur in der OSV-ID, fremdes Ökosystem (Pro) wird ignoriert.
+    fn entry(name: &str, id: &str, h: &HostRef) -> Entry {
+        let all = load(name);
+        let vuln = all["vulns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["id"] == id);
+        let mut r = record("CVE-2026-1", vuln, &[h]);
+        assert_eq!(r.entries.len(), 1);
+        r.entries.remove(0)
+    }
+
+    /// Echte Antworten; fremde Ökosysteme (Ubuntu Pro) zählen nicht.
     #[test]
-    fn real_ubuntu_response() {
-        let h = host("ubuntu", "24.04", "noble", "6.8.0-31.31");
-        let recs = parse_response(&load("ubuntu"), "Ubuntu:24.04:LTS", &h).unwrap();
-        let fixed = recs.iter().find(|r| r.cve_id == "CVE-2020-12351").unwrap();
-        let e = &fixed.entries[0];
+    fn real_responses_and_ecosystem_filter() {
+        let noble = host("ubuntu", "24.04", "noble", "6.8.0-31.31");
+        let e = entry("ubuntu", "UBUNTU-CVE-2020-12351", &noble);
         assert_eq!(
             (e.status, e.fix_version.as_deref(), e.release.as_str()),
             (SourceStatus::Fixed, Some("6.8.0-35.35"), "noble")
         );
-        let open = recs.iter().find(|r| r.cve_id == "CVE-2012-4542").unwrap();
-        assert_eq!(open.entries[0].status, SourceStatus::Vulnerable);
-        assert!(recs.iter().all(|r| r.entries.len() == 1));
+        let e = entry("ubuntu", "UBUNTU-CVE-2012-4542", &noble);
+        assert_eq!((e.status, e.fix_version), (SourceStatus::Vulnerable, None));
+
+        let trixie = host("debian", "13", "trixie", "6.12.48-1");
+        let e = entry("debian", "DEBIAN-CVE-2024-14027", &trixie);
+        assert_eq!(e.fix_version.as_deref(), Some("6.12.85-1"));
+        // Not listed for this release, or not known at all: unknown, not safe.
+        let old = host("debian", "99", "x", "6.12.48-1");
+        for id in ["DEBIAN-CVE-2024-14027", "DEBIAN-CVE-1999-1"] {
+            assert_eq!(entry("debian", id, &old).status, SourceStatus::Unknown);
+        }
     }
 
     #[test]
-    fn real_debian_response_and_ecosystem_filter() {
-        let h = host("debian", "13", "trixie", "6.12.48-1");
-        let recs = parse_response(&load("debian"), "Debian:13", &h).unwrap();
-        assert!(recs.iter().any(|r| r.cve_id == "CVE-2024-14027"
-            && r.entries[0].fix_version.as_deref() == Some("6.12.85-1")));
-        // Falsches Ökosystem findet nichts.
-        assert!(parse_response(&load("debian"), "Debian:99", &h)
-            .unwrap()
-            .is_empty());
+    fn assesses_the_installed_version() {
+        let aff = |events: Value| json!({"ranges": [{"type": "ECOSYSTEM", "events": events}]});
+        let check = |a: &Value, v: &str| {
+            let (status, fix) = assess(a, &v.parse().unwrap());
+            (status, fix.unwrap_or_default())
+        };
+        let two = aff(
+            json!([{"introduced": "0"}, {"fixed": "6.1.76-1"}, {"introduced": "6.2"}, {"fixed": "6.12.10-1"}]),
+        );
+        let fixed = |v: &str| (SourceStatus::Fixed, v.to_owned());
+        assert_eq!(check(&two, "6.1.10-1"), fixed("6.1.76-1"));
+        assert_eq!(check(&two, "6.5.0-1"), fixed("6.12.10-1"));
+        // Already contained; the evaluation compares with the installed version.
+        assert_eq!(check(&two, "6.1.76-1"), fixed("6.1.76-1"));
+        assert_eq!(check(&two, "7.0-1"), fixed("6.12.10-1"));
+
+        let unknown = (SourceStatus::Unknown, String::new());
+        for events in [
+            json!([{"introduced": "8.0"}]),
+            json!([{"introduced": "0"}, {"last_affected": "6.0"}]),
+            json!([{"introduced": "0"}, {"fixed": "no version"}]),
+            json!([]),
+        ] {
+            assert_eq!(check(&aff(events.clone()), "7.0-1"), unknown, "{events}");
+        }
+        assert_eq!(check(&json!({}), "7.0-1"), unknown);
+        // One range without a fix is enough to be vulnerable.
+        let mixed = json!({"ranges": [
+            {"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "6.1-1"}]},
+            {"type": "ECOSYSTEM", "events": [{"introduced": "0"}]},
+        ]});
+        assert_eq!(
+            check(&mixed, "7.0-1"),
+            (SourceStatus::Vulnerable, String::new())
+        );
     }
 
     #[test]
-    fn fix_is_smallest_above_queried_version() {
-        let aff = json!({"ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "6.1.76-1"}, {"introduced": "6.2"}, {"fixed": "6.12.10-1"}]}]});
-        let v = |s: &str| s.parse::<Version>().unwrap();
-        assert_eq!(fix_above(&aff, &v("6.1.10-1")).as_deref(), Some("6.1.76-1"));
-        assert_eq!(fix_above(&aff, &v("6.5.0-1")).as_deref(), Some("6.12.10-1"));
-        assert_eq!(fix_above(&aff, &v("7.0-1")), None);
-    }
-
-    #[test]
-    fn non_cve_ids_are_skipped() {
-        let h = host("debian", "13", "trixie", "6.12.48-1");
-        let body = json!({"vulns": [{"id": "DEBIAN-DLA-1234-1", "aliases": [], "affected": [{"package": {"name": "linux", "ecosystem": "Debian:13"}}]}]});
-        assert!(parse_response(&body, "Debian:13", &h).unwrap().is_empty());
+    fn osv_ids() {
+        assert_eq!(
+            osv_id("ubuntu", "CVE-2024-14027").as_deref(),
+            Some("UBUNTU-CVE-2024-14027")
+        );
+        // The id becomes part of the address.
+        assert_eq!(osv_id("debian", "../query"), None);
+        assert_eq!(osv_id("proxmox", "CVE-2024-14027"), None);
     }
 }

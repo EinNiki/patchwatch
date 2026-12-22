@@ -8,7 +8,7 @@ use anyhow::Result;
 use chrono::{Duration, Utc};
 use sqlx::types::Json;
 use sqlx::{PgConnection, PgPool};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 const MAX_EVENTS_PER_RUN: usize = 50;
 /// CVEs that are loaded, judged and stored at a time. A host has tens of thousands of them, and several hosts can report
@@ -369,7 +369,7 @@ pub async fn host_refs(pool: &PgPool) -> Result<Vec<HostRef>> {
     ))
     .fetch_all(pool)
     .await?;
-    let mut out = HashSet::new();
+    let mut out = BTreeSet::new(); // sorted: OSV recognises unchanged queries by it
     for r in rows {
         let k = r.kernel();
         if eval::is_proxmox_kernel(&k) {

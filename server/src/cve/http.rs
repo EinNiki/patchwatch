@@ -96,7 +96,9 @@ async fn within<T>(
 ) -> Result<T, FeedError> {
     let begin = Instant::now();
     let res = tokio::time::timeout(*left, fut).await;
-    *left = left.saturating_sub(begin.elapsed());
+    let waited = begin.elapsed();
+    runs::report_transfer(waited);
+    *left = left.saturating_sub(waited);
     match res {
         Ok(r) => r.map_err(|e| FeedError::Network(e.without_url().to_string())),
         Err(_) => Err(FeedError::Network("Zeitüberschreitung".into())),
@@ -346,6 +348,21 @@ mod tests {
             assert!(matches!(res, Err(FeedError::Network(_))), "{what}: {res:?}");
             assert!(started.elapsed() < Duration::from_secs(3), "{what}");
         }
+    }
+
+    /// A source with several pages is asked again after the first page was parsed. Waiting for it must not look like our own work.
+    #[tokio::test]
+    async fn waiting_for_a_later_page_counts_as_download() {
+        let sink = std::sync::Arc::new(runs::Sink::default());
+        runs::SINK
+            .scope(sink.clone(), async {
+                runs::report_phase(Phase::Parse);
+                read(&serve(5, vec![(300, "piece")]), 0).await.unwrap();
+            })
+            .await;
+        let phases = sink.take(true).unwrap().phases;
+        assert!(phases["download"].as_u64().unwrap() >= 250, "{phases}");
+        assert!(phases["parse"].as_u64().unwrap() < 200, "{phases}");
     }
 
     #[test]

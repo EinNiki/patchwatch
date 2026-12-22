@@ -253,7 +253,7 @@ impl fmt::Display for FeedError {
 impl std::error::Error for FeedError {}
 
 /// Ein Host, wie ihn Quellen mit versionsbezogener Abfrage (OSV) brauchen.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct HostRef {
     pub distro_id: String,
     pub os_version: String,
@@ -270,6 +270,8 @@ pub struct FetchCtx {
     pub hosts: Vec<HostRef>,
     /// Nur Anreicherungsquellen (NVD): bereits bekannte CVEs ohne Daten dieser Quelle, Watchlist zuerst.
     pub enrich: Vec<String>,
+    /// OSV only: CVEs that Debian and Ubuntu say nothing about, with the index of the host kernel in `hosts`.
+    pub gaps: Vec<(String, usize)>,
     /// Lebenszeichen für den Watchdog des Schedulers (Fortschritt melden mit `progress.beat()`).
     pub progress: Heartbeat,
     /// Hybridquelle (Ubuntu): Intervall der Massendaten in Minuten aus den Einstellungen (0 = Konfigurationswert).

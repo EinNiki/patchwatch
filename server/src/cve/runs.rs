@@ -76,6 +76,17 @@ struct Inner {
     dirty: bool,
 }
 
+impl Inner {
+    /// Books waiting time on the current phase; one entry per phase, so a body with many chunks does not grow the list.
+    fn waited(&mut self, ms: u64) {
+        let cur = self.phase;
+        match self.waited_in.iter_mut().find(|(p, _)| *p == cur) {
+            Some((_, sum)) => *sum = sum.saturating_add(ms),
+            None => self.waited_in.push((cur, ms)),
+        }
+    }
+}
+
 /// So viele Einzelanfragen werden je Lauf festgehalten (nur Zahlen).
 const MAX_PAGE_STATS: usize = 200;
 
@@ -150,6 +161,14 @@ impl Sink {
         }
     }
 
+    /// The run leaves the queue: its first phase starts now. The wait must not count as "connecting", or the watchdog ends a run
+    /// that queued behind a long import before its first answer.
+    fn leave_queue(&self) {
+        if let Ok(mut i) = self.0.lock() {
+            i.since = Instant::now();
+        }
+    }
+
     /// Aktuelle Phase und wie lange der Lauf schon darin steht.
     pub fn phase_age(&self) -> (Phase, Duration) {
         self.0.lock().map_or((Phase::Connect, Duration::ZERO), |i| {
@@ -208,8 +227,17 @@ impl Sink {
     pub fn add_wait(&self, ms: u64) {
         if let Ok(mut i) = self.0.lock() {
             i.wait_ms = i.wait_ms.saturating_add(ms);
-            let cur = i.phase;
-            i.waited_in.push((cur, ms));
+            i.waited(ms);
+        }
+    }
+
+    /// Time spent waiting for the answer of the server. The phases never go back, so for the second page of a list it would
+    /// count as "parsing". Connecting stays what it is.
+    pub fn add_transfer(&self, ms: u64) {
+        if let Ok(mut i) = self.0.lock() {
+            if i.phase > Phase::Download {
+                i.waited(ms);
+            }
         }
     }
 
@@ -289,7 +317,7 @@ impl Sink {
 }
 
 tokio::task_local! {
-    static SINK: Arc<Sink>;
+    pub(super) static SINK: Arc<Sink>;
 }
 
 /// Meldungen aus Adaptern und `refresh.rs`; ohne laufenden Lauf (z. B. in Tests) passiert nichts.
@@ -345,6 +373,11 @@ pub fn report_page_size(n: u32) {
 pub async fn wait(d: Duration) {
     let _ = SINK.try_with(|s| s.add_wait(d.as_millis() as u64));
     tokio::time::sleep(d).await;
+}
+
+/// Waiting for the server (see [`Sink::add_transfer`]); not a pause of our own, so it does not show up as waiting time.
+pub fn report_transfer(d: Duration) {
+    let _ = SINK.try_with(|s| s.add_transfer(d.as_millis() as u64));
 }
 
 pub fn report_bytes(n: u64) {
@@ -623,6 +656,7 @@ pub async fn execute(state: &AppState, run_id: i64, source: &str) -> Outcome {
         sink.clone(),
     )));
     let guard = RunGuard::acquire(state, source).await;
+    sink.leave_queue();
     let _ = sqlx::query("UPDATE feed_runs SET status = 'running', started_at = now(), heartbeat_at = now() WHERE id = $1 AND status = 'queued'")
         .bind(run_id)
         .execute(&state.pool)

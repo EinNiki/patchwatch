@@ -70,6 +70,43 @@ async fn load_state(state: &AppState, name: &str) -> Result<FeedState> {
     })
 }
 
+/// CVEs that matter to a host kernel (on the watchlist or still undecided) and that no distribution tracker covers. Like in
+/// `reeval::load_rows`, rows of disabled or deleted sources do not count. What OSV was never asked comes first, the watchlist
+/// before the rest. What it has answered is asked again, because a fix may have appeared, in an order that changes with each
+/// refresh window, so that every CVE gets its turn.
+async fn gaps(pool: &sqlx::PgPool, hosts: &[super::HostRef]) -> Result<Vec<(String, usize)>> {
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "WITH wanted AS ( \
+             SELECT cve_id, NULL AS release FROM cve_watchlist \
+             UNION SELECT s.cve_id, o.os_codename FROM host_cve_status s JOIN hosts o ON o.id = s.host_id WHERE s.status = 'unknown' \
+             UNION SELECT cve_id, release FROM cve_source_status WHERE source = 'osv'), \
+           pairs AS ( \
+             SELECT w.cve_id, h.nr, h.release, h.package, bool_or(w.release IS NULL) AS watched \
+             FROM wanted w JOIN unnest($1::text[], $2::text[]) WITH ORDINALITY h(release, package, nr) \
+               ON w.release IS NULL OR w.release = h.release \
+             GROUP BY 1, 2, 3, 4), \
+           open AS ( \
+             SELECT p.*, EXISTS (SELECT 1 FROM cve_source_status t WHERE t.cve_id = p.cve_id AND t.source = 'osv' \
+                 AND t.release = p.release AND t.package = p.package) AS asked \
+             FROM pairs p WHERE NOT EXISTS (SELECT 1 FROM cve_source_status t WHERE t.cve_id = p.cve_id AND t.source <> 'osv' \
+                 AND t.release = p.release AND t.package = p.package \
+                 AND NOT EXISTS (SELECT 1 FROM cve_sources d WHERE d.id = t.source_id AND (NOT d.enabled OR d.deleted_at IS NOT NULL)))) \
+         SELECT cve_id, nr FROM open \
+         ORDER BY asked, NOT asked AND watched DESC, \
+           md5(cve_id || floor(extract(epoch FROM now()) / $3::bigint)::text), cve_id, nr \
+         LIMIT 1000",
+    )
+    .bind(hosts.iter().map(|h| &h.codename).collect::<Vec<_>>())
+    .bind(hosts.iter().map(|h| &h.package).collect::<Vec<_>>())
+    .bind(i64::try_from(super::osv::REFRESH_SECS)?)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(cve, nr)| Some((cve, usize::try_from(nr - 1).ok()?)))
+        .collect())
+}
+
 async fn context(state: &AppState, id: &str, kind: &str) -> Result<FetchCtx> {
     let watch_missing = sqlx::query_scalar(
         "SELECT w.cve_id FROM cve_watchlist w WHERE NOT EXISTS \
@@ -96,10 +133,16 @@ async fn context(state: &AppState, id: &str, kind: &str) -> Result<FetchCtx> {
     } else {
         Vec::new()
     };
+    let gaps = if kind == "osv" {
+        gaps(&state.pool, &hosts).await?
+    } else {
+        Vec::new()
+    };
     Ok(FetchCtx {
         watch_missing,
         hosts,
         enrich,
+        gaps,
         progress: super::Heartbeat::default(),
         bulk_interval_minutes: if kind == "ubuntu" {
             crate::schedule::bulk_interval_minutes(

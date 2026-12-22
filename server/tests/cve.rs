@@ -5,7 +5,7 @@ use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, Method, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::get;
 use axum::{Json, Router};
 use chrono::{Duration, Utc};
 use http_body_util::BodyExt;
@@ -49,7 +49,8 @@ struct Mock {
     ubuntu_fail_offset: Option<usize>,
     debian_body: String,
     debian_status: Option<u16>,
-    osv_body: Value,
+    /// OSV entries by their OSV id.
+    osv_vulns: HashMap<String, Value>,
     kev_body: Value,
     kev_status: Option<u16>,
     log: Vec<String>,
@@ -229,18 +230,13 @@ async fn debian(State(m): State<Shared>, headers: HeaderMap) -> Response {
         .into_response()
 }
 
-async fn osv(State(m): State<Shared>, Json(body): Json<Value>) -> Response {
+async fn osv(State(m): State<Shared>, Path(id): Path<String>) -> Response {
     let mut m = m.lock().unwrap();
-    m.log.push(format!(
-        "osv {} {} page={}",
-        body["package"]["ecosystem"],
-        body["version"],
-        body.get("page_token").is_some()
-    ));
-    if body.get("page_token").is_some() {
-        return Json(json!({"vulns": []})).into_response();
+    m.log.push(format!("osv {id}"));
+    match m.osv_vulns.get(&id) {
+        Some(v) => Json(v.clone()).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
     }
-    Json(m.osv_body.clone()).into_response()
 }
 
 async fn nvd(
@@ -279,7 +275,7 @@ async fn start_mock(mock: Shared) -> String {
         .route("/security/cves/{id}", get(ubuntu_one))
         .route("/oval/{name}", get(oval_file))
         .route("/tracker/data/json", get(debian))
-        .route("/v1/query", post(osv))
+        .route("/v1/vulns/{id}", get(osv))
         .route("/nvd", get(nvd))
         .route("/kev", get(kev))
         .with_state(mock);
@@ -2120,12 +2116,17 @@ async fn real_cve_2024_1086_for_jammy_and_noble(pool: PgPool) {
     );
 }
 
-/// OSV (optionale dritte Quelle): echte Antwort, Ökosystem-Filter, Paginierung, kein Dauer-Abruf.
+/// OSV (optional third source) is asked only about CVEs that Debian and Ubuntu say nothing about: a query per kernel version
+/// would return gigabytes, and an answer that the evaluation does not use is wasted.
 #[sqlx::test(migrations = "./migrations")]
 async fn osv_third_source(pool: PgPool) {
     let mock: Shared = Arc::default();
-    mock.lock().unwrap().osv_body =
+    let real: Value =
         serde_json::from_str(include_str!("fixtures/osv/query_ubuntu_real.json")).unwrap();
+    for v in real["vulns"].as_array().unwrap() {
+        let id = v["id"].as_str().unwrap().to_owned();
+        mock.lock().unwrap().osv_vulns.insert(id, v.clone());
+    }
     let base = start_mock(mock.clone()).await;
     let st = setup(pool.clone(), &["osv"], "", &base).await;
     let app = patchwatch_server::router(st.clone());
@@ -2134,56 +2135,126 @@ async fn osv_third_source(pool: PgPool) {
         report(&app, &noble("n1", "6.8.0-31.31", "6.8.0-31.31")).await,
         StatusCode::NO_CONTENT
     );
+    // CVE-2026-1001: Ubuntu knows it. CVE-2026-1002: nobody does. CVE-2020-12352: known to OSV, but nobody here needs it.
+    sqlx::raw_sql(
+        "INSERT INTO cves (id) VALUES ('CVE-2020-12351'), ('CVE-2012-4542'), ('CVE-2026-1001'), ('CVE-2026-1002'), ('CVE-2020-12352'); \
+         INSERT INTO cve_watchlist (cve_id) SELECT id FROM cves WHERE id <> 'CVE-2020-12352'; \
+         INSERT INTO cve_source_status (cve_id, source, release, package, status, source_id) \
+           VALUES ('CVE-2026-1001', 'ubuntu', 'noble', 'linux', 'vulnerable', 'ubuntu')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let asked = || {
+        let mut m = mock.lock().unwrap();
+        let mut log = std::mem::take(&mut m.log);
+        log.sort();
+        log
+    };
 
-    // OSV reichert nur bereits bekannte CVEs an (aus Debian/Ubuntu oder der Watchlist), es importiert nie voll.
-    sqlx::query("INSERT INTO cves (id) VALUES ('CVE-2020-12351'), ('CVE-2012-4542')")
-        .execute(&pool)
-        .await
-        .unwrap();
     let out = refresh_all(&st).await;
     assert!(
         matches!(out[0].1, Outcome::Updated { .. }),
         "{:?}",
         out[0].1
     );
-    let osv_cves: i64 = sqlx::query_scalar(
-        "SELECT count(DISTINCT cve_id) FROM cve_source_status WHERE source = 'osv'",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
     assert_eq!(
-        osv_cves, 2,
-        "unbekannte CVEs aus der OSV-Antwort werden nicht importiert"
+        asked(),
+        [
+            "osv UBUNTU-CVE-2012-4542",
+            "osv UBUNTU-CVE-2020-12351",
+            "osv UBUNTU-CVE-2026-1002"
+        ]
     );
-    let total: i64 = sqlx::query_scalar("SELECT count(*) FROM cves")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(total, 2);
-    let fix: Option<String> = sqlx::query_scalar("SELECT fix_version FROM cve_source_status WHERE source = 'osv' AND cve_id = 'CVE-2020-12351'").fetch_one(&pool).await.unwrap();
-    assert_eq!(fix.as_deref(), Some("6.8.0-35.35"));
+    let row = |id: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_as::<_, (String, Option<String>)>(
+                "SELECT status, fix_version FROM cve_source_status WHERE source = 'osv' AND release = 'noble' AND package = 'linux' AND cve_id = $1",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let fixed = ("fixed".to_owned(), Some("6.8.0-35.35".to_owned()));
+    assert_eq!(row("CVE-2020-12351").await, fixed);
     // OSV allein genügt, wenn kein Distributions-Tracker Daten hat: 6.8.0-31.31 < Fix -> verwundbar.
+    for (id, want) in [
+        ("CVE-2020-12351", "vulnerable"),
+        ("CVE-2012-4542", "vulnerable"), // no fix yet
+        ("CVE-2026-1002", "unknown"),    // not in OSV either: never "safe"
+    ] {
+        assert_eq!(
+            cve_status(&pool, hid, id).await.as_deref(),
+            Some(want),
+            "{id}"
+        );
+    }
+
+    // Gleiche Abfrage im 6-Stunden-Fenster: kein erneuter Abruf.
+    assert_eq!(refresh_all(&st).await[0].1, Outcome::NotModified);
+    assert_eq!(asked(), Vec::<String>::new());
+
+    // A new kernel is checked at once, and the fix it contains is recognised as such.
     assert_eq!(
+        report(&app, &noble("n1", "6.8.0-35.35", "6.8.0-35.35")).await,
+        StatusCode::NO_CONTENT
+    );
+    refresh_all(&st).await;
+    assert_eq!(asked().len(), 3);
+    assert_eq!(row("CVE-2020-12351").await, fixed);
+    assert_ne!(
         cve_status(&pool, hid, "CVE-2020-12351").await.as_deref(),
         Some("vulnerable")
     );
-    assert_eq!(
-        cve_status(&pool, hid, "CVE-2012-4542").await.as_deref(),
-        Some("vulnerable"),
-        "ohne Fix-Event: verwundbar"
-    );
-    assert!(mock
-        .lock()
-        .unwrap()
-        .log
-        .iter()
-        .any(|l| l.contains("Ubuntu:24.04:LTS") && l.contains("6.8.0-31.31")));
+}
 
-    // Gleiche Abfrage im 6-Stunden-Fenster: kein erneuter Abruf.
-    let before = mock.lock().unwrap().log.len();
-    assert_eq!(refresh_all(&st).await[0].1, Outcome::NotModified);
-    assert_eq!(mock.lock().unwrap().log.len(), before);
+/// More CVEs than one run takes: every run asks about the ones that were never asked first, and an error in the middle keeps
+/// what has already arrived.
+#[sqlx::test(migrations = "./migrations")]
+async fn osv_works_off_a_backlog(pool: PgPool) {
+    let mock: Shared = Arc::default();
+    let base = start_mock(mock.clone()).await;
+    let st = setup(pool.clone(), &["osv"], "", &base).await;
+    let app = patchwatch_server::router(st.clone());
+    add_host(&pool, "n1").await;
+    assert_eq!(
+        report(&app, &noble("n1", "6.8.0-31.31", "6.8.0-31.31")).await,
+        StatusCode::NO_CONTENT
+    );
+    sqlx::raw_sql(
+        "INSERT INTO cves (id) SELECT 'CVE-2026-' || n FROM generate_series(2001, 2060) n; \
+         INSERT INTO cve_watchlist (cve_id) SELECT id FROM cves",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let known = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM cve_source_status WHERE source = 'osv' AND release = 'noble'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    // An answer that belongs to another CVE is an error; the ones before it stay.
+    let broken = "UBUNTU-CVE-2026-2030".to_owned();
+    mock.lock()
+        .unwrap()
+        .osv_vulns
+        .insert(broken.clone(), json!({"id": "UBUNTU-CVE-1999-1"}));
+    let out = refresh_all(&st).await;
+    assert!(matches!(out[0].1, Outcome::Updated { .. }), "{out:?}");
+    let first = known().await;
+    assert!((1..50).contains(&first), "{first}");
+
+    mock.lock().unwrap().osv_vulns.remove(&broken);
+    for _ in 0..2 {
+        refresh_all(&st).await;
+    }
+    assert_eq!(known().await, 60);
 }
 
 // ---------- Quellenverwaltung (NVD, CISA KEV, an/aus) ----------
@@ -3607,6 +3678,50 @@ async fn run_stuck_in_connect_fails_with_connect_timeout(pool: PgPool) {
             .unwrap(),
         runs::Start::Created(_)
     ));
+}
+
+/// Waiting behind another source does not count as connecting: a run that queued for longer than the connect limit still
+/// gets its full time, and the wait does not show up in its phase durations.
+#[sqlx::test(migrations = "./migrations")]
+async fn time_in_the_queue_does_not_count_as_connecting(pool: PgPool) {
+    use patchwatch_server::cve::runs;
+    use std::time::Duration;
+    let mock: Shared = Arc::default();
+    let base = start_mock(mock.clone()).await;
+    let toml = format!(
+        "[cve]\nsources = [\"ubuntu\"]\nubuntu_url = \"{base}\"\nretries = 6\nretry_base_delay_ms = 10\n\
+         request_timeout_secs = 1\nconnect_buffer_secs = 1\nstall_timeout_secs = 600\nubuntu_page_pause_ms = 0\nubuntu_mode = \"api\"\n\
+         [ntfy]\nurl = \"http://127.0.0.1:9\"\ntopic = \"t\"\n"
+    );
+    let st = AppState::new(
+        pool.clone(),
+        Config::from_sources(Some(&toml), &|_| None).unwrap(),
+    )
+    .unwrap();
+    {
+        let mut m = mock.lock().unwrap();
+        m.ubuntu = ubuntu_batch(1, 5, Utc::now());
+        m.ubuntu_hang = true;
+    }
+    let runs::Start::Created(id) = runs::start(&pool, "ubuntu", runs::Trigger::Manual, None)
+        .await
+        .unwrap()
+    else {
+        panic!("Lauf nicht angelegt");
+    };
+    // Another run holds the gate for 3 s (limit: 2 s). The first request then times out after 1 s, the second one succeeds.
+    let gate = st.run_gate.clone().write_owned().await;
+    let st2 = st.clone();
+    let run = tokio::spawn(async move { runs::execute(&st2, id, "ubuntu").await });
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    drop(gate);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    mock.lock().unwrap().ubuntu_hang = false;
+    let out = run.await.unwrap();
+    assert!(matches!(out, Outcome::Updated { .. }), "{out:?}");
+    let row = runs::get(&pool, id).await.unwrap().unwrap();
+    let connect = row.phases["connect"].as_u64().unwrap();
+    assert!(connect < 2500, "queue counted as connecting: {connect} ms");
 }
 
 /// Nach einem Neustart/Absturz bleibt kein Lauf als "läuft" stehen, auch nicht mit frischem Lebenszeichen; die
