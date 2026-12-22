@@ -6,6 +6,7 @@ use http_body_util::BodyExt;
 use patchwatch_server::config::Config;
 use patchwatch_server::{admin, hostops, jobs, router, security, worker, AppState};
 use serde_json::{json, Value};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
@@ -1392,6 +1393,27 @@ async fn nul_in_oidc_settings_is_400(pool: PgPool) {
     )
     .await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST, "OIDC");
+}
+
+/// Whoever holds a connection must not wait for a second one. Otherwise all requests wait for each other as soon as there are
+/// as many of them as connections, e.g. when all hosts report at the full hour.
+#[sqlx::test(migrations = "./migrations")]
+async fn a_report_needs_only_one_connection(options: PgPoolOptions, connect: PgConnectOptions) {
+    let pool = options
+        .max_connections(1)
+        .connect_with(connect)
+        .await
+        .unwrap();
+    let app = router(state(pool.clone(), &[]));
+    add_host(&pool, "h", TOKEN).await;
+    let auth = bearer(TOKEN);
+    let h = [("authorization", auth.as_str())];
+    let rep = report("h", "6.8.0-31.31", "6.8.0-31.31", 0, 0);
+    let answer = call(&app, Method::POST, "/api/v1/report", &h, Some(rep));
+    let r = tokio::time::timeout(std::time::Duration::from_secs(10), answer)
+        .await
+        .expect("waits for a second connection");
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.json);
 }
 
 /// Unbekannte Felder landen in `reports.raw` (jsonb): NUL darin ergab einen Datenbankfehler (500). Muss 400 sein, und es

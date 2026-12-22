@@ -9,6 +9,7 @@ use patchwatch_server::authz::{self, Permission, Role};
 use patchwatch_server::config::Config;
 use patchwatch_server::{admin, AppState};
 use serde_json::{json, Value};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
@@ -1454,6 +1455,39 @@ async fn sensitive_grants_and_role_changes_need_the_password(pool: PgPool) {
             .await
             .unwrap();
     assert!(stored.is_none());
+}
+
+/// The password is checked while the accounts are locked. That must not take a second connection: otherwise all requests
+/// wait for each other as soon as there are as many of them as connections.
+#[sqlx::test(migrations = "./migrations")]
+async fn changes_with_a_password_need_only_one_connection(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = options
+        .max_connections(1)
+        .connect_with(connect)
+        .await
+        .unwrap();
+    let app = router(state(pool.clone()));
+    mk(&pool, "boss", "admin", "active").await;
+    let boss = login(&app, "boss").await;
+    let id = mk(&pool, "vic", "admin", "active").await;
+    let uri = format!("/api/v1/users/{id}");
+    let h = boss.h();
+    let changes = async {
+        let rights =
+            json!({"permissions": ["users.manage"], "confirm_name": "vic", "confirm_password": PW});
+        let changed = call(&app, Method::PATCH, &uri, &h, Some(rights)).await;
+        let confirm = json!({"confirm_name": "vic", "confirm_password": PW});
+        let removed = call(&app, Method::DELETE, &uri, &h, Some(confirm)).await;
+        (changed, removed)
+    };
+    let (changed, removed) = tokio::time::timeout(std::time::Duration::from_secs(10), changes)
+        .await
+        .expect("waits for a second connection");
+    assert_eq!(changed.status, StatusCode::OK, "{}", changed.raw);
+    assert_eq!(removed.status, StatusCode::NO_CONTENT, "{}", removed.raw);
 }
 
 #[sqlx::test(migrations = "./migrations")]

@@ -288,6 +288,8 @@ pub async fn schedule_once(state: &AppState) -> anyhow::Result<()> {
     }
 
     let now = Utc::now();
+    // Before `acquire`: nothing here may wait for a second connection while holding one.
+    let channels = store::load_all(&state.pool, &state.cfg).await;
     let mut conn = state.pool.acquire().await?;
     jobs::enqueue(
         &mut conn,
@@ -299,7 +301,7 @@ pub async fn schedule_once(state: &AppState) -> anyhow::Result<()> {
     .await?;
 
     // Tageszusammenfassung: je Kanal mit eigener Uhrzeit und Zeitzone (Voreinstellung aus der Server-Konfiguration).
-    for ch in store::load_all(&state.pool, &state.cfg).await? {
+    for ch in channels? {
         if !ch.enabled || !ch.subscribes(events::DAILY_SUMMARY) {
             continue;
         }

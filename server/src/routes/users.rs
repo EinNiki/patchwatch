@@ -20,7 +20,7 @@ use axum::Json;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use std::time::Duration;
 
 const MAX_NAME_CHARS: usize = 60;
@@ -198,7 +198,15 @@ fn role_of(raw: &str) -> ApiResult<Role> {
 }
 
 /// Eigenes Passwort bzw. frische Anmeldung (OIDC) für Administratorrechte verlangen.
-pub(super) async fn reauth(st: &AppState, me: &Admin, password: Option<&str>) -> ApiResult<()> {
+///
+/// Within a transaction, `db` has to be its connection: a request that waits for a second connection while holding one
+/// blocks the others.
+pub(super) async fn reauth(
+    st: &AppState,
+    db: impl PgExecutor<'_>,
+    me: &Admin,
+    password: Option<&str>,
+) -> ApiResult<()> {
     st.limiter
         .check(&format!("reauth:{}", me.id), 5, Duration::from_secs(600))?;
     if matches!(me.auth_kind.as_str(), "oidc" | "ldap") {
@@ -217,7 +225,7 @@ pub(super) async fn reauth(st: &AppState, me: &Admin, password: Option<&str>) ->
     let hash: Option<String> =
         sqlx::query_scalar("SELECT password_hash FROM admin_users WHERE id = $1")
             .bind(me.id)
-            .fetch_one(&st.pool)
+            .fetch_one(db)
             .await?;
     if security::verify_password(hash.as_deref(), pw).await? {
         Ok(())
@@ -392,7 +400,7 @@ pub async fn create(
     }
     let grant = resolve_grant(&me, role, b.permissions.as_deref())?;
     if grant.effective.iter().any(|p| p.is_sensitive()) {
-        reauth(&st, &me, b.confirm_password.as_deref()).await?;
+        reauth(&st, &st.pool, &me, b.confirm_password.as_deref()).await?;
     }
     let (id, initial) = match b.auth_kind.as_str() {
         "local" => {
@@ -542,7 +550,7 @@ pub async fn update(
             || gains_sensitive(&old_eff, &g.effective)
         {
             // Passwortprüfung außerhalb der Sperre wäre sauberer, ist aber kurz; die Sperre verhindert Rennen.
-            reauth(&st, &me, b.confirm_password.as_deref()).await?;
+            reauth(&st, &mut *tx, &me, b.confirm_password.as_deref()).await?;
         }
     }
     if let Some(n) = &name {
@@ -690,7 +698,7 @@ pub async fn approve(
     let role = role_of(&b.role)?;
     let grant = resolve_grant(&me, role, b.permissions.as_deref())?;
     if grant.effective.iter().any(|p| p.is_sensitive()) {
-        reauth(&st, &me, b.confirm_password.as_deref()).await?;
+        reauth(&st, &st.pool, &me, b.confirm_password.as_deref()).await?;
     }
     let mut tx = st.pool.begin().await?;
     let t = target(&mut tx, id).await?;
@@ -806,7 +814,7 @@ pub async fn remove(
     }
     require_covers(&me, &t)?;
     if eff_of(&t).iter().any(|p| p.is_sensitive()) {
-        reauth(&st, &me, b.confirm_password.as_deref()).await?;
+        reauth(&st, &mut *tx, &me, b.confirm_password.as_deref()).await?;
     }
     if is_manager(&admins, t.id) && t.status == "active" && !keeps_admins(&admins, t.id) {
         return Err(ApiError::Conflict(

@@ -349,6 +349,8 @@ pub async fn post_report(
         k.newest_installed_package.as_ref(),
     );
     let reboot_needed = rep.reboot_required_file || k.reboot_needed_kernel == Some(true);
+    // Before the transaction: a request that waits for a second connection while holding one blocks the others.
+    let stale_after = crate::schedule::stale_after(&st.pool, st.cfg.stale_after_hours).await;
     let mut tx = st.pool.begin().await?;
     // Hat der Agent nur den Hash geschickt, der Server aber einen anderen Stand (oder keinen), fehlt die Liste hier:
     // der Agent soll sie beim nächsten Report mitsenden (z. B. nach einer Datenbank-Wiederherstellung).
@@ -489,7 +491,6 @@ pub async fn post_report(
 
     crate::containers::intake::store(&mut tx, host_id, rep.docker.as_ref(), now).await?;
 
-    let stale_after = crate::schedule::stale_after(&st.pool, st.cfg.stale_after_hours).await;
     let status = hostops::recompute_host(&mut tx, host_id, stale_after, now).await?;
     sqlx::query(
         "INSERT INTO reports (host_id, received_at, running_kernel, updates_pending, updates_security, reboot_needed, status, raw) \

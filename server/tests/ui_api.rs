@@ -7,6 +7,7 @@ use http_body_util::BodyExt;
 use patchwatch_server::config::Config;
 use patchwatch_server::{admin, router, worker, AppState};
 use serde_json::{json, Value};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
@@ -1004,6 +1005,27 @@ async fn report_schedule_requests_reports_once_per_due_time(pool: PgPool) {
     let now = due + Duration::seconds(1);
     assert!(schedule::claim_report_run(&pool, due, now).await.unwrap());
     assert!(!schedule::claim_report_run(&pool, due, now).await.unwrap());
+}
+
+/// The scheduler runs next to the requests and must not wait for a second connection while it holds one.
+#[sqlx::test(migrations = "./migrations")]
+async fn the_scheduler_needs_only_one_connection(
+    options: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let pool = options
+        .max_connections(1)
+        .connect_with(connect)
+        .await
+        .unwrap();
+    let st = AppState::new(pool, Config::from_sources(None, &|_| None).unwrap()).unwrap();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        worker::schedule_once(&st),
+    )
+    .await
+    .expect("waits for a second connection")
+    .unwrap();
 }
 
 #[sqlx::test(migrations = "./migrations")]

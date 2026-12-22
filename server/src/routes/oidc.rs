@@ -395,7 +395,7 @@ pub async fn settings_put(
         .iter()
         .any(|g| !old_admin.iter().any(|o| o == g))
     {
-        super::users::reauth(&st, &me, b.current_password.as_deref()).await?;
+        super::users::reauth(&st, &st.pool, &me, b.current_password.as_deref()).await?;
     }
     // Das gespeicherte Secret gilt nur für den bisherigen Identity-Provider: Wechselt der Issuer, muss es neu eingegeben
     // werden. Sonst könnte ein Konto mit `oidc.manage` den Issuer auf einen eigenen Server stellen und das Secret abgreifen
