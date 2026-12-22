@@ -1,5 +1,6 @@
-//! Lists from outside: the sender decides how long they are, the server how much of them it keeps.
-use serde::de::{Deserialize, Deserializer, IgnoredAny, SeqAccess, Visitor};
+//! Reading JSON from outside: the sender decides how much there is, the server how much of it it keeps.
+use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde_json::value::RawValue;
 use std::fmt;
 use std::marker::PhantomData;
 use std::ops::Deref;
@@ -51,6 +52,43 @@ impl<'de, T: Deserialize<'de>, const MAX: usize> Visitor<'de> for Reader<T, MAX>
     }
 }
 
+/// The values of these fields of an object as text. What is missing, `null` or not in an object at all is `None`; other
+/// fields are skipped without being kept.
+pub fn fields<'a, const N: usize>(
+    object: Option<&'a RawValue>,
+    names: [&str; N],
+) -> [Option<&'a RawValue>; N] {
+    object
+        .and_then(|o| {
+            let mut text = serde_json::Deserializer::from_str(o.get());
+            text.deserialize_map(Fields(names)).ok()
+        })
+        .unwrap_or([None; N])
+}
+
+struct Fields<'n, const N: usize>([&'n str; N]);
+
+impl<'de, const N: usize> Visitor<'de> for Fields<'_, N> {
+    type Value = [Option<&'de RawValue>; N];
+
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("an object")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut object: A) -> Result<Self::Value, A::Error> {
+        let mut found = [None; N];
+        while let Some(name) = object.next_key::<String>()? {
+            match self.0.iter().position(|n| *n == name) {
+                Some(i) => found[i] = object.next_value()?,
+                None => {
+                    object.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        Ok(found)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -77,5 +115,38 @@ mod tests {
         for json in ["null", "{}", "1", r#"["x"]"#] {
             assert!(read(json).is_err(), "{json}");
         }
+    }
+
+    fn a_and_b(json: &str) -> [Option<String>; 2] {
+        let object: &RawValue = serde_json::from_str(json).unwrap();
+        fields(Some(object), ["a", "b"]).map(|v| v.map(|v| v.get().to_owned()))
+    }
+
+    #[test]
+    fn fields_are_found_and_the_others_skipped() {
+        let some = |text: &str| Some(text.to_owned());
+        for (json, found) in [
+            (
+                r#"{"x":{"a":1},"b":[1, 2],"a":"t"}"#,
+                [some(r#""t""#), some("[1, 2]")],
+            ),
+            (
+                r#"{"\u0061":{"b":null},"b":null}"#,
+                [some(r#"{"b":null}"#), None],
+            ),
+            // As in every other JSON reader the last one counts.
+            (r#"{"a":1,"a":2}"#, [some("2"), None]),
+            ("{}", [None, None]),
+        ] {
+            assert_eq!(a_and_b(json), found, "{json}");
+        }
+    }
+
+    #[test]
+    fn only_objects_have_fields() {
+        for json in ["null", r#""a""#, "1", "[1,2]", r#"[{"a":1}]"#] {
+            assert_eq!(a_and_b(json), [None, None], "{json}");
+        }
+        assert!(fields(None, ["a"])[0].is_none());
     }
 }

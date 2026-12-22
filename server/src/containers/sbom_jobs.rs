@@ -3,7 +3,8 @@
 //! bei der Registry liest und mit syft auswertet. Nichts wird ausgeführt: syft liest nur Dateien aus den Schichten.
 use super::reference;
 use chrono::{DateTime, Duration, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 use sqlx::PgPool;
 
 /// Nach so langer Stille gilt der Worker als nicht erreichbar.
@@ -21,6 +22,17 @@ pub struct Target {
     pub target: String,
     /// `os/arch[/variant]`
     pub platform: String,
+}
+
+/// Was der Worker über einen Auftrag meldet. Das SBOM bleibt der Text, den syft geschrieben hat.
+#[derive(Serialize, Deserialize)]
+pub struct JobResult {
+    pub ok: bool,
+    /// Kurzer Klartext bei Misserfolg.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sbom: Option<Box<RawValue>>,
 }
 
 fn valid_digest(d: &str) -> bool {

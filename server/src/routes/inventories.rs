@@ -9,6 +9,7 @@ use axum::http::StatusCode;
 use axum::Json;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 use serde_json::{json, Value};
 
 #[derive(Deserialize)]
@@ -16,7 +17,7 @@ pub struct Import {
     pub label: String,
     pub kind: String,
     pub identity: Option<String>,
-    pub sbom: Value,
+    pub sbom: Box<RawValue>,
 }
 
 #[derive(Deserialize)]
@@ -135,6 +136,7 @@ pub async fn agent_put(
 ) -> ApiResult<Json<Value>> {
     let input: Import = serde_json::from_slice(&body)
         .map_err(|_| ApiError::BadRequest("Ungültiger SBOM-Import.".into()))?;
+    drop(body);
     store(&st, host_id, &key, input).await
 }
 
@@ -155,14 +157,22 @@ pub async fn store(
                 .into(),
         ));
     }
-    sbom::text(&input.label, 200).map_err(ApiError::BadRequest)?;
-    if let Some(identity) = &input.identity {
+    let Import {
+        label,
+        kind,
+        identity,
+        sbom,
+    } = input;
+    sbom::text(&label, 200).map_err(ApiError::BadRequest)?;
+    if let Some(identity) = &identity {
         sbom::text(identity, 512).map_err(ApiError::BadRequest)?;
     }
-    if !["application", "container", "manual"].contains(&input.kind.as_str()) {
+    if !["application", "container", "manual"].contains(&kind.as_str()) {
         return Err(ApiError::BadRequest("Unbekannte Inventarart.".into()));
     }
-    let parsed = sbom::parse(&input.sbom).map_err(ApiError::BadRequest)?;
+    let parsed = sbom::parse(&sbom).map_err(ApiError::BadRequest)?;
+    // Several MiB that nobody needs any more while the database is busy.
+    drop(sbom);
     let mut tx = st.pool.begin().await?;
     let exists: Option<i64> = sqlx::query_scalar("SELECT id FROM hosts WHERE id=$1 FOR UPDATE")
         .bind(host_id)
@@ -188,7 +198,7 @@ pub async fn store(
          ON CONFLICT(host_id,inventory_key) DO UPDATE SET label=EXCLUDED.label,kind=EXCLUDED.kind,identity=EXCLUDED.identity, \
          format=EXCLUDED.format,spec_version=EXCLUDED.spec_version,generation=software_inventories.generation+1,imported_at=now(), \
          scanned_at=NULL,scan_source_id=NULL,scan_error=NULL RETURNING id,generation"
-    ).bind(host_id).bind(key).bind(&input.label).bind(&input.kind).bind(&input.identity).bind(parsed.format).bind(&parsed.spec_version)
+    ).bind(host_id).bind(key).bind(&label).bind(&kind).bind(&identity).bind(parsed.format).bind(&parsed.spec_version)
         .fetch_one(&mut *tx).await?;
     sqlx::query("DELETE FROM software_components WHERE inventory_id=$1")
         .bind(id)
@@ -197,12 +207,12 @@ pub async fn store(
     let components = &parsed.components;
     sqlx::query("INSERT INTO software_components(inventory_id,component_ref,name,version,purl,ecosystem,location) \
         SELECT $1,r,n,v,p,e,l FROM UNNEST($2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[]) t(r,n,v,p,e,l)")
-        .bind(id).bind(components.iter().map(|c|c.reference.clone()).collect::<Vec<_>>())
-        .bind(components.iter().map(|c|c.name.clone()).collect::<Vec<_>>())
-        .bind(components.iter().map(|c|c.version.clone()).collect::<Vec<_>>())
-        .bind(components.iter().map(|c|c.purl.clone()).collect::<Vec<_>>())
-        .bind(components.iter().map(|c|c.ecosystem.clone()).collect::<Vec<_>>())
-        .bind(components.iter().map(|c|c.location.clone()).collect::<Vec<_>>())
+        .bind(id).bind(components.iter().map(|c|c.reference.as_str()).collect::<Vec<_>>())
+        .bind(components.iter().map(|c|c.name.as_str()).collect::<Vec<_>>())
+        .bind(components.iter().map(|c|c.version.as_deref()).collect::<Vec<_>>())
+        .bind(components.iter().map(|c|c.purl.as_deref()).collect::<Vec<_>>())
+        .bind(components.iter().map(|c|c.ecosystem.as_deref()).collect::<Vec<_>>())
+        .bind(components.iter().map(|c|c.location.as_deref()).collect::<Vec<_>>())
         .execute(&mut *tx).await?;
     crate::live::notify(&mut tx, "software_inventory", Some(host_id), None).await;
     tx.commit().await?;

@@ -1,7 +1,7 @@
 //! SBOM-Worker (`patchwatch-server sbom-worker`): holt Aufträge beim Server, lässt syft das Image bei der Registry lesen
 //! und gibt das SBOM zurück. Er hat weder Datenbank- noch Schlüsselzugang, kennt nur die Server-URL und sein Token und
 //! prüft jedes Ziel selbst noch einmal (`target_is_safe`), statt dem Server zu vertrauen.
-use crate::containers::sbom_jobs::target_is_safe;
+use crate::containers::sbom_jobs::{target_is_safe, JobResult};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::process::Stdio;
@@ -58,7 +58,7 @@ async fn run_syft(
     target: &str,
     platform: &str,
     docker_config: Option<&std::path::Path>,
-) -> Result<Value, &'static str> {
+) -> Result<Vec<u8>, &'static str> {
     let mut cmd = Command::new("syft");
     cmd.args([
         "scan",
@@ -99,7 +99,23 @@ async fn run_syft(
     if !status.map(|s| s.success()).unwrap_or(false) {
         return Err(explain(&stderr));
     }
-    serde_json::from_slice(&stdout).map_err(|_| "syft hat kein gültiges SBOM geliefert.")
+    Ok(stdout)
+}
+
+/// What the server learns about a job.
+fn outcome(output: Result<Vec<u8>, &'static str>) -> JobResult {
+    let sbom = output.and_then(|o| {
+        serde_json::from_slice(&o).map_err(|_| "syft hat kein gültiges SBOM geliefert.")
+    });
+    let (sbom, error) = match sbom {
+        Ok(sbom) => (Some(sbom), None),
+        Err(why) => (None, Some(why.to_owned())),
+    };
+    JobResult {
+        ok: error.is_none(),
+        error,
+        sbom,
+    }
 }
 
 /// Zugangsdaten eines Auftrags für einen privaten Registry-Host (kommen nur zusammen mit dem Auftrag vom Server).
@@ -201,7 +217,7 @@ pub async fn run(server: &str, token: &str) -> Result<()> {
             continue;
         };
         let creds = Creds::from_job(&job["registry"]);
-        let result = if target_is_safe(target, platform, creds.as_ref().map(|c| c.host.as_str())) {
+        let output = if target_is_safe(target, platform, creds.as_ref().map(|c| c.host.as_str())) {
             match &creds {
                 Some(c) => match AuthDir::create(id, c) {
                     Ok(dir) => run_syft(target, platform, Some(dir.path())).await,
@@ -212,15 +228,11 @@ pub async fn run(server: &str, token: &str) -> Result<()> {
         } else {
             Err("Das Ziel ist nicht zulässig.")
         };
-        let body = match result {
-            Ok(sbom) => json!({"ok": true, "sbom": sbom}),
-            Err(why) => json!({"ok": false, "error": why}),
-        };
         let sent = http
             .post(format!("{base}/api/v1/sbom-worker/{id}/result"))
             .bearer_auth(token)
             .timeout(Duration::from_secs(120))
-            .json(&body)
+            .json(&outcome(output))
             .send()
             .await
             .context("Ergebnis senden");
@@ -271,6 +283,27 @@ mod tests {
         )
         .is_none());
         assert!(Creds::from_job(&Value::Null).is_none());
+    }
+
+    #[test]
+    fn the_output_of_syft_is_passed_on_as_it_is() {
+        let sent = |output: &[u8]| serde_json::to_string(&outcome(Ok(output.to_vec()))).unwrap();
+        assert_eq!(
+            sent(b"{\"b\": 1, \"a\": [2]}\n"),
+            r#"{"ok":true,"sbom":{"b": 1, "a": [2]}}"#
+        );
+        for (output, why) in [
+            (
+                Ok(b"{\"a\":".to_vec()),
+                "syft hat kein gültiges SBOM geliefert.",
+            ),
+            (Err("Zeitüberschreitung"), "Zeitüberschreitung"),
+        ] {
+            assert_eq!(
+                serde_json::to_value(outcome(output)).unwrap(),
+                json!({"ok": false, "error": why})
+            );
+        }
     }
 
     #[test]

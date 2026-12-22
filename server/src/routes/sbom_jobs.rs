@@ -4,7 +4,7 @@ use crate::audit::{self, Outcome};
 use crate::authz;
 use crate::containers::reference;
 use crate::containers::sbom_jobs::{
-    self as jobs, JobView, JOB_COLUMNS, MAX_JOBS_PER_HOUR, MAX_QUEUED, RUNNING_TIMEOUT,
+    self as jobs, JobResult, JobView, JOB_COLUMNS, MAX_JOBS_PER_HOUR, MAX_QUEUED, RUNNING_TIMEOUT,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{bearer, Authed, ClientIp, CsrfAuthed};
@@ -256,14 +256,6 @@ pub async fn claim(
         StatusCode::OK,
         Json(json!({ "id": id, "target": target, "platform": platform, "registry": registry })),
     ))
-}
-
-#[derive(Deserialize)]
-pub struct JobResult {
-    ok: bool,
-    /// Kurzer Klartext bei Misserfolg (wird gekürzt und bereinigt).
-    error: Option<String>,
-    sbom: Option<Value>,
 }
 
 /// Kürzt und bereinigt eine Fehlermeldung des Workers (keine Steuerzeichen, höchstens 300 Zeichen).
