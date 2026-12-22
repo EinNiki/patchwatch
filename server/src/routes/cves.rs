@@ -119,12 +119,14 @@ pub struct Distro {
     suites: Option<Value>,
 }
 
-/// Rang für „ungünstigster Status zuerst“ (SQL; Chip-Status = kleinster Rang aller Pakete).
-const SEVERITY_SQL: &str = "CASE (CASE WHEN s.source = 'debian' AND s.status = 'fixed' AND s.suites IS NOT NULL AND NOT EXISTS (SELECT 1 FROM jsonb_each(s.suites) e WHERE e.value->>'status' = 'fixed') THEN 'vulnerable' ELSE s.status END) WHEN 'vulnerable' THEN 0 WHEN 'fix_pending' THEN 1 WHEN 'unknown' THEN 2 WHEN 'fixed' THEN 3 ELSE 4 END";
 /// Status des Chips: Debian führt EINEN Status je Release ("resolved" mit Fix-Version). Steckt diese Version weder im
 /// Archiv noch in Security (nur z. B. in einem Zwischenarchiv), ist der Fix für Hosts noch nicht erreichbar: offen.
 /// Ohne Suiten-Angabe (ältere Zeilen) bleibt der Status des Trackers. Anzeige und Filter lesen beide dies.
-const EFFECTIVE_STATUS_SQL: &str = "CASE WHEN s.source = 'debian' AND s.status = 'fixed' AND s.suites IS NOT NULL AND NOT EXISTS (SELECT 1 FROM jsonb_each(s.suites) e WHERE e.value->>'status' = 'fixed') THEN 'vulnerable' ELSE s.status END";
+const EFFECTIVE_STATUS_SQL: &str = "CASE WHEN s.source = 'debian' AND s.status = 'fixed' AND NOT jsonb_path_exists(s.suites, '$.*.status ? (@ == \"fixed\")') THEN 'vulnerable' ELSE s.status END";
+/// Rang für „ungünstigster Status zuerst“ (SQL; Chip-Status = kleinster Rang aller Pakete).
+fn severity_sql() -> String {
+    format!("CASE ({EFFECTIVE_STATUS_SQL}) WHEN 'vulnerable' THEN 0 WHEN 'fix_pending' THEN 1 WHEN 'unknown' THEN 2 WHEN 'fixed' THEN 3 ELSE 4 END")
+}
 /// Zustände, in denen ein Host von einer CVE „betroffen“ ist (verwundbar, Fix nur angekündigt, Neustart nötig).
 /// „Unbekannt“ (z. B. Proxmox), „gefixt“ und „nicht betroffen“ zählen nicht. Filter „Betrifft“ und Sortierung lesen dies.
 const AFFECTING_STATUSES: &str = "'vulnerable','fix_pending','fixed_installed_reboot_required'";
@@ -132,44 +134,60 @@ const AFFECTING_STATUSES: &str = "'vulnerable','fix_pending','fixed_installed_re
 const MINE_SQL: &str =
     "s.release IN (SELECT os_codename FROM hosts WHERE os_codename IS NOT NULL AND os_codename <> '')";
 
-/// Die EINE Definition der Chips (Quelle, Release) einer CVE: Anzeige (Liste, Detail) und Filter lesen beide dieses
-/// SQL, damit ein Chip, der „gefixt“ zeigt, vom Filter „gefixt“ gefunden wird (und umgekehrt).
+/// Die EINE Definition, welche Zeilen zu den Chips (Quelle, Release) einer CVE gehören: Anzeige (`chips_for`) und Filter
+/// (`chip_filter`) lesen beide dieses SQL, damit ein Chip, der „gefixt“ zeigt, vom Filter „gefixt“ gefunden wird (und
+/// umgekehrt).
 ///
-/// Ein Chip fasst alle Pakete der Quelle/Release zusammen: der ungünstigste Status gewinnt (Rang `SEVERITY_SQL`, bei
+/// Ein Chip fasst alle Pakete der Quelle/Release zusammen: der ungünstigste Status gewinnt (Rang `severity_sql`, bei
 /// Gleichstand das erste Paket alphabetisch). Für Releases, die auf einem Host laufen, zählen nur die Pakete, auf die
 /// sich die Bewertung der Hosts stützt (`host_cve_status.sources`); sonst färbt z. B. `linux-nvidia` den Chip rot,
 /// obwohl der Host `linux` nutzt. Anreicherungsquellen (NVD, CISA KEV) führen Release `*` und haben keinen Chip.
-/// `ids` beschränkt auf die CVEs des Parameters `$1` (Anzeige), `source` auf eine Quelle (Filter); beides nur
-/// Einschränkungen der Menge, nie der Definition. Mengenbasiert statt je CVE korreliert: ~0,2 s statt ~2 s bei 20 000 CVEs.
-fn chips_sql(ids: bool, source: Option<&str>) -> String {
-    let mut s_cond = vec!["s.release <> '*'".to_owned()];
-    if ids {
-        s_cond.push("s.cve_id = ANY($1)".into());
-    }
-    if let Some(src) = source {
-        s_cond.push(format!("s.source = '{src}'"));
-    }
-    let hs_cond = if ids { "WHERE hs.cve_id = ANY($1)" } else { "" };
-    let s_cond = s_cond.join(" AND ");
+/// `s_cond` und `hs_cond` schränken nur die Menge ein, nie die Definition.
+fn chip_rows(s_cond: &str, hs_cond: &str) -> String {
     format!(
-        "SELECT DISTINCT ON (s.cve_id, s.source, s.release) s.cve_id, s.source, s.release, s.package, {EFFECTIVE_STATUS_SQL} AS status, \
-         s.fix_version, s.suites, max(s.updated_at) OVER w AS updated_at, ({MINE_SQL}) AS mine, (count(*) OVER w)::int8 AS packages \
-         FROM cve_source_status s \
+        "FROM cve_source_status s \
          LEFT JOIN (SELECT hs.cve_id, u->>'source' AS source, u->>'release' AS release, array_agg(DISTINCT u->>'package') AS pkgs \
                     FROM host_cve_status hs CROSS JOIN LATERAL jsonb_array_elements(hs.sources) u {hs_cond} GROUP BY 1, 2, 3) ud \
                 ON ud.cve_id = s.cve_id AND ud.source = s.source AND ud.release = s.release \
-         WHERE {s_cond} AND NOT ({MINE_SQL} AND ud.pkgs IS NOT NULL AND NOT (s.package = ANY(ud.pkgs))) \
-         WINDOW w AS (PARTITION BY s.cve_id, s.source, s.release) \
-         ORDER BY s.cve_id, s.source, s.release, {SEVERITY_SQL}, s.package"
+         WHERE s.release <> '*' AND {s_cond} AND NOT ({MINE_SQL} AND ud.pkgs IS NOT NULL AND NOT (s.package = ANY(ud.pkgs)))"
     )
 }
 
-/// Chips der angegebenen CVEs (siehe `chips_sql`), je CVE nach Quelle und Release sortiert.
+/// Condition for `c.id`: the CVE has a chip of this source (in one of the user's releases, unless `all_releases`) that is
+/// `open`, `fixed` or, without a state, any. It runs over the whole table, so it reads only what decides that; building
+/// the chips as they are shown took ten times as long.
+fn chip_filter(source: &str, state: Option<&str>, all_releases: bool) -> String {
+    let rows = chip_rows(&format!("s.source = '{source}'"), "");
+    let scope = if all_releases {
+        String::new()
+    } else {
+        format!(" AND {MINE_SQL}")
+    };
+    let state = match state {
+        None => String::new(),
+        // The two worst ranks: a single such package makes the chip open.
+        Some("open") => format!(" AND ({EFFECTIVE_STATUS_SQL}) IN ('vulnerable','fix_pending')"),
+        // Fixed only if no package of the release is worse.
+        Some(_) => format!(
+            " GROUP BY s.cve_id, s.release HAVING min({}) = 3",
+            severity_sql()
+        ),
+    };
+    format!("c.id IN (SELECT s.cve_id {rows}{scope}{state})")
+}
+
+/// Chips der angegebenen CVEs (siehe `chip_rows`), je CVE nach Quelle und Release sortiert.
 async fn chips_for(st: &AppState, ids: &[String]) -> ApiResult<HashMap<String, Vec<Distro>>> {
-    let rows: Vec<Distro> = sqlx::query_as(&chips_sql(true, None))
-        .bind(ids)
-        .fetch_all(&st.pool)
-        .await?;
+    let sql = format!(
+        "SELECT DISTINCT ON (s.cve_id, s.source, s.release) s.cve_id, s.source, s.release, s.package, {EFFECTIVE_STATUS_SQL} AS status, \
+         s.fix_version, s.suites, max(s.updated_at) OVER w AS updated_at, ({MINE_SQL}) AS mine, (count(*) OVER w)::int8 AS packages \
+         {} \
+         WINDOW w AS (PARTITION BY s.cve_id, s.source, s.release) \
+         ORDER BY s.cve_id, s.source, s.release, {}, s.package",
+        chip_rows("s.cve_id = ANY($1)", "WHERE hs.cve_id = ANY($1)"),
+        severity_sql()
+    );
+    let rows: Vec<Distro> = sqlx::query_as(&sql).bind(ids).fetch_all(&st.pool).await?;
     let mut out: HashMap<String, Vec<Distro>> = HashMap::new();
     for d in rows {
         out.entry(d.cve_id.clone()).or_default().push(d);
@@ -290,15 +308,6 @@ fn build_filter(q: &ListQuery, all_releases: bool, affecting_only: bool) -> ApiR
             "(c.id ILIKE $1 OR c.description ILIKE $1)".into()
         });
     }
-    // Filter und Anzeige benutzen dieselben Chips (`chips_sql`) und denselben Umfang: „meine Releases“ (Standard)
-    // oder „alle“. `statuses` sind feste Texte, nie Nutzereingabe.
-    let scope_cond = if all_releases { "" } else { " AND ch.mine" };
-    let chip_exists = |source: &str, statuses: &str| {
-        format!(
-            "c.id IN (SELECT ch.cve_id FROM ({}) ch WHERE ch.source = '{source}'{statuses}{scope_cond})",
-            chips_sql(false, Some(source))
-        )
-    };
     // Wer gezielt sucht, findet jede CVE; die Einschränkung gilt nur für die ungefilterte Liste.
     if !all_releases && pattern.is_none() {
         // Standardansicht: nur CVEs, die zu deinen Hosts gehören (Eintrag für ein laufendes Release, das nicht
@@ -315,17 +324,14 @@ fn build_filter(q: &ListQuery, all_releases: bool, affecting_only: bool) -> ApiR
             "(w.cve_id IS NOT NULL OR EXISTS (SELECT 1 FROM host_cve_status y WHERE y.cve_id = c.id AND y.status IN ({AFFECTING_STATUSES})))"
         ));
     }
+    // Filter und Anzeige benutzen dieselben Chips (`chip_rows`) und denselben Umfang: „meine Releases“ (Standard)
+    // oder „alle“. Quelle und Zustand sind feste Texte, nie Nutzereingabe.
     if let Some(d) = distro {
-        conds.push(chip_exists(d, ""));
+        conds.push(chip_filter(d, None, all_releases));
     }
     for (source, state) in [("debian", debian_fix), ("ubuntu", ubuntu_fix)] {
-        match state {
-            Some("fixed") => conds.push(chip_exists(source, " AND ch.status = 'fixed'")),
-            Some("open") => conds.push(chip_exists(
-                source,
-                " AND ch.status IN ('vulnerable','fix_pending')",
-            )),
-            _ => {}
+        if state.is_some() {
+            conds.push(chip_filter(source, state, all_releases));
         }
     }
     let filter = if conds.is_empty() {
@@ -357,23 +363,27 @@ pub async fn scope_count(
         ("all", true, false),
         ("affecting", releases_all, true),
     ];
-    for (i, (name, all, aff)) in variants.into_iter().enumerate() {
-        // With the default filters the last count is the same as one of the others.
-        if let Some((same, ..)) = variants[..i].iter().find(|v| (v.1, v.2) == (all, aff)) {
-            let n = out[*same].clone();
-            out.insert(name.into(), n);
-            continue;
-        }
+    // With the default filters or a search two or all of them are the same query, which then runs once.
+    let mut counted: Vec<(String, i64)> = Vec::new();
+    for (name, all, aff) in variants {
         let b = build_filter(&q, all, aff)?;
-        let sql = format!(
-            "SELECT count(*) FROM cves c LEFT JOIN cve_watchlist w ON w.cve_id = c.id {}",
-            b.filter
-        );
-        let mut query = sqlx::query_scalar::<_, i64>(&sql);
-        if let Some(p) = &b.pattern {
-            query = query.bind(p);
-        }
-        out.insert(name.into(), query.fetch_one(&st.pool).await?.into());
+        let known = counted.iter().find(|(filter, _)| *filter == b.filter);
+        let n = if let Some((_, n)) = known {
+            *n
+        } else {
+            let sql = format!(
+                "SELECT count(*) FROM cves c LEFT JOIN cve_watchlist w ON w.cve_id = c.id {}",
+                b.filter
+            );
+            let mut query = sqlx::query_scalar::<_, i64>(&sql);
+            if let Some(p) = &b.pattern {
+                query = query.bind(p);
+            }
+            let n = query.fetch_one(&st.pool).await?;
+            counted.push((b.filter, n));
+            n
+        };
+        out.insert(name.into(), n.into());
     }
     Ok(Json(Value::Object(out)))
 }
