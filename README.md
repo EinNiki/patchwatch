@@ -544,8 +544,9 @@ daher weder benötigt noch eingesetzt; das spart einen Dienst im Betrieb.
 
 Admin-Login mit argon2id, Session-Cookie (`HttpOnly`, `Secure`, `SameSite=Strict`, nur als Hash
 gespeichert), CSRF-Token für alle verändernden Aufrufe, Rate-Limits (Login je IP und Benutzer,
-Reports, allgemeine API), strikte Eingabevalidierung, Body-Limit 4 MB. Server nur über
-VPN/WireGuard oder hinter einem TLS-Reverse-Proxy erreichbar machen; `trust_proxy=true` nur
+Reports, allgemeine API), strikte Eingabevalidierung. Eine Anfrage darf 64 KiB groß sein (Berichte und SBOM-Dateien 8 MiB,
+Prüfergebnisse des Agents 4 MiB) und höchstens 5 Minuten dauern; Endpunkte der Agents prüfen das Token, bevor sie den
+Inhalt lesen. Server nur über VPN/WireGuard oder hinter einem TLS-Reverse-Proxy erreichbar machen; `trust_proxy=true` nur
 setzen, wenn ein vertrauenswürdiger Proxy davorsteht und den echten Client in `X-Forwarded-For` anhängt.
 
 **Ausgehende Proxys:** `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY` werden für Benachrichtigungskanäle und Quellen-Spiegel

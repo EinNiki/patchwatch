@@ -657,7 +657,7 @@ fn every_handler_requires_a_permission_extractor() {
                 continue;
             }
             let key = format!("{module}::{name}");
-            // Konstanten (z. B. Body-Grenzen wie `monitoring::PASSIVE_MAX_BODY`) sind keine Handler.
+            // Konstanten (z. B. Body-Grenzen wie `report::MAX_BODY`) sind keine Handler.
             if name.starts_with(|c: char| c.is_ascii_uppercase()) || exempt.contains(&key.as_str())
             {
                 continue;

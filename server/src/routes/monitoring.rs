@@ -23,8 +23,6 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::time::Duration as StdDuration;
 
-/// Größter Rumpf einer passiven Meldung.
-pub const PASSIVE_MAX_BODY: usize = 64 * 1024;
 const MAX_COMMENT: usize = 500;
 const MAX_MAINTENANCE_DAYS: i64 = 30;
 

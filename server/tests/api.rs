@@ -68,6 +68,63 @@ async fn a_large_request_with_a_wrong_token_still_gets_its_answer(pool: PgPool) 
     }
 }
 
+/// Apart from reports and the like every request is small. Nobody may fill the memory with one, least of all without a login.
+#[sqlx::test(migrations = "./migrations")]
+async fn requests_are_small_unless_the_route_allows_more(pool: PgPool) {
+    let app = router(state(pool.clone(), &[]));
+    let big = "x".repeat(64 * 1024);
+    for route in [
+        "login",
+        "login/mfa",
+        "passkey/login/start",
+        "passkey/login/finish",
+    ] {
+        let uri = format!("/api/v1/auth/{route}");
+        let r = call(
+            &app,
+            Method::POST,
+            &uri,
+            &[],
+            Some(json!({ "username": big })),
+        )
+        .await;
+        assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{uri}");
+    }
+    add_host(&pool, "many-packages", TOKEN).await;
+    let mut rep = report("many-packages", "6.8.0-31.31", "6.8.0-31.31", 0, 0);
+    rep["packages"] = (0..2000)
+        .map(|i| json!({ "name": format!("package-{i}"), "version": "1.0-1" }))
+        .collect();
+    assert!(rep.to_string().len() > 64 * 1024);
+    let auth = bearer(TOKEN);
+    let r = call(
+        &app,
+        Method::POST,
+        "/api/v1/report",
+        &[("authorization", &auth)],
+        Some(rep),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.json);
+}
+
+/// A client that never finishes its request must not occupy the server forever, not even without a login.
+#[tokio::test(start_paused = true)]
+async fn a_request_ends_even_if_its_body_never_does() {
+    let pool = PgPool::connect_lazy("postgres://127.0.0.1/unused").unwrap();
+    let body = futures_util::stream::pending::<std::io::Result<axum::body::Bytes>>();
+    let req = Request::post("/api/v1/auth/login")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from_stream(body))
+        .unwrap();
+    let start = tokio::time::Instant::now();
+    let answer = router(state(pool, &[])).oneshot(req);
+    let answer = tokio::time::timeout(std::time::Duration::from_secs(3600), answer).await;
+    let status = answer.expect("no answer within an hour").unwrap().status();
+    assert_eq!(status, StatusCode::REQUEST_TIMEOUT);
+    assert_eq!(start.elapsed().as_secs(), 300);
+}
+
 fn state(pool: PgPool, env: &'static [(&'static str, &'static str)]) -> AppState {
     let cfg = Config::from_sources(None, &|k| {
         env.iter()

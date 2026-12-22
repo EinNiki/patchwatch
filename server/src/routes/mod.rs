@@ -26,17 +26,24 @@ mod users;
 
 use crate::extract::ClientIp;
 use crate::state::AppState;
-use axum::extract::{Request, State};
+use axum::extract::{DefaultBodyLimit, Request, State};
+use axum::http::StatusCode;
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::{get, post, put};
 use axum::Router;
 use std::time::Duration;
 use tower_http::catch_panic::CatchPanicLayer;
+use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;
 
 use crate::error::ApiError;
 pub use cves::valid_cve_id;
+
+/// Largest body of a request; the few routes that need more have a limit of their own.
+const MAX_BODY: usize = 64 * 1024;
+/// Time until a request is answered, including its body. As long as the longest timeout of an agent.
+const MAX_TIME: Duration = Duration::from_secs(300);
 
 /// Allgemeines Limit je Client-IP für die ganze API.
 async fn api_rate_limit(
@@ -54,20 +61,14 @@ pub fn router(state: AppState) -> Router {
     let api = Router::new()
         .route(
             "/report",
-            post(report::post_report).layer(axum::extract::DefaultBodyLimit::max(report::MAX_BODY)),
+            post(report::post_report).layer(DefaultBodyLimit::max(report::MAX_BODY)),
         )
         .route("/agent/checkin", post(agent::checkin))
         .route(
             "/agent/checks",
-            post(monitoring::agent_checks)
-                .layer(axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024)),
+            post(monitoring::agent_checks).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
         )
-        .route(
-            "/passive",
-            post(monitoring::passive).layer(axum::extract::DefaultBodyLimit::max(
-                monitoring::PASSIVE_MAX_BODY,
-            )),
-        )
+        .route("/passive", post(monitoring::passive))
         .route(
             "/monitoring/services",
             get(monitoring::list).post(monitoring::create),
@@ -161,9 +162,7 @@ pub fn router(state: AppState) -> Router {
             get(auth::avatar_get)
                 .put(auth::avatar_put)
                 .delete(auth::avatar_delete)
-                .layer(axum::extract::DefaultBodyLimit::max(
-                    crate::avatar::MAX_BYTES + 1024,
-                )),
+                .layer(DefaultBodyLimit::max(crate::avatar::MAX_BYTES + 1024)),
         )
         .route("/hosts", get(hosts::list).post(hosts::create))
         .route("/settings/areas", get(areas::get).put(areas::put))
@@ -175,12 +174,11 @@ pub fn router(state: AppState) -> Router {
             put(inventories::put)
                 .patch(inventories::edit)
                 .delete(inventories::remove)
-                .layer(axum::extract::DefaultBodyLimit::max(crate::sbom::MAX_BODY)),
+                .layer(DefaultBodyLimit::max(crate::sbom::MAX_BODY)),
         )
         .route(
             "/agent/inventories/{key}",
-            put(inventories::agent_put)
-                .layer(axum::extract::DefaultBodyLimit::max(crate::sbom::MAX_BODY)),
+            put(inventories::agent_put).layer(DefaultBodyLimit::max(crate::sbom::MAX_BODY)),
         )
         .route("/hosts/request-report", post(hosts::request_report_all))
         .route("/hosts/{id}", get(hosts::detail).delete(hosts::remove))
@@ -203,9 +201,7 @@ pub fn router(state: AppState) -> Router {
         .route("/sbom-worker/claim", post(sbom_jobs::claim))
         .route(
             "/sbom-worker/{id}/result",
-            post(sbom_jobs::result).layer(axum::extract::DefaultBodyLimit::max(
-                sbom_jobs::MAX_RESULT_BODY,
-            )),
+            post(sbom_jobs::result).layer(DefaultBodyLimit::max(sbom_jobs::MAX_RESULT_BODY)),
         )
         .route(
             "/hosts/{id}/cves/{cve}/review",
@@ -263,6 +259,11 @@ pub fn router(state: AppState) -> Router {
             "/feeds/{name}",
             axum::routing::put(feeds::update).delete(feeds::delete),
         )
+        .layer(DefaultBodyLimit::max(MAX_BODY))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            MAX_TIME,
+        ))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             api_rate_limit,

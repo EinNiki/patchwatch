@@ -5,7 +5,7 @@ use crate::state::AppState;
 use axum::body::HttpBody;
 use axum::extract::{ConnectInfo, FromRequest, FromRequestParts, Request};
 use axum::http::request::Parts;
-use axum::http::{header, HeaderMap, Method, StatusCode};
+use axum::http::{header, HeaderMap, Method};
 use axum::response::{IntoResponse, Response};
 use axum::RequestExt;
 use std::future::poll_fn;
@@ -200,9 +200,6 @@ pub fn bearer(headers: &HeaderMap) -> Option<&str> {
     value.strip_prefix("Bearer ")
 }
 
-/// Time to send a body, as long as the longest timeout of an agent. Without a limit a request could be kept open and still
-/// be used after its token was revoked.
-const BODY_TIME: Duration = Duration::from_secs(300);
 /// Time to read the rest of a rejected request.
 const DISCARD_TIME: Duration = Duration::from_secs(10);
 
@@ -223,10 +220,9 @@ where
             .map_err(IntoResponse::into_response);
         let req = Request::from_parts(parts, body);
         match who {
-            Ok(who) => match timeout(BODY_TIME, B::from_request(req, st)).await {
-                Ok(Ok(body)) => Ok(Self(who, body)),
-                Ok(Err(e)) => Err(e.into_response()),
-                Err(_) => Err(StatusCode::REQUEST_TIMEOUT.into_response()),
+            Ok(who) => match B::from_request(req, st).await {
+                Ok(body) => Ok(Self(who, body)),
+                Err(e) => Err(e.into_response()),
             },
             Err(answer) => {
                 let _ = timeout(DISCARD_TIME, discard_body(req)).await;
@@ -306,19 +302,12 @@ impl FromRequestParts<AppState> for ClientIp {
 mod tests {
     use super::*;
     use axum::body::{Body, Bytes};
+    use axum::http::StatusCode;
     use std::convert::Infallible;
     use tokio::time::Instant;
 
-    /// Clients with and without access.
-    struct Known;
+    /// A client without access.
     struct Unknown;
-
-    impl FromRequestParts<AppState> for Known {
-        type Rejection = Infallible;
-        async fn from_request_parts(_: &mut Parts, _: &AppState) -> Result<Self, Infallible> {
-            Ok(Self)
-        }
-    }
 
     impl FromRequestParts<AppState> for Unknown {
         type Rejection = ApiError;
@@ -327,26 +316,21 @@ mod tests {
         }
     }
 
-    /// Sends a body that never ends. Returns the answer and after how many seconds it came.
-    async fn endless<A: FromRequestParts<AppState> + Send>() -> (StatusCode, u64) {
+    #[tokio::test(start_paused = true)]
+    async fn an_endless_body_does_not_help_without_access() {
         let pool = sqlx::PgPool::connect_lazy("postgres://127.0.0.1/unused").unwrap();
         let cfg = crate::config::Config::from_sources(None, &|_| None).unwrap();
         let st = AppState::new(pool, cfg).unwrap();
         let body = futures_util::stream::pending::<Result<Bytes, Infallible>>();
         let req = Request::new(Body::from_stream(body));
         let start = Instant::now();
-        let answer = AuthFirst::<A, Bytes>::from_request(req, &st);
+        let answer = AuthFirst::<Unknown, Bytes>::from_request(req, &st);
         let answer = timeout(Duration::from_secs(3600), answer).await;
         let Err(answer) = answer.expect("no answer within an hour") else {
             panic!("accepted without a complete body");
         };
-        (answer.status(), start.elapsed().as_secs())
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn nobody_can_keep_a_request_open_by_never_finishing_its_body() {
-        assert_eq!(endless::<Unknown>().await, (StatusCode::UNAUTHORIZED, 10));
-        assert_eq!(endless::<Known>().await, (StatusCode::REQUEST_TIMEOUT, 300));
+        assert_eq!(answer.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(start.elapsed().as_secs(), 10);
     }
 
     #[test]
