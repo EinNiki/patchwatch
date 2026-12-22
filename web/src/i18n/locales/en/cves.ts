@@ -74,7 +74,6 @@ export const cves = {
   "cves.feed.storedNone": "Stored in the database: no rows changed",
   "cves.feed.storedOne": "Stored in the database: +{n} row changed",
   "cves.feed.stored": "Stored in the database: +{n} rows changed",
-  "cves.feed.disk": "Temporarily on disk: 0 B",
   "cves.feed.dayRunOne": "{n} run",
   "cves.feed.dayRuns": "{n} runs",
   "cves.feed.dayUnchanged": "{n}× unchanged (304)",

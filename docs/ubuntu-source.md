@@ -165,8 +165,9 @@ erreichbar ist. Das stündliche Blättern der ersten Seiten läuft unabhängig d
   (Standard 30 s) in „Verbinden“, endet er als fehlgeschlagen mit „Zeitüberschreitung beim Verbinden“; spätere Phasen
   deckt der Fortschrittswächter ab (`stall_timeout_secs`). Beim Serverstart werden zurückgebliebene Läufe sofort als
   „unterbrochen“ beendet, im Betrieb nach 120 s ohne Lebenszeichen.
-* **Speicher:** je Release werden die behobenen Kernel-Einträge (einige Zehntausend CVEs) vor dem Speichern im Speicher
-  gehalten, die Datei selbst nie.
+* **Speicher:** weder die Datei noch ihr Inhalt liegt je ganz im Arbeitsspeicher. Die Einträge gehen in kleinen Portionen in
+  temporäre Tabellen der Datenbank und werden am Ende in einem Schritt übernommen. Gemessen mit echten Daten (noble und jammy,
+  34 MB geladen, 715 MB entpackt): höchstens 17 MiB im Server.
 
 ## Messwerte und parallele Abrufe
 
@@ -180,15 +181,14 @@ erreichbar ist. Das stündliche Blättern der ersten Seiten läuft unabhängig d
 
 ## Downloads, Platte und Datenmengen
 
-**Es werden keine Feed-Dateien auf der Platte abgelegt.** Alle Quellen (Debian-Tracker-JSON, Ubuntu-API-Seiten,
-OVAL-`.bz2`) werden im Arbeitsspeicher gelesen bzw. gestreamt: die OVAL-Datei läuft in Chunks über einen Kanal
-durch den bzip2-Dekoder direkt in den XML-Parser, die JSON-Antworten werden als Bytes gepuffert und geparst.
-Es gibt daher weder Temp-Dateien noch einen Cache, der aufgeräumt, mit 0600 angelegt oder in der Größe begrenzt
-werden müsste. Bei Abbruch, Fehler oder Zeitüberschreitung wird der Kanal geschlossen, der Parser endet mit
-Fehler und alle Puffer werden freigegeben; es bleibt nichts Halbes zurück, und in die Datenbank schreibt nur ein
-vollständig geparstes Ergebnis (OVAL: nie Teilergebnisse). Ein Test (`server_sources_never_write_files_for_feed_downloads`)
+**Der Server legt keine Feed-Dateien ab.** Debian-Tracker-JSON, Ubuntu-API-Seiten und OVAL-`.bz2` werden gelesen, während
+sie ankommen: die Stücke laufen über einen Kanal (OVAL zusätzlich durch den bzip2-Dekoder) direkt in den Parser, und was er
+findet, geht in Portionen in temporäre Tabellen der laufenden Transaktion. Es gibt daher weder Temp-Dateien noch einen Cache,
+der aufgeräumt, mit 0600 angelegt oder in der Größe begrenzt werden müsste. Bei Abbruch, Fehler oder Zeitüberschreitung wird
+der Kanal geschlossen, der Parser endet mit Fehler und die Transaktion wird verworfen; übernommen wird nur ein vollständig
+gelesenes Ergebnis. Ein Test (`server_sources_never_write_files_for_feed_downloads`)
 schlägt an, sobald im Servercode Datei-APIs für Downloads auftauchen; wer das ändert, muss Aufräumen, Rechte und
-Größenlimit gleich mitbringen. „Temporär auf Platte“ steht in den Details deshalb immer bei 0 B.
+Größenlimit gleich mitbringen.
 
 **Was „85 MB“ ist:** die *entpackte* Größe des Debian-Tracker-JSON (rund 88 MB je Lauf), nicht die Übertragung.
 Der HTTP-Client entpackt gzip selbst; die Größe auf der Leitung ist für gzip-Antworten nicht messbar, ohne eine

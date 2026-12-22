@@ -83,13 +83,12 @@ test("byte sizes: 0 B, KB, MB with comma, GB", () => {
   assert.equal(byteSize(1.77 * 1024 ** 3), "1,8 GB");
 });
 
-test("transfer lines separate wire, unpacked, database and disk", () => {
+test("transfer lines separate wire, unpacked and database", () => {
   const s = stats({ bytes_wire: 4_928_307, bytes_unpacked: 85 * 1024 * 1024, rows_written: 1204 });
   const t = transferLines({ ...s, day: { runs: 3, not_modified: 1, bytes_wire: 9_000_000, bytes_unpacked: 170 * 1024 * 1024, rows_written: 1300, unmeasured: 0 } } as never).map((l) => l.text);
   assert.equal(t[0], "Übertragen 4,7 MB (entpackt 85 MB)");
   assert.equal(t[1], "Gespeichert in der Datenbank: +1.204 Zeilen geändert");
-  assert.equal(t[2], "Temporär auf Platte: 0 B");
-  assert.equal(t[3], "Letzte 24 Stunden: 3 Läufe · 1× unverändert (304) · übertragen 8,6 MB · entpackt 170 MB · +1.300 Zeilen");
+  assert.equal(t[2], "Letzte 24 Stunden: 3 Läufe · 1× unverändert (304) · übertragen 8,6 MB · entpackt 170 MB · +1.300 Zeilen");
 });
 
 test("a 304 shows zero transferred; unknown wire size is said so, never guessed", () => {

@@ -128,8 +128,7 @@ export function runStatLines(stats: FeedRunStats | undefined, pages: boolean): D
 }
 
 /**
- * Übertragung, Datenbank und Platte je Lauf klar getrennt, dazu die Summe der letzten 24 Stunden.
- * Nur Zahlen; "Temporär auf Platte" ist immer 0 B, weil Downloads gestreamt werden und nie als Datei landen.
+ * Übertragung und Datenbank je Lauf klar getrennt, dazu die Summe der letzten 24 Stunden. Nur Zahlen.
  */
 export function transferLines(stats: FeedRunStats): DetailLine[] {
   const last = stats.last;
@@ -147,7 +146,6 @@ export function transferLines(stats: FeedRunStats): DetailLine[] {
   if (last.rows_written != null) {
     out.push({ key: "stored", tone: "muted", text: last.rows_written === 0 ? tr("cves.feed.storedNone") : tr(last.rows_written === 1 ? "cves.feed.storedOne" : "cves.feed.stored", { n: num(last.rows_written) }) });
   }
-  out.push({ key: "disk", tone: "muted", text: tr("cves.feed.disk") });
   const d = stats.day;
   if (d && d.runs > 0) {
     const bits = [tr(d.runs === 1 ? "cves.feed.dayRunOne" : "cves.feed.dayRuns", { n: d.runs })];
