@@ -1,19 +1,22 @@
 //! Debian Security Tracker (`/tracker/data/json`, ca. 87 MB entpackt, 14 MB gzip).
 //! Liefert keinen ETag, aber `Last-Modified` (geprüft); `If-Modified-Since` ergibt bei Unverändertem 304.
-//! Geparst wird streamend, jeweils ein Quellpaket; alle Softwarepakete werden berücksichtigt.
+//! Geparst wird schon während des Ladens, jeweils ein CVE; alle Softwarepakete werden berücksichtigt.
 
-use super::http::{self, header_str, Limits};
+use super::http::{self, header_str, Answer, Limits};
+use super::stream::{self, Emit};
 use super::{
     is_cve_id, truncate, valid_source_package, valid_version, CveSource, Entry, FeedError,
     FeedState, FetchCtx, FetchOutcome, Record, SourceStatus,
 };
 use crate::config::CveConfig;
 use async_trait::async_trait;
-use serde::de::{Deserializer, IgnoredAny, MapAccess, Visitor};
+use reqwest::header::{HeaderValue, IF_MODIFIED_SINCE};
+use serde::de::{DeserializeSeed, Deserializer, Error, IgnoredAny, MapAccess, Visitor};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fmt;
+use std::io::{BufReader, Read};
 use std::time::Duration;
 
 pub struct Debian {
@@ -107,95 +110,151 @@ fn urgency_rank(u: &str) -> u8 {
     }
 }
 
-struct Parsed {
-    records: Vec<Record>,
-    saw_linux: bool,
+/// Everything the tracker says about one CVE in one source package.
+fn record(cve_id: String, package: &str, c: DebCve) -> Record {
+    let mut best = (0, None::<String>);
+    let entries = c
+        .releases
+        .iter()
+        .map(|(rel, r)| {
+            let (status, fix_version) = map_status(r);
+            if let Some(u) = r.urgency.as_deref() {
+                if urgency_rank(u) > best.0 {
+                    best = (urgency_rank(u), Some(u.to_owned()));
+                }
+            }
+            let mut raw = json!({ "status": r.status, "fixed_version": r.fixed_version, "urgency": r.urgency });
+            if let Some(su) = suites(r) {
+                raw["suites"] = su;
+            }
+            Entry {
+                release: rel.clone(),
+                package: package.to_owned(),
+                status,
+                fix_version,
+                raw,
+            }
+        })
+        .collect();
+    Record {
+        cve_id,
+        description: c
+            .description
+            .as_deref()
+            .map(|d| truncate(d.trim(), 2000))
+            .filter(|d| !d.is_empty()),
+        priority: best.1,
+        entries,
+        ..Record::default()
+    }
 }
 
-struct RootVisitor;
+/// The whole file: package -> CVE -> details. The value says whether the package `linux` has any entries.
+struct Root<'a>(Emit<'a>);
 
-impl<'de> Visitor<'de> for RootVisitor {
-    type Value = Parsed;
+impl<'de> Visitor<'de> for Root<'_> {
+    type Value = bool;
 
     fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str("ein Objekt Paket -> CVE -> Details")
     }
 
-    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Parsed, A::Error> {
-        let mut out = Parsed {
-            records: Vec::new(),
-            saw_linux: false,
-        };
-        while let Some(pkg) = map.next_key::<String>()? {
-            if !valid_source_package(&pkg) {
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<bool, A::Error> {
+        let mut saw_linux = false;
+        while let Some(name) = map.next_key::<String>()? {
+            if !valid_source_package(&name) {
                 map.next_value::<IgnoredAny>()?;
                 continue;
             }
-            let cves: BTreeMap<String, DebCve> = map.next_value()?;
-            out.saw_linux |= pkg == "linux" && !cves.is_empty();
-            for (id, c) in cves {
-                if !is_cve_id(&id) {
-                    continue; // z. B. "TEMP-0000000-…"
-                }
-                let mut best = (0, None::<String>);
-                let entries = c
-                    .releases
-                    .iter()
-                    .map(|(rel, r)| {
-                        let (status, fix_version) = map_status(r);
-                        if let Some(u) = r.urgency.as_deref() {
-                            if urgency_rank(u) > best.0 {
-                                best = (urgency_rank(u), Some(u.to_owned()));
-                            }
-                        }
-                        Entry {
-                            release: rel.clone(),
-                            package: pkg.clone(),
-                            status,
-                            fix_version,
-                            raw: {
-                                let mut raw = json!({ "status": r.status, "fixed_version": r.fixed_version, "urgency": r.urgency });
-                                if let Some(su) = suites(r) {
-                                    raw["suites"] = su;
-                                }
-                                raw
-                            },
-                        }
-                    })
-                    .collect();
-                out.records.push(Record {
-                    cve_id: id,
-                    description: c
-                        .description
-                        .as_deref()
-                        .map(|d| truncate(d.trim(), 2000))
-                        .filter(|d| !d.is_empty()),
-                    priority: best.1,
-                    entries,
-                    ..Record::default()
-                });
+            let emit = &mut *self.0;
+            let found = map.next_value_seed(Package { name: &name, emit })?;
+            saw_linux |= found && name == "linux";
+        }
+        Ok(saw_linux)
+    }
+}
+
+/// One source package: CVE -> details. The value says whether it has any entries.
+struct Package<'a> {
+    name: &'a str,
+    emit: Emit<'a>,
+}
+
+impl<'de> DeserializeSeed<'de> for Package<'_> {
+    type Value = bool;
+
+    fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<bool, D::Error> {
+        d.deserialize_map(self)
+    }
+}
+
+impl<'de> Visitor<'de> for Package<'_> {
+    type Value = bool;
+
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("ein Objekt CVE -> Details")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<bool, A::Error> {
+        let mut found = false;
+        while let Some((id, cve)) = map.next_entry::<String, DebCve>()? {
+            found = true;
+            // z. B. "TEMP-0000000-…" überspringen
+            if is_cve_id(&id) {
+                (self.emit)(record(id, self.name, cve)).map_err(A::Error::custom)?;
             }
         }
-        Ok(out)
+        Ok(found)
     }
 }
 
-impl<'de> Deserialize<'de> for Parsed {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        d.deserialize_map(RootVisitor)
-    }
-}
-
-pub fn parse(bytes: &[u8]) -> Result<Vec<Record>, FeedError> {
-    let parsed: Parsed =
-        serde_json::from_slice(bytes).map_err(|e| FeedError::Format(e.to_string()))?;
+/// Reads the file from beginning to end. What `emit` has received counts only if this succeeds.
+fn parse(input: impl Read, emit: Emit) -> Result<(), FeedError> {
+    let mut de = serde_json::Deserializer::from_reader(BufReader::with_capacity(64 * 1024, input));
+    let saw_linux = de
+        .deserialize_map(Root(emit))
+        .and_then(|found| de.end().map(|()| found))
+        .map_err(|e| FeedError::Format(e.to_string()))?;
     // Ohne `linux`-Eintrag hat sich das Format geändert; nicht stillschweigend alles als "weg" werten.
-    if !parsed.saw_linux {
+    if !saw_linux {
         return Err(FeedError::Format(
             "kein Eintrag für das Quellpaket `linux`".into(),
         ));
     }
-    Ok(parsed.records)
+    Ok(())
+}
+
+impl Debian {
+    /// One attempt to load the file. If it fails, its part of the staging area does not count.
+    async fn load(
+        &self,
+        client: &reqwest::Client,
+        state: &FeedState,
+        ctx: &FetchCtx,
+    ) -> Result<FetchOutcome, FeedError> {
+        let mut req = client.get(&self.url);
+        if let Some(Ok(date)) = state.last_modified.as_deref().map(HeaderValue::from_str) {
+            req = req.header(IF_MODIFIED_SINCE, date);
+        }
+        let body = match http::open(req, self.lim).await? {
+            Answer::NotModified(_) => return Ok(FetchOutcome::NotModified),
+            Answer::Data(body) => body,
+        };
+        let last_modified = header_str(body.headers(), "last-modified");
+        let mut part = ctx.stage.part().await?;
+        stream::import(body, &mut part, &ctx.progress, |input, out| {
+            parse(input, &mut |r| out.push(r))
+        })
+        .await?;
+        part.keep().await;
+        Ok(FetchOutcome::Records {
+            records: Vec::new(),
+            state: FeedState {
+                last_modified,
+                ..state.clone()
+            },
+        })
+    }
 }
 
 #[async_trait]
@@ -208,34 +267,25 @@ impl CveSource for Debian {
         &self,
         client: &reqwest::Client,
         state: &FeedState,
-        _ctx: &FetchCtx,
+        ctx: &FetchCtx,
     ) -> Result<FetchOutcome, FeedError> {
-        let mut extra = Vec::new();
-        if let Some(lm) = state.last_modified.as_deref() {
-            extra.push(("if-modified-since", lm));
-        }
-        let f = http::get(client, &self.url, &extra, self.lim).await?;
-        if f.status == 304 {
-            return Ok(FetchOutcome::NotModified);
-        }
-        // Parsen ist CPU-lastig (ca. 87 MB), daher nicht auf dem Async-Executor.
-        let body = f.body;
-        let records = tokio::task::spawn_blocking(move || parse(&body))
-            .await
-            .map_err(|e| FeedError::Format(format!("Parser abgebrochen: {e}")))??;
-        Ok(FetchOutcome::Records {
-            records,
-            state: FeedState {
-                last_modified: header_str(&f.headers, "last-modified"),
-                ..state.clone()
-            },
-        })
+        http::retry(self.lim, || self.load(client, state, ctx)).await
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// All records of a file, or the error.
+    fn parse(bytes: &[u8]) -> Result<Vec<Record>, FeedError> {
+        let mut records = Vec::new();
+        super::parse(bytes, &mut |r| {
+            records.push(r);
+            Ok(())
+        })?;
+        Ok(records)
+    }
 
     fn parsed() -> Vec<Record> {
         parse(include_bytes!(

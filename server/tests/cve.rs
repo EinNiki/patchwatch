@@ -1765,6 +1765,42 @@ async fn watchlist_cve_is_fetched_individually(pool: PgPool) {
     );
 }
 
+/// A watched CVE that the run has already delivered, from the list or from a data file, is not requested once more.
+#[sqlx::test(migrations = "./migrations")]
+async fn a_watched_cve_is_not_fetched_twice(pool: PgPool) {
+    let mock: Shared = Arc::default();
+    let base = start_mock(mock.clone()).await;
+    let oval = oval_xml(
+        "noble",
+        &[("CVE-2026-20001", &[("linux", "6.8.0-20.20")], false)],
+    );
+    set_oval(&mock, "noble", &oval, "\"v1\"");
+    mock.lock().unwrap().ubuntu = vec![ubuntu_cve(
+        "CVE-2026-20002",
+        Utc::now() - Duration::hours(1),
+        &[("noble", "needed", "")],
+    )];
+    let st = setup_hybrid(pool.clone(), &base, "ubuntu_bulk_releases = [\"noble\"]").await;
+    for id in ["CVE-2026-20001", "CVE-2026-20002", "CVE-2026-20003"] {
+        for sql in [
+            "INSERT INTO cves (id) VALUES ($1)",
+            "INSERT INTO cve_watchlist (cve_id) VALUES ($1)",
+        ] {
+            sqlx::query(sql).bind(id).execute(&pool).await.unwrap();
+        }
+    }
+    refresh::refresh_all(&st).await;
+    let single: Vec<String> = mock
+        .lock()
+        .unwrap()
+        .log
+        .iter()
+        .filter(|l| l.starts_with("ubuntu single "))
+        .cloned()
+        .collect();
+    assert_eq!(single, ["ubuntu single CVE-2026-20003"]);
+}
+
 /// Debian trixie: Last-Modified wird genutzt, bei 304 passiert nichts; echte Tracker-Daten.
 #[sqlx::test(migrations = "./migrations")]
 async fn debian_trixie_uses_if_modified_since(pool: PgPool) {
@@ -4817,6 +4853,68 @@ async fn hybrid_switch_closes_the_gap_without_losing_entries(pool: PgPool) {
     );
 }
 
+/// A failed run stores no data, so its progress must not count either: otherwise the next run would continue behind pages
+/// whose CVEs were never stored, and they would be missing for good.
+#[sqlx::test(migrations = "./migrations")]
+async fn hybrid_failed_run_leaves_no_gap_in_the_list(pool: PgPool) {
+    let mock: Shared = Arc::default();
+    let base = start_mock(mock.clone()).await;
+    let oval = oval_xml(
+        "noble",
+        &[("CVE-2026-20001", &[("linux", "6.8.0-20.20")], false)],
+    );
+    set_oval(&mock, "noble", &oval, "\"v1\"");
+    let newest = Utc::now() - Duration::minutes(10);
+    let known = ubuntu_batch(9, 1, newest - Duration::hours(1));
+    mock.lock().unwrap().ubuntu = known.clone();
+    let st = setup_hybrid(pool.clone(), &base, "ubuntu_bulk_releases = [\"noble\"]").await;
+    let first = refresh::refresh_all(&st).await;
+    assert!(
+        matches!(first[0].1, Outcome::Updated { .. }),
+        "{:?}",
+        first[0].1
+    );
+
+    // The data files are too old and unavailable, and the list breaks off after its first page: a failed run.
+    make_bulk_due(&pool).await;
+    sqlx::query(
+        "UPDATE feed_state SET bulk = jsonb_set(bulk, '{releases,noble,verified_at}', '\"2026-01-01T00:00:00Z\"') \
+         WHERE source = 'ubuntu'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    {
+        let mut m = mock.lock().unwrap();
+        m.oval.values_mut().for_each(|f| f.status = Some(503));
+        m.ubuntu = ubuntu_batch(1, 30, newest);
+        m.ubuntu.extend(known);
+        m.ubuntu_fail_offset = Some(20);
+    }
+    let failed = refresh::refresh_all(&st).await;
+    assert!(
+        matches!(failed[0].1, Outcome::Failed(_)),
+        "{:?}",
+        failed[0].1
+    );
+    let stored =
+        "SELECT count(DISTINCT cve_id) FROM cve_source_status WHERE cve_id LIKE 'CVE-2026-1%'";
+    assert_eq!(count(&pool, stored).await, 0, "nothing stored");
+
+    {
+        let mut m = mock.lock().unwrap();
+        m.oval.values_mut().for_each(|f| f.status = None);
+        m.ubuntu_fail_offset = None;
+    }
+    let last = refresh::refresh_all(&st).await;
+    assert!(
+        matches!(last[0].1, Outcome::Updated { .. }),
+        "{:?}",
+        last[0].1
+    );
+    assert_eq!(count(&pool, stored).await, 30, "every CVE of the list");
+}
+
 /// Der Erstimport beginnt mit der ersten Seite, ohne relevante Releases ist die Quelle sofort vollständig.
 #[sqlx::test(migrations = "./migrations")]
 async fn hybrid_initial_import_ends_complete(pool: PgPool) {
@@ -5992,10 +6090,15 @@ fn rec(id: &str, updated: Option<chrono::DateTime<Utc>>) -> patchwatch_server::c
 }
 
 async fn import(pool: &PgPool, source: &str, recs: &[patchwatch_server::cve::Record]) {
-    let mut c = pool.acquire().await.unwrap();
-    patchwatch_server::cve::ingest::ingest(&mut c, source, recs)
+    let stage = patchwatch_server::cve::stage::Stage::new(pool.clone());
+    stage.put_all(recs).await.unwrap();
+    let (mut conn, parts) = stage.take().await.unwrap();
+    let mut tx = sqlx::Connection::begin(&mut conn).await.unwrap();
+    patchwatch_server::cve::ingest::apply(&mut tx, &parts, source, source, true)
         .await
         .unwrap();
+    tx.commit().await.unwrap();
+    sqlx::Connection::close(conn).await.unwrap();
 }
 
 async fn updated_of(app: &Router, h: &[(String, String)], id: &str) -> Value {

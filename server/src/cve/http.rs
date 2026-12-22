@@ -1,7 +1,10 @@
+use super::runs::{self, Phase};
 use super::FeedError;
+use axum::body::Bytes;
 use reqwest::header::{HeaderMap, HeaderValue};
-use reqwest::{Client, RequestBuilder, StatusCode};
-use std::time::Duration;
+use reqwest::{Client, RequestBuilder, Response, StatusCode};
+use std::future::Future;
+use std::time::{Duration, Instant};
 
 pub struct Fetched {
     pub status: u16,
@@ -62,35 +65,67 @@ fn retryable(e: &FeedError) -> bool {
     matches!(e, FeedError::Network(_) | FeedError::Throttled { .. })
 }
 
-async fn once(req: RequestBuilder, lim: Limits) -> Result<Fetched, FeedError> {
-    use crate::cve::runs::{report_bytes, report_phase, report_request, Phase};
-    report_phase(Phase::Connect);
-    let started = std::time::Instant::now();
-    let mut resp = match req.timeout(lim.timeout).send().await {
+/// Overrides the total time limit of the shared client. How long a transfer may take is up to [`Body`].
+const NO_TIMEOUT: Duration = Duration::from_secs(24 * 3600);
+
+/// What a server answered to a (conditional) request.
+pub enum Answer {
+    NotModified(HeaderMap),
+    Data(Body),
+}
+
+/// The body of an answer, read piece by piece and never beyond the size limit.
+pub struct Body {
+    resp: Response,
+    started: Instant,
+    max_bytes: u64,
+    /// How long the run may still wait for the server. The time between two pieces does not count, because it is spent
+    /// on parsing and storing: a slow database must not look like a slow source.
+    left: Duration,
+    got: u64,
+    /// HTTP status for the statistics of the run, 0 after a network error.
+    status: u16,
+    /// The file itself is compressed (bzip2), so the pieces are exactly what was transferred.
+    pub raw: bool,
+}
+
+/// Waits for the server, but no longer than the rest of the time limit.
+async fn within<T>(
+    left: &mut Duration,
+    fut: impl Future<Output = reqwest::Result<T>>,
+) -> Result<T, FeedError> {
+    let begin = Instant::now();
+    let res = tokio::time::timeout(*left, fut).await;
+    *left = left.saturating_sub(begin.elapsed());
+    match res {
+        Ok(r) => r.map_err(|e| FeedError::Network(e.without_url().to_string())),
+        Err(_) => Err(FeedError::Network("Zeitüberschreitung".into())),
+    }
+}
+
+/// Sends a request and checks the answer. The body follows with [`Body::chunk`].
+pub async fn open(req: RequestBuilder, lim: Limits) -> Result<Answer, FeedError> {
+    runs::report_phase(Phase::Connect);
+    let started = Instant::now();
+    let mut left = lim.timeout;
+    let resp = match within(&mut left, req.timeout(NO_TIMEOUT).send()).await {
         Ok(r) => r,
         Err(e) => {
-            report_request(0, 0, started);
-            return Err(FeedError::Network(e.without_url().to_string()));
+            runs::report_request(0, 0, started);
+            return Err(e);
         }
     };
     let status = resp.status();
+    let code = status.as_u16();
     if status == StatusCode::NOT_MODIFIED {
-        report_request(304, 0, started);
-        return Ok(Fetched {
-            status: 304,
-            headers: resp.headers().clone(),
-            body: Vec::new(),
-        });
+        runs::report_request(code, 0, started);
+        return Ok(Answer::NotModified(resp.headers().clone()));
     }
     if !status.is_success() {
-        let code = status.as_u16();
-        report_request(code, 0, started);
+        runs::report_request(code, 0, started);
         if code == 429 || code >= 500 {
-            let retry_after = resp
-                .headers()
-                .get(reqwest::header::RETRY_AFTER)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| parse_retry_after(v, chrono::Utc::now(), lim.retry_after_cap));
+            let retry_after = header_str(resp.headers(), "retry-after")
+                .and_then(|v| parse_retry_after(&v, chrono::Utc::now(), lim.retry_after_cap));
             return Err(FeedError::Throttled {
                 status: code,
                 retry_after,
@@ -101,64 +136,111 @@ async fn once(req: RequestBuilder, lim: Limits) -> Result<Fetched, FeedError> {
     if resp.content_length().is_some_and(|n| n > lim.max_bytes) {
         return Err(FeedError::TooLarge(lim.max_bytes));
     }
-    let headers = resp.headers().clone();
-    report_phase(Phase::Download);
-    let mut body = Vec::new();
-    let mut got: u64 = 0;
-    // Chunkweise lesen und hart begrenzen (auch nach dem Entpacken von gzip).
-    loop {
-        let chunk = match resp.chunk().await {
+    runs::report_phase(Phase::Download);
+    Ok(Answer::Data(Body {
+        resp,
+        started,
+        max_bytes: lim.max_bytes,
+        left,
+        got: 0,
+        status: code,
+        raw: false,
+    }))
+}
+
+impl Body {
+    pub fn headers(&self) -> &HeaderMap {
+        self.resp.headers()
+    }
+
+    /// The next piece, `None` at the end. The size limit applies to the unpacked data (gzip).
+    pub async fn chunk(&mut self) -> Result<Option<Bytes>, FeedError> {
+        let chunk = match within(&mut self.left, self.resp.chunk()).await {
             Ok(Some(c)) => c,
-            Ok(None) => break,
+            Ok(None) => return Ok(None),
             Err(e) => {
-                report_request(0, got, started);
-                return Err(FeedError::Network(e.without_url().to_string()));
+                self.status = 0;
+                return Err(e);
             }
         };
-        if body.len() as u64 + chunk.len() as u64 > lim.max_bytes {
-            report_request(status.as_u16(), got, started);
-            return Err(FeedError::TooLarge(lim.max_bytes));
+        let n = chunk.len() as u64;
+        if self.got + n > self.max_bytes {
+            return Err(FeedError::TooLarge(self.max_bytes));
         }
-        got += chunk.len() as u64;
-        report_bytes(chunk.len() as u64);
-        // reqwest entpackt gzip selbst: gezählt wird, was der Parser sieht; die Übertragungsmenge ist hier nicht messbar.
-        crate::cve::runs::report_unpacked(chunk.len() as u64);
-        crate::cve::runs::report_wire_unknown();
+        self.got += n;
+        runs::report_bytes(n);
+        if self.raw {
+            runs::report_wire(n);
+        } else {
+            // reqwest entpackt gzip selbst: gezählt wird, was der Parser sieht; die Übertragungsmenge ist hier nicht messbar.
+            runs::report_unpacked(n);
+            runs::report_wire_unknown();
+        }
+        Ok(Some(chunk))
+    }
+}
+
+impl Drop for Body {
+    /// However reading ended, the request shows up once in the statistics of the run.
+    fn drop(&mut self) {
+        runs::report_request(self.status, self.got, self.started);
+    }
+}
+
+async fn once(req: RequestBuilder, lim: Limits) -> Result<Fetched, FeedError> {
+    let mut resp = match open(req, lim).await? {
+        Answer::NotModified(headers) => {
+            return Ok(Fetched {
+                status: 304,
+                headers,
+                body: Vec::new(),
+            })
+        }
+        Answer::Data(b) => b,
+    };
+    let mut body = Vec::new();
+    while let Some(chunk) = resp.chunk().await? {
         body.extend_from_slice(&chunk);
     }
-    report_request(status.as_u16(), got, started);
     // Ab hier wird ausgewertet, bis der Adapter seine Records liefert.
-    report_phase(Phase::Parse);
+    runs::report_phase(Phase::Parse);
     Ok(Fetched {
-        status: status.as_u16(),
-        headers,
+        status: resp.status,
+        headers: resp.headers().clone(),
         body,
     })
 }
 
-/// Führt die Anfrage mit Retry (Backoff + Jitter) bei Netzwerkfehlern, 429 und 5xx aus.
-pub async fn execute(make: impl Fn() -> RequestBuilder, lim: Limits) -> Result<Fetched, FeedError> {
+/// Wiederholt einen Versuch (Backoff + Jitter) bei Netzwerkfehlern, 429 und 5xx.
+pub async fn retry<T, F>(lim: Limits, mut attempt: impl FnMut() -> F) -> Result<T, FeedError>
+where
+    F: Future<Output = Result<T, FeedError>>,
+{
     let mut last = FeedError::Network("kein Versuch".into());
-    for attempt in 0..lim.attempts.max(1) {
-        if attempt > 0 {
+    for n in 0..lim.attempts.max(1) {
+        if n > 0 {
             // Die Gegenseite bestimmt die Pause, wenn sie eine nennt; sonst exponentiell mit Jitter. Beides gedeckelt.
             let wait = match &last {
                 FeedError::Throttled {
                     retry_after: Some(d),
                     ..
                 } => *d,
-                _ => backoff(lim.base_delay, attempt - 1),
+                _ => backoff(lim.base_delay, n - 1),
             };
-            crate::cve::runs::report_retry();
-            crate::cve::runs::wait(wait.min(lim.retry_after_cap)).await;
+            runs::report_retry();
+            runs::wait(wait.min(lim.retry_after_cap)).await;
         }
-        match once(make(), lim).await {
-            Ok(f) => return Ok(f),
+        match attempt().await {
             Err(e) if retryable(&e) => last = e,
-            Err(e) => return Err(e),
+            done => return done,
         }
     }
     Err(last)
+}
+
+/// Führt die Anfrage mit Wiederholungen aus und liest die ganze Antwort.
+pub async fn execute(make: impl Fn() -> RequestBuilder, lim: Limits) -> Result<Fetched, FeedError> {
+    retry(lim, || once(make(), lim)).await
 }
 
 pub async fn get(
@@ -198,6 +280,68 @@ pub fn header_str(h: &HeaderMap, name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Answers one request with these pieces (pause in ms before each) and then stays silent without hanging up.
+    fn serve(announced: usize, pieces: Vec<(u64, &'static str)>) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let _ = sock.read(&mut [0u8; 4096]);
+            let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {announced}\r\n\r\n");
+            let _ = sock.write_all(head.as_bytes());
+            for (pause, text) in pieces {
+                std::thread::sleep(Duration::from_millis(pause));
+                if sock.write_all(text.as_bytes()).is_err() {
+                    return;
+                }
+            }
+            std::thread::sleep(Duration::from_secs(10));
+        });
+        url
+    }
+
+    /// Reads everything with a time limit of 400 ms and a break of `pause_ms` after each piece.
+    async fn read(url: &str, pause_ms: u64) -> Result<String, FeedError> {
+        let lim = Limits {
+            max_bytes: 1000,
+            timeout: Duration::from_millis(400),
+            attempts: 1,
+            base_delay: Duration::ZERO,
+            retry_after_cap: Duration::ZERO,
+        };
+        let Answer::Data(mut body) = open(Client::new().get(url), lim).await? else {
+            panic!("304 without a condition");
+        };
+        let mut all = Vec::new();
+        while let Some(chunk) = body.chunk().await? {
+            all.extend_from_slice(&chunk);
+            tokio::time::sleep(Duration::from_millis(pause_ms)).await;
+        }
+        Ok(String::from_utf8(all).unwrap())
+    }
+
+    /// While the data is being stored, the source does not have to answer. A slow database is not a slow source.
+    #[tokio::test]
+    async fn time_between_two_pieces_does_not_count_towards_the_limit() {
+        let url = serve(11, vec![(0, "first "), (50, "piece")]);
+        assert_eq!(read(&url, 600).await.unwrap(), "first piece");
+    }
+
+    /// The limit applies to the whole transfer. With a limit per piece a trickling server could hold a run forever.
+    #[tokio::test]
+    async fn a_silent_or_trickling_server_runs_into_the_limit() {
+        for (what, pieces) in [
+            ("silent", vec![(0, "first")]),
+            ("trickling", vec![(50, "x"); 100]),
+        ] {
+            let started = Instant::now();
+            let res = read(&serve(1000, pieces), 0).await;
+            assert!(matches!(res, Err(FeedError::Network(_))), "{what}: {res:?}");
+            assert!(started.elapsed() < Duration::from_secs(3), "{what}");
+        }
+    }
 
     #[test]
     fn backoff_doubles() {

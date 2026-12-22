@@ -1,18 +1,23 @@
 //! Massendaten für Ubuntu: Canonical-OVAL-Dateien je Release (`com.ubuntu.<release>.cve.oval.xml.bz2`).
 //!
 //! Die Dateien sind 5 bis 13 MB groß (entpackt rund 240 MB). Sie werden gestreamt geladen, gestreamt entpackt und
-//! gestreamt geparst; nie liegt die ganze Datei im Speicher. Übernommen werden **nur behobene Kernel-Einträge**
+//! gestreamt geparst, und die Einträge gehen in kleinen Portionen an die Datenbank (siehe [`super::stream`]); nie liegt
+//! die ganze Datei oder ihr ganzes Ergebnis im Speicher. Übernommen werden **nur behobene Kernel-Einträge**
 //! ("kernel 'linux' in noble was vulnerable but has been fixed (note: '6.8.0-100.100')"). Offene Einträge der Datei
 //! ("Kernel X läuft", ohne Fixkriterium) unterscheiden nicht zwischen needed, pending und ignored und sind für einige
 //! Varianten falsch; fehlende Einträge sind mehrdeutig (nicht betroffen oder unbekannt). Beides wird nicht gespeichert:
 //! fehlende Information bedeutet "unbekannt" (siehe docs/ubuntu-source.md).
 
-use super::http::{parse_retry_after, RETRY_AFTER_CAP};
-use super::{BulkRelease, Entry, FeedError, Heartbeat, Record, SourceStatus};
+use super::http::{self, header_str, Answer, Limits, RETRY_AFTER_CAP};
+use super::stream::{self, Emit};
+use super::{BulkRelease, Entry, FeedError, FetchCtx, Record, SourceStatus};
 use chrono::{DateTime, NaiveDate, Utc};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
+use reqwest::header::{IF_MODIFIED_SINCE, IF_NONE_MATCH};
 use std::io::{self, BufReader, Read};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// Grenzen und Ziel eines Imports.
@@ -30,8 +35,9 @@ pub struct OvalParams {
 pub enum Imported {
     /// 304: die Datei hat sich nicht geändert, der gespeicherte Stand bleibt gültig.
     NotModified,
+    /// New content; its records are in the staging area of the run ([`FetchCtx::stage`]).
     Data {
-        records: Vec<Record>,
+        records: usize,
         etag: Option<String>,
         last_modified: Option<String>,
         /// Größe der komprimierten Datei.
@@ -82,34 +88,6 @@ impl<R: Read> Read for Capped<R> {
     }
 }
 
-/// Liest die vom asynchronen Download gelieferten Blöcke als `Read` (für den blockierenden Parser).
-struct ChannelRead {
-    rx: tokio::sync::mpsc::Receiver<io::Result<Vec<u8>>>,
-    cur: Vec<u8>,
-    pos: usize,
-}
-
-impl Read for ChannelRead {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        loop {
-            if self.pos < self.cur.len() {
-                let n = buf.len().min(self.cur.len() - self.pos);
-                buf[..n].copy_from_slice(&self.cur[self.pos..self.pos + n]);
-                self.pos += n;
-                return Ok(n);
-            }
-            match self.rx.blocking_recv() {
-                Some(Ok(chunk)) => {
-                    self.cur = chunk;
-                    self.pos = 0;
-                }
-                Some(Err(e)) => return Err(e),
-                None => return Ok(0),
-            }
-        }
-    }
-}
-
 /// Fixversion und Paketname aus einem Kriterium wie
 /// `'linux-aws' kernel in noble was vulnerable but has been fixed (note: '6.8.0-1046.49').`
 fn fixed_kernel(comment: &str, release: &str) -> Option<(String, String)> {
@@ -142,32 +120,31 @@ fn attr(e: &BytesStart<'_>, name: &[u8]) -> Option<String> {
 /// Zählt die gelesenen (entpackten) Bytes.
 struct CountRead<R> {
     inner: R,
-    n: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    n: Arc<AtomicU64>,
 }
 
 impl<R: Read> Read for CountRead<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let k = self.inner.read(buf)?;
-        self.n
-            .fetch_add(k as u64, std::sync::atomic::Ordering::Relaxed);
+        self.n.fetch_add(k as u64, Ordering::Relaxed);
         Ok(k)
     }
 }
 
 /// Parst eine `cve.oval.xml` eines Releases gestreamt. Fehler (Abschnitt fehlt, kaputtes XML, abgeschnittene oder
-/// zu große Datei) ergeben `Err`; es werden nie Teilergebnisse geliefert.
-pub fn parse_cve_oval<R: Read>(
+/// zu große Datei) ergeben `Err`; was `emit` bis dahin bekommen hat, zählt dann nicht.
+fn parse_cve_oval<R: Read>(
     input: R,
     release: &str,
     max_xml_bytes: u64,
-) -> Result<Vec<Record>, FeedError> {
+    emit: Emit,
+) -> Result<(), FeedError> {
     let capped = Capped {
         inner: input,
         left: max_xml_bytes,
     };
     let mut reader = Reader::from_reader(BufReader::with_capacity(64 * 1024, capped));
     let mut buf = Vec::new();
-    let mut records: Vec<Record> = Vec::new();
     let (mut saw_definitions, mut saw_end) = (false, false);
     let mut in_def = false;
     let mut in_desc = false;
@@ -252,14 +229,14 @@ pub fn parse_cve_oval<R: Read>(
                     entries.dedup_by(|a, b| a.package == b.package);
                     let id = cve_id.take().filter(|i| super::is_cve_id(i));
                     if let (Some(cve_id), false) = (id, entries.is_empty()) {
-                        records.push(Record {
+                        emit(Record {
                             cve_id,
                             description: Some(desc.trim().to_owned()).filter(|d| !d.is_empty()),
                             priority: priority.take().map(|p| p.to_lowercase()),
                             published_at: public.take().and_then(|p| parse_public(&p)),
                             updated_at: None,
                             entries,
-                        });
+                        })?;
                     }
                 }
                 _ => {}
@@ -274,7 +251,7 @@ pub fn parse_cve_oval<R: Read>(
             "OVAL-Datei unvollständig (kein </definitions>)".into(),
         ));
     }
-    Ok(records)
+    Ok(())
 }
 
 fn parse_public(p: &str) -> Option<DateTime<Utc>> {
@@ -291,20 +268,14 @@ pub async fn import_release(
     release: &str,
     prev: &BulkRelease,
     p: &OvalParams,
-    beat: &Heartbeat,
+    ctx: &FetchCtx,
 ) -> Result<Imported, FeedError> {
     if !valid_release(release) {
         return Err(FeedError::Format(format!(
             "ungültiger Release-Name {release:?}"
         )));
     }
-    let url = file_url(&p.base_url, release);
-    match tokio::time::timeout(
-        p.timeout,
-        import_inner(client, release, &url, prev, p, beat),
-    )
-    .await
-    {
+    match tokio::time::timeout(p.timeout, import_inner(client, release, prev, p, ctx)).await {
         Ok(r) => r,
         Err(_) => Err(FeedError::Network(format!(
             "Import überschritt das Zeitlimit von {} Sekunden",
@@ -316,135 +287,45 @@ pub async fn import_release(
 async fn import_inner(
     client: &reqwest::Client,
     release: &str,
-    url: &str,
     prev: &BulkRelease,
     p: &OvalParams,
-    beat: &Heartbeat,
+    ctx: &FetchCtx,
 ) -> Result<Imported, FeedError> {
-    let mut req = client.get(url);
+    let mut req = client.get(file_url(&p.base_url, release));
     if let Some(e) = &prev.etag {
-        req = req.header(reqwest::header::IF_NONE_MATCH, e);
+        req = req.header(IF_NONE_MATCH, e);
     }
     if let Some(m) = &prev.last_modified {
-        req = req.header(reqwest::header::IF_MODIFIED_SINCE, m);
+        req = req.header(IF_MODIFIED_SINCE, m);
     }
-    super::runs::report_phase(super::runs::Phase::Connect);
-    let started = std::time::Instant::now();
-    let mut resp = match req.send().await {
-        Ok(r) => r,
-        Err(e) => {
-            super::runs::report_request(0, 0, started);
-            return Err(FeedError::Network(e.without_url().to_string()));
-        }
+    let lim = Limits {
+        max_bytes: p.max_bytes,
+        timeout: p.timeout,
+        attempts: 1,
+        base_delay: Duration::ZERO,
+        retry_after_cap: RETRY_AFTER_CAP,
     };
-    let status = resp.status();
-    if status == reqwest::StatusCode::NOT_MODIFIED {
-        super::runs::report_request(304, 0, started);
-        return Ok(Imported::NotModified);
-    }
-    if !status.is_success() {
-        let code = status.as_u16();
-        super::runs::report_request(code, 0, started);
-        if code == 429 || code >= 500 {
-            let retry_after = resp
-                .headers()
-                .get(reqwest::header::RETRY_AFTER)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| parse_retry_after(v, Utc::now(), RETRY_AFTER_CAP));
-            return Err(FeedError::Throttled {
-                status: code,
-                retry_after,
-            });
-        }
-        return Err(FeedError::Http(code));
-    }
-    if resp.content_length().is_some_and(|n| n > p.max_bytes) {
-        return Err(FeedError::TooLarge(p.max_bytes));
-    }
-    let header = |n: reqwest::header::HeaderName| {
-        resp.headers()
-            .get(n)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned)
+    let mut body = match http::open(req, lim).await? {
+        Answer::NotModified(_) => return Ok(Imported::NotModified),
+        Answer::Data(body) => body,
     };
-    let (etag, last_modified) = (
-        header(reqwest::header::ETAG),
-        header(reqwest::header::LAST_MODIFIED),
-    );
-
-    super::runs::report_phase(super::runs::Phase::Download);
-    let (tx, rx) = tokio::sync::mpsc::channel::<io::Result<Vec<u8>>>(8);
+    body.raw = true;
+    let etag = header_str(body.headers(), "etag");
+    let last_modified = header_str(body.headers(), "last-modified");
     let (rel, max_xml) = (release.to_owned(), p.max_xml_bytes);
     // Entpackte Bytes zählt der Parser-Thread (dort gibt es keinen Sammler); gemeldet wird nach dem Parsen.
-    let unpacked = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
-    let counter = unpacked.clone();
-    let parser = tokio::task::spawn_blocking(move || {
-        let decoder = bzip2::read::BzDecoder::new(ChannelRead {
-            rx,
-            cur: Vec::new(),
-            pos: 0,
-        });
-        parse_cve_oval(
-            CountRead {
-                inner: decoder,
-                n: counter,
-            },
-            &rel,
-            max_xml,
-        )
-    });
-    let mut bytes = 0u64;
-    let mut net_err: Option<FeedError> = None;
-    loop {
-        match resp.chunk().await {
-            Ok(Some(chunk)) => {
-                bytes += chunk.len() as u64;
-                if bytes > p.max_bytes {
-                    net_err = Some(FeedError::TooLarge(p.max_bytes));
-                    break;
-                }
-                beat.beat();
-                super::runs::report_bytes(chunk.len() as u64);
-                super::runs::report_wire(chunk.len() as u64);
-                if tx.send(Ok(chunk.to_vec())).await.is_err() {
-                    break; // der Parser hat schon aufgehört (Fehler); sein Ergebnis folgt unten
-                }
-            }
-            Ok(None) => break,
-            Err(e) => {
-                net_err = Some(FeedError::Network(e.without_url().to_string()));
-                let _ = tx
-                    .send(Err(io::Error::new(
-                        io::ErrorKind::ConnectionReset,
-                        "abgebrochen",
-                    )))
-                    .await;
-                break;
-            }
-        }
-    }
-    drop(tx);
-    super::runs::report_request(
-        if net_err.is_some() {
-            0
-        } else {
-            status.as_u16()
-        },
-        bytes,
-        started,
-    );
-    // Der Download ist durch; der Parser liest noch den Rest der Warteschlange.
-    super::runs::report_phase(super::runs::Phase::Parse);
-    let parsed = parser
-        .await
-        .map_err(|e| FeedError::Format(format!("Auswertung abgebrochen: {e}")));
-    super::runs::report_unpacked(unpacked.load(std::sync::atomic::Ordering::Relaxed));
-    let parsed = parsed?;
-    if let Some(e) = net_err {
-        return Err(e);
-    }
+    let unpacked = Arc::new(AtomicU64::new(0));
+    let n = unpacked.clone();
+    let mut part = ctx.stage.part().await?;
+    let imported = stream::import(body, &mut part, &ctx.progress, move |input, out| {
+        let inner = bzip2::read::BzDecoder::new(input);
+        parse_cve_oval(CountRead { inner, n }, &rel, max_xml, &mut |r| out.push(r))
+    })
+    .await;
+    super::runs::report_unpacked(unpacked.load(Ordering::Relaxed));
+    let bytes = imported?;
     Ok(Imported::Data {
-        records: parsed?,
+        records: part.keep().await,
         etag,
         last_modified,
         bytes,
@@ -479,6 +360,16 @@ pub fn bulk_client() -> reqwest::Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// All records of a file, or the error.
+    fn parse_cve_oval<R: Read>(xml: R, release: &str, max: u64) -> Result<Vec<Record>, FeedError> {
+        let mut records = Vec::new();
+        super::parse_cve_oval(xml, release, max, &mut |r| {
+            records.push(r);
+            Ok(())
+        })?;
+        Ok(records)
+    }
 
     #[test]
     fn fixed_kernel_comment_is_parsed_and_strict() {

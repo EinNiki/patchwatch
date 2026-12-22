@@ -10,6 +10,7 @@
 
 use super::http::{self, Limits};
 use super::oval::{self, Imported, OvalParams};
+use super::stage::Stage;
 use super::{
     is_cve_id, truncate, valid_source_package, valid_version, Backfill, BulkRelease, CveSource,
     Entry, FeedError, FeedState, FetchCtx, FetchOutcome, Incr, Record, SourceStatus,
@@ -17,6 +18,8 @@ use super::{
 use crate::config::CveConfig;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDateTime, Utc};
+use serde::Deserialize;
+use serde_json::value::RawValue;
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -157,7 +160,9 @@ async fn estimate_pages(
     while lo < hi {
         let mid = (lo + hi) / 2;
         let url = page_url(base, 1, mid as usize);
-        let page = fetch_page(client, &url, lim, Some(target), 1).await.ok()?;
+        let page = fetch_page(client, &url, lim, Some(target), 1, None)
+            .await
+            .ok()?;
         if page.reached_end {
             hi = mid; // Eintrag bei `mid` ist schon im Horizont (oder die Liste endet)
         } else {
@@ -318,7 +323,6 @@ impl Ubuntu {
         let start_offset = resume.map_or(0, |b| b.next_offset as usize);
         // Neuester gesehener Zeitstempel des gesamten Durchlaufs (über Läufe hinweg in `pending` gehalten).
         let mut newest = resume.and_then(|b| parse_time(&b.pending)).or(confirmed);
-        let mut records: Vec<Record> = Vec::new();
         let mut pages_fetched = 0usize;
         let mut interrupted: Option<FeedError> = None;
         let mut est_pages = resume.and_then(|b| b.est_pages);
@@ -332,19 +336,21 @@ impl Ubuntu {
             let url = page_url(&self.base, PAGE, start_offset + i * PAGE);
             // Eine Seite wird ganz oder gar nicht übernommen; so zeigt der Fortschritt nie über Daten hinaus,
             // die wirklich gespeichert werden.
-            let page = match fetch_page(client, &url, self.lim, target, PAGE).await {
-                Ok(p) => p,
-                // Schon Fortschritt erzielt: behalten und beim nächsten Lauf weitermachen, nicht wegwerfen.
-                // Ein Fehler schon auf der ersten Seite ist ein Fehlschlag (und beim Erstabruf nie "vollständig").
-                Err(e) if pages_fetched > 0 => {
-                    interrupted = Some(e);
-                    break 'pages;
-                }
-                Err(e) => return Err(e),
-            };
+            let page =
+                match fetch_page(client, &url, self.lim, target, PAGE, Some(&ctx.stage)).await {
+                    Ok(p) => p,
+                    // Our own database is the problem: nothing of this run can be stored, so there is no progress to keep.
+                    Err(e @ FeedError::Store(_)) => return Err(e),
+                    // Schon Fortschritt erzielt: behalten und beim nächsten Lauf weitermachen, nicht wegwerfen.
+                    // Ein Fehler schon auf der ersten Seite ist ein Fehlschlag (und beim Erstabruf nie "vollständig").
+                    Err(e) if pages_fetched > 0 => {
+                        interrupted = Some(e);
+                        break 'pages;
+                    }
+                    Err(e) => return Err(e),
+                };
             pages_fetched += 1;
             ctx.progress.beat();
-            records.extend(page.records);
             newest = newest.max(page.newest);
             // Erstabruf: einmal die Gesamtzahl der Seiten bis zum Horizont schätzen ("N von M Seiten").
             if initial
@@ -407,15 +413,15 @@ impl Ubuntu {
             }
         };
         // Ein Erstabruf ohne einen einzigen Eintrag ist ein Formatfehler, nie "vollständig".
-        if complete && initial && !had_backfill && records.is_empty() {
+        if complete && initial && !had_backfill && ctx.stage.is_empty().await {
             return Err(FeedError::Format("Feed liefert keine CVEs".into()));
         }
 
-        self.fetch_watchlist(client, ctx, &mut records).await;
+        self.fetch_watchlist(client, ctx).await?;
 
         if !complete {
             return Ok(FetchOutcome::Partial {
-                records,
+                records: Vec::new(),
                 state: new_state,
                 retry_after: match &interrupted {
                     Some(FeedError::Throttled { retry_after, .. }) => *retry_after,
@@ -425,11 +431,11 @@ impl Ubuntu {
             });
         }
         // Ein geschlossener Rückstand muss den Cursor auch dann übernehmen, wenn er keine Records brachte.
-        if records.is_empty() && !had_backfill {
+        if !had_backfill && ctx.stage.is_empty().await {
             return Ok(FetchOutcome::NotModified);
         }
         Ok(FetchOutcome::Records {
-            records,
+            records: Vec::new(),
             state: new_state,
         })
     }
@@ -441,17 +447,16 @@ impl Ubuntu {
         &self,
         client: &reqwest::Client,
         ctx: &FetchCtx,
-        records: &mut Vec<Record>,
-    ) {
-        for id in ctx
+    ) -> Result<(), FeedError> {
+        let ids: Vec<String> = ctx
             .watch_missing
             .iter()
             .filter(|id| is_cve_id(id))
             .take(MAX_WATCH_FETCH)
-        {
-            if records.iter().any(|r| &r.cve_id == id) {
-                continue;
-            }
+            .cloned()
+            .collect();
+        let delivered = ctx.stage.delivered(&ids).await?;
+        for id in ids.iter().filter(|id| !delivered.contains(*id)) {
             let url = format!("{}/security/cves/{id}.json", self.base);
             match http::get(client, &url, &[("accept", "application/json")], self.lim).await {
                 Ok(f) => match serde_json::from_slice::<Value>(&f.body)
@@ -459,7 +464,7 @@ impl Ubuntu {
                     .as_ref()
                     .and_then(parse_cve)
                 {
-                    Some(rec) => records.push(rec),
+                    Some(rec) => ctx.stage.put_all(&[rec]).await?,
                     None => tracing::warn!(cve = %id, "Ubuntu: Einzelabruf ohne verwertbare Daten"),
                 },
                 Err(FeedError::Http(404)) => {}
@@ -468,12 +473,20 @@ impl Ubuntu {
                 }
             }
         }
+        Ok(())
     }
 }
 
-/// Eine geladene und geprüfte Seite.
+/// Answer of `cves.json`. The CVEs stay text at first: taken apart, a whole page needs many times its size in memory.
+#[derive(Deserialize)]
+struct List<'a> {
+    #[serde(borrow)]
+    cves: Vec<&'a RawValue>,
+    total_results: Option<Value>,
+}
+
+/// What the run needs to know about a page that was loaded and checked.
 struct Page {
-    records: Vec<Record>,
     /// Neuester `updated_at`-Wert der Seite.
     newest: Option<DateTime<Utc>>,
     /// Ziel (Cursor bzw. Horizont) erreicht oder Listenende: alles Ältere ist bereits bekannt bzw. uninteressant.
@@ -482,27 +495,36 @@ struct Page {
     total: Option<u64>,
 }
 
+/// Loads a page and stages its CVEs one at a time (`None`: only look at where the list stands). A page counts as a whole
+/// or not at all.
 async fn fetch_page(
     client: &reqwest::Client,
     url: &str,
     lim: Limits,
     stop_at: Option<DateTime<Utc>>,
     limit: usize,
+    stage: Option<&Stage>,
 ) -> Result<Page, FeedError> {
     let f = http::get(client, url, &[("accept", "application/json")], lim).await?;
-    let v: Value = serde_json::from_slice(&f.body)
-        .map_err(|e| FeedError::Format(format!("kein JSON: {e}")))?;
-    let cves = v
-        .get("cves")
-        .and_then(Value::as_array)
-        .ok_or_else(|| FeedError::Format("Feld `cves` fehlt".into()))?;
+    let no_json = |e: serde_json::Error| FeedError::Format(format!("kein JSON: {e}"));
+    let list: List = serde_json::from_slice(&f.body).map_err(|e| {
+        if e.is_data() {
+            FeedError::Format("Feld `cves` fehlt".into())
+        } else {
+            no_json(e)
+        }
+    })?;
     let mut page = Page {
-        records: Vec::new(),
         newest: None,
-        reached_end: cves.len() < limit,
-        total: v.get("total_results").and_then(Value::as_u64),
+        reached_end: list.cves.len() < limit,
+        total: list.total_results.as_ref().and_then(Value::as_u64),
     };
-    for c in cves {
+    let mut part = match stage {
+        Some(s) => Some(s.part().await?),
+        None => None,
+    };
+    for raw in list.cves {
+        let c: Value = serde_json::from_str(raw.get()).map_err(no_json)?;
         let updated = c
             .get("updated_at")
             .and_then(Value::as_str)
@@ -513,9 +535,12 @@ async fn fetch_page(
             break;
         }
         page.newest = page.newest.max(Some(updated));
-        if let Some(rec) = parse_cve(c) {
-            page.records.push(rec);
+        if let (Some(part), Some(rec)) = (part.as_mut(), parse_cve(&c)) {
+            part.put(&[rec]).await?;
         }
+    }
+    if let Some(part) = part {
+        part.keep().await;
     }
     Ok(page)
 }
@@ -608,7 +633,6 @@ impl Ubuntu {
         // Frische der Massendaten: max(3 x tägliches Intervall, 36 Stunden).
         let window = (every * 3).max(chrono::Duration::hours(36));
 
-        let mut records: Vec<Record> = Vec::new();
         let (mut bulk_ok_ops, mut first_error): (u32, Option<FeedError>) = (0, None);
         for rel in &relevant {
             let entry = bulk.releases.entry(rel.clone()).or_default();
@@ -621,9 +645,7 @@ impl Ubuntu {
                 continue;
             }
             ctx.progress.beat();
-            let res =
-                oval::import_release(&self.bulk_client, rel, entry, &self.oval, &ctx.progress)
-                    .await;
+            let res = oval::import_release(&self.bulk_client, rel, entry, &self.oval, ctx).await;
             let at = Utc::now();
             entry.checked_at = Some(at);
             match res {
@@ -634,7 +656,7 @@ impl Ubuntu {
                     bulk_ok_ops += 1;
                 }
                 Ok(Imported::Data {
-                    records: r,
+                    records: n,
                     etag,
                     last_modified,
                     bytes,
@@ -644,12 +666,13 @@ impl Ubuntu {
                     entry.verified_at = Some(at);
                     entry.imported_at = Some(at);
                     entry.bytes = Some(bytes);
-                    entry.records = Some(u32::try_from(r.len()).unwrap_or(u32::MAX));
+                    entry.records = Some(u32::try_from(n).unwrap_or(u32::MAX));
                     entry.last_result = "imported".into();
                     clear_bulk_error(entry);
-                    records.extend(r);
                     bulk_ok_ops += 1;
                 }
+                // Our own database is the problem, not this release: the whole run has failed.
+                Err(e @ FeedError::Store(_)) => return Err(e),
                 Err(e) => {
                     // Ein Fehler verändert die gespeicherten Daten nie; er wird nur vermerkt.
                     entry.failures += 1;
@@ -671,16 +694,20 @@ impl Ubuntu {
         }
 
         // Stündlich: die ersten Seiten der API (offene Fälle, neue Änderungen).
+        let progress = (bulk.incr.pending.clone(), bulk.incr.next_offset);
         let incr_res = self
-            .incremental(client, &mut st.cursor, &mut bulk.incr, ctx, &mut records)
+            .incremental(client, &mut st.cursor, &mut bulk.incr, ctx)
             .await;
         let incr_ok = incr_res.is_ok();
         if let Err(e) = incr_res {
+            if matches!(e, FeedError::Store(_)) {
+                return Err(e);
+            }
             tracing::warn!(error = %e, "Ubuntu: stündlicher Abruf fehlgeschlagen, Massendaten gelten weiter");
             first_error.get_or_insert(e);
         }
         if incr_ok {
-            self.fetch_watchlist(client, ctx, &mut records).await;
+            self.fetch_watchlist(client, ctx).await?;
         }
 
         // Frische und Vollständigkeit neu bestimmen.
@@ -707,12 +734,17 @@ impl Ubuntu {
         bulk.relevant = relevant;
         st.usable_until = bulk.ok.values().max().copied();
         let nothing_usable = bulk.ok.is_empty() && !bulk.relevant.is_empty();
-        st.bulk = Some(bulk);
-
         if let (true, Some(error)) = (nothing_usable && bulk_ok_ops == 0 && !incr_ok, first_error) {
+            // The pages of a failed run are not stored, so the next run has to read them again.
+            (bulk.incr.pending, bulk.incr.next_offset) = progress;
+            st.bulk = Some(bulk);
             return Ok(FetchOutcome::Failed { state: st, error });
         }
-        Ok(FetchOutcome::Records { records, state: st })
+        st.bulk = Some(bulk);
+        Ok(FetchOutcome::Records {
+            records: Vec::new(),
+            state: st,
+        })
     }
 
     /// Erste Seiten von `cves.json` bis zum bestätigten Cursor. Seitengröße 20, bei Fehlern 10, dann 5 (nie darunter),
@@ -725,7 +757,6 @@ impl Ubuntu {
         cursor: &mut Option<String>,
         incr: &mut Incr,
         ctx: &FetchCtx,
-        records: &mut Vec<Record>,
     ) -> Result<(), FeedError> {
         incr.last_run_at = Some(Utc::now());
         let confirmed = cursor.as_deref().and_then(parse_time);
@@ -755,11 +786,11 @@ impl Ubuntu {
             }
             ctx.progress.beat();
             let url = page_url(&self.base, size as usize, offset);
-            match fetch_page(client, &url, self.page_lim, confirmed, size as usize).await {
+            let (lim, stage) = (self.page_lim, Some(&ctx.stage));
+            match fetch_page(client, &url, lim, confirmed, size as usize, stage).await {
                 Ok(p) => {
                     pages += 1;
                     min_retry = false;
-                    records.extend(p.records);
                     newest = newest.max(p.newest);
                     offset += size as usize;
                     // Ohne bestätigten Cursor beginnt die Verfolgung mit der ersten Seite (kein Rückstand bekannt).

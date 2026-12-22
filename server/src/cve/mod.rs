@@ -13,6 +13,8 @@ pub mod refresh;
 pub mod runs;
 pub mod runstats;
 pub mod sources;
+pub mod stage;
+pub mod stream;
 pub mod ubuntu;
 
 use async_trait::async_trait;
@@ -188,6 +190,8 @@ pub struct Backfill {
     pub est_pages: Option<u32>,
 }
 
+/// Result of a run. Large sources do not return their records here, they have already written them to
+/// [`FetchCtx::stage`]; `records` then stays empty. Both are stored together.
 pub enum FetchOutcome {
     /// Quelle erreichbar, nichts Neues (HTTP 304 oder unveränderter Cursor).
     NotModified,
@@ -228,6 +232,8 @@ pub enum FeedError {
     ConnectTimeout,
     /// Antwort hat nicht das erwartete Format (Quelle hat das Format geändert?).
     Format(String),
+    /// The database did not take the data. Not the fault of the source, so loading it again would not help.
+    Store(String),
 }
 
 impl fmt::Display for FeedError {
@@ -239,6 +245,7 @@ impl fmt::Display for FeedError {
             Self::ConnectTimeout => write!(f, "Zeitüberschreitung beim Verbinden"),
             Self::TooLarge(n) => write!(f, "Antwort größer als das Limit von {n} Bytes"),
             Self::Format(m) => write!(f, "unerwartetes Format: {m}"),
+            Self::Store(m) => write!(f, "Speichern fehlgeschlagen: {m}"),
         }
     }
 }
@@ -267,6 +274,8 @@ pub struct FetchCtx {
     pub progress: Heartbeat,
     /// Hybridquelle (Ubuntu): Intervall der Massendaten in Minuten aus den Einstellungen (0 = Konfigurationswert).
     pub bulk_interval_minutes: i64,
+    /// Large sources write their records here while reading them, instead of returning them in [`FetchOutcome`].
+    pub stage: stage::Stage,
 }
 
 /// Gemeinsame Schnittstelle aller Feeds; weitere Quellen (Red Hat, Alpine …) kommen als eigener Adapter dazu.

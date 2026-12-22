@@ -3,11 +3,13 @@
 
 use super::http::jitter;
 use super::runs;
+use super::stage::Stage;
 use super::{
     ingest, reeval, sources, CveSource, FeedError, FeedState, FetchCtx, FetchOutcome, Record,
 };
 use crate::state::AppState;
 use anyhow::Result;
+use sqlx::Connection;
 use std::time::Duration;
 
 /// Ab so vielen Fehlschlägen in Folge gibt es eine Benachrichtigung.
@@ -108,6 +110,7 @@ async fn context(state: &AppState, id: &str, kind: &str) -> Result<FetchCtx> {
         } else {
             0
         },
+        stage: Stage::new(state.pool.clone()),
     })
 }
 
@@ -312,7 +315,11 @@ async fn refresh_source_locked(state: &AppState, id: &str, src: &dyn CveSource) 
     let was_gated = crate::hostops::kind_has_gated_hosts(&state.pool, kind)
         .await
         .unwrap_or(false);
-    let out = refresh_inner(state, id, src, kind, name, feed_state, ctx).await?;
+    let stage = ctx.stage.clone();
+    let out = refresh_inner(state, id, src, kind, name, feed_state, ctx).await;
+    // However the run ended: temporary data of an import does not outlive it.
+    stage.close().await;
+    let out = out?;
     if was_gated
         && !crate::hostops::kind_has_gated_hosts(&state.pool, kind)
             .await
@@ -351,7 +358,7 @@ async fn refresh_inner(
         Ok(FetchOutcome::Records {
             records,
             state: new_state,
-        }) => store(state, kind, id, records, new_state, None).await,
+        }) => store(state, kind, id, &ctx.stage, records, new_state, None).await,
         Ok(FetchOutcome::Partial {
             records,
             state: new_state,
@@ -362,6 +369,7 @@ async fn refresh_inner(
                 state,
                 kind,
                 id,
+                &ctx.stage,
                 records,
                 new_state,
                 Some((interrupted, retry_after)),
@@ -419,28 +427,46 @@ async fn refresh_inner(
     }
 }
 
-/// Speichert die Records eines Abrufs zusammen mit dem Feed-Zustand in einer Transaktion: schlägt das Speichern
-/// fehl, bleibt der alte Stand. `partial` ist `None` bei einem vollständigen Abruf; bei einem Teilabruf
+/// Speichern misslungen: der alte Stand bleibt, der Fehllauf wird vermerkt.
+async fn store_failed(state: &AppState, name: &str, msg: String) -> Result<Outcome> {
+    record_failure(state, name, &msg, None).await?;
+    Ok(Outcome::Failed(msg))
+}
+
+/// Speichert die Records eines Abrufs (aus der Zwischenablage und aus `records`) zusammen mit dem Feed-Zustand in einer
+/// Transaktion: schlägt das Speichern fehl, bleibt der alte Stand. `partial` ist `None` bei einem vollständigen Abruf; bei einem Teilabruf
 /// (`Some`) bleibt der bestätigte Cursor unverändert, der Fortschritt wird gespeichert, `last_success_at` rückt
 /// nicht vor und der Feed bleibt unvollständig (nie "ok"). `Some(Some(fehler))` heißt: der Lauf brach mittendrin ab.
 async fn store(
     state: &AppState,
     kind: &str,
     name: &str,
+    stage: &Stage,
     records: Vec<Record>,
     new_state: FeedState,
     partial: Option<(Option<String>, Option<Duration>)>,
 ) -> Result<Outcome> {
     runs::report_phase(runs::Phase::Store);
-    runs::report_items(records.len());
+    runs::report_items(stage.len().await + records.len());
     let enrich = sources::enrich_only(kind);
     let records = if enrich {
         restrict_to_known(state, records).await?
     } else {
         records
     };
-    let mut tx = state.pool.begin().await?;
-    let stats = match ingest::ingest_with(&mut tx, kind, name, &records, !enrich).await {
+    let staged = stage.put_all(&records).await;
+    drop(records);
+    let delivered = stage.len().await;
+    let taken = match staged {
+        Ok(()) => stage.take().await,
+        Err(e) => Err(e),
+    };
+    let (mut conn, parts) = match taken {
+        Ok(t) => t,
+        Err(e) => return store_failed(state, name, e.to_string()).await,
+    };
+    let mut tx = conn.begin().await?;
+    let stats = match ingest::apply(&mut tx, &parts, kind, name, !enrich).await {
         Ok(s) => {
             // Nur tatsächlich geänderte Zeilen zählen (unveränderte werden nicht geschrieben).
             runs::report_rows(s.changed_rows);
@@ -448,9 +474,8 @@ async fn store(
         }
         Err(e) => {
             drop(tx);
-            let msg = format!("Speichern fehlgeschlagen: {e}");
-            record_failure(state, name, &msg, None).await?;
-            return Ok(Outcome::Failed(msg));
+            let _ = conn.close().await;
+            return store_failed(state, name, format!("Speichern fehlgeschlagen: {e}")).await;
         }
     };
     let backfill = new_state
@@ -526,6 +551,8 @@ async fn store(
         }
     }
     tx.commit().await?;
+    // Frees the temporary tables before the evaluation starts.
+    let _ = conn.close().await;
     runs::report_phase(runs::Phase::Evaluate);
     let hosts = reeval::reevaluate_affected(state, &stats.changed_pairs).await?;
     runs::report_hosts(hosts);
@@ -533,7 +560,7 @@ async fn store(
     gate_hosts(state, Some(kind)).await;
     tracing::info!(
         source = name,
-        records = records.len(),
+        records = delivered,
         changed_rows = stats.changed_rows,
         new_cves = stats.new_cves,
         hosts_reevaluated = hosts,
