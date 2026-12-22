@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { Link } from "@/components/Link";
 import { useState } from "react";
 import { useApi } from "@/lib/useApi";
 import { useDebounced } from "@/lib/useDebounced";

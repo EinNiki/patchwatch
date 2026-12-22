@@ -2,7 +2,7 @@
 
 import { terms } from "@/lib/terms";
 import { useState, useId } from "react";
-import Link from "next/link";
+import { Link } from "@/components/Link";
 import { api, ApiError } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { patchHostRows } from "@/lib/hostsLive";

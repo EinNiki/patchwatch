@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { Link } from "@/components/Link";
 import { useApi } from "@/lib/useApi";
 import { useLiveEvents } from "@/lib/live";
 import { HOST_STATUS } from "@/lib/status";

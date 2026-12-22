@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { Link } from "@/components/Link";
 import { Icon } from "@/components/Icons";
 import { RelTime } from "@/components/RelTime";
 import { useT } from "@/i18n";

@@ -9,7 +9,7 @@ import type { StatusInfo } from "@/lib/status";
 import { Button, Field, Select, TextInput } from "@/components/Controls";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Dialog } from "@/components/Dialog";
-import Link from "next/link";
+import { Link } from "@/components/Link";
 import { NavIcon } from "@/components/Icons";
 import { SectionHeader } from "@/components/PageHeader";
 import { RelTime } from "@/components/RelTime";

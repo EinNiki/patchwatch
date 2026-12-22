@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { Link } from "@/components/Link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { GRAPH_COLORS, GRAPH_STYLES, loadLook, saveLook, type GraphColor, type GraphLook, type GraphStyle } from "@/lib/graphLook";

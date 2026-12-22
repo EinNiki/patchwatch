@@ -3,7 +3,7 @@
 import { terms } from "@/lib/terms";
 import { useRowLink } from "@/lib/rowLink";
 import { Suspense, useMemo, useState } from "react";
-import Link from "next/link";
+import { Link } from "@/components/Link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { prefetchApi, useApi } from "@/lib/useApi";
 import { patchHostRows } from "@/lib/hostsLive";

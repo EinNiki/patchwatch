@@ -2,7 +2,7 @@
 
 import { Select } from "@/components/Select";
 import { useRef, useState, type FormEvent } from "react";
-import Link from "next/link";
+import { Link } from "@/components/Link";
 import { useAuth } from "./AuthProvider";
 import { Button, TextInput } from "./Controls";
 import { Dialog } from "./Dialog";

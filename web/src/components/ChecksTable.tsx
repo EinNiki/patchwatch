@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { Link } from "@/components/Link";
 import { Marker } from "@/components/DistroChip";
 import { Icon, NavIcon } from "@/components/Icons";
 import { grafanaBase, grafanaCheckUrl, useGrafana } from "@/lib/grafana";

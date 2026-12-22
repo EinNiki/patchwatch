@@ -4,10 +4,11 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-function pages(dir: string): string[] {
+/** All files below `dir` whose name matches. */
+function files(dir: string, name: RegExp): string[] {
   return readdirSync(dir).flatMap((n) => {
     const p = join(dir, n);
-    return statSync(p).isDirectory() ? pages(p) : n === "page.tsx" ? [p] : [];
+    return statSync(p).isDirectory() ? files(p, name) : name.test(n) ? [p] : [];
   });
 }
 
@@ -16,7 +17,7 @@ const ROOT = "src/app/(app)";
 const NO_HEADER = new Set<string>(["src/app/(app)/packages/page.tsx"]);
 
 test("jede Seite nutzt PageHeader und kein eigenes h1", () => {
-  for (const p of pages(ROOT)) {
+  for (const p of files(ROOT, /^page\.tsx$/)) {
     if (NO_HEADER.has(p)) continue;
     const s = readFileSync(p, "utf8");
     assert.match(s, /<PageHeader[\s>]/, `${p}: PageHeader fehlt`);
@@ -32,14 +33,7 @@ test("PageHeader nimmt keine Knöpfe entgegen", () => {
 });
 
 test("Entfernte Texte stehen nirgends mehr im Quelltext der Oberfläche", () => {
-  const files: string[] = [];
-  const walk = (d: string) => readdirSync(d).forEach((n) => {
-    const p = join(d, n);
-    if (statSync(p).isDirectory()) walk(p);
-    else if (/\.(tsx?|css)$/.test(n)) files.push(p);
-  });
-  walk("src");
-  for (const f of files) {
+  for (const f of files("src", /\.(tsx?|css)$/)) {
     const s = readFileSync(f, "utf8");
     assert.doesNotMatch(s, /Gestrichelt:/, `${f}: Legende „Gestrichelt: …“`);
     // Geheimnisse kann niemand sehen (der Server liefert nie Klartext): kein Recht, keine Zeile, kein Text dazu.
@@ -54,23 +48,21 @@ test("Rohe <button>: der Bestand darf nur schrumpfen (ESLint-Rahmen)", () => {
   for (const f of listed) assert.match(readFileSync(f, "utf8"), /<button/, `${f}: steht in der Liste, enthält aber keinen rohen <button> mehr (aus der Liste entfernen)`);
 });
 
+test("Links gibt es nur über den gemeinsamen Baustein Link (ohne automatisches Vorausladen)", () => {
+  const direct = files("src", /\.tsx?$/).filter((f) => !f.endsWith("components/Link.tsx") && /["']next\/link["']/.test(readFileSync(f, "utf8")));
+  assert.deepEqual(direct, []);
+  assert.match(readFileSync("src/components/Link.tsx", "utf8"), /prefetch=\{false\}/);
+});
+
 test("Reiter gibt es nur über den gemeinsamen Baustein Tabs", () => {
-  const files: string[] = [];
-  const walk = (d: string) => readdirSync(d).forEach((n) => {
-    const p = join(d, n);
-    if (statSync(p).isDirectory()) walk(p);
-    else if (/\.tsx$/.test(n)) files.push(p);
-  });
-  walk("src");
-  for (const f of files) {
+  for (const f of files("src", /\.tsx$/)) {
     if (f.endsWith("components/Tabs.tsx")) continue;
     assert.doesNotMatch(readFileSync(f, "utf8"), /role="tablist"/, `${f}: eigene Reiter statt <Tabs>`);
   }
 });
 
 test("Container-Oberfläche ist nur Anzeige: gemeinsame Bausteine, Befehl nur zum Kopieren, einzige Schreibaktion ist der Prüf-Anstoß", () => {
-  const files = ["src/components/HostContainers.tsx", "src/components/ContainerVerdict.tsx", "src/app/(app)/containers/page.tsx"];
-  for (const f of files) {
+  for (const f of ["src/components/HostContainers.tsx", "src/components/ContainerVerdict.tsx", "src/app/(app)/containers/page.tsx"]) {
     const s = readFileSync(f, "utf8");
     assert.doesNotMatch(s, /<button[\s>]/, `${f}: rohes <button> statt Button`);
     assert.doesNotMatch(s, /dangerouslySetInnerHTML/, `${f}: kein ungeprüftes HTML`);
@@ -81,7 +73,7 @@ test("Container-Oberfläche ist nur Anzeige: gemeinsame Bausteine, Befehl nur zu
 });
 
 test("Monitoring-Oberfläche: gemeinsame Bausteine, kein ungeprüftes HTML, Schreibaktionen nur an die Monitoring-API", () => {
-  const files = [
+  const parts = [
     "src/components/MetricChart.tsx",
     "src/components/ChecksTable.tsx",
     "src/components/ChecksSummary.tsx",
@@ -91,7 +83,7 @@ test("Monitoring-Oberfläche: gemeinsame Bausteine, kein ungeprüftes HTML, Schr
     "src/app/(app)/checks/page.tsx",
     "src/app/(app)/checks/[id]/page.tsx",
   ];
-  for (const f of files) {
+  for (const f of parts) {
     const s = readFileSync(f, "utf8");
     assert.doesNotMatch(s, /<button[\s>]/, `${f}: rohes <button> statt Button`);
     assert.doesNotMatch(s, /dangerouslySetInnerHTML|innerHTML/, `${f}: Ausgaben der Plugins nie als HTML`);

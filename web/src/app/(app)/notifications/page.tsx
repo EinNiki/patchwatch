@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { Link } from "@/components/Link";
 import { useApi } from "@/lib/useApi";
 import { CHANNELS, EVENTS } from "@/lib/channels";
 import type { NotificationsResponse } from "@/lib/types";

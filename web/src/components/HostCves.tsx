@@ -2,7 +2,7 @@
 
 import { translateServer } from "@/i18n/serverMessages";
 import { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import { Link } from "@/components/Link";
 import { api } from "@/lib/api";
 import { useDebounced } from "@/lib/useDebounced";
 import { FilterGroup } from "@/components/FilterGroup";

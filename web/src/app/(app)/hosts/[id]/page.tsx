@@ -2,7 +2,7 @@
 
 import { translateServer } from "@/i18n/serverMessages";
 import { PageHeader } from "@/components/PageHeader";
-import Link from "next/link";
+import { Link } from "@/components/Link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useApi } from "@/lib/useApi";

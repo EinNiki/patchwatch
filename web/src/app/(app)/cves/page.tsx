@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import { Link } from "@/components/Link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { prefetchApi, useApi } from "@/lib/useApi";

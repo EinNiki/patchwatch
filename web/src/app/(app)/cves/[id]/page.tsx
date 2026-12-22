@@ -2,7 +2,7 @@
 
 import { kernelVariant } from "@/lib/variant";
 import { use } from "react";
-import Link from "next/link";
+import { Link } from "@/components/Link";
 import { prefetchApi, useApi } from "@/lib/useApi";
 import { absTime } from "@/lib/format";
 import { CVE_STATUS } from "@/lib/status";
