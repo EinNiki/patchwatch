@@ -17,6 +17,7 @@ mod notifications;
 mod oidc;
 mod packages;
 mod passkey;
+mod patch;
 pub mod registries;
 mod report;
 mod sbom_jobs;
@@ -64,6 +65,16 @@ pub fn router(state: AppState) -> Router {
             post(report::post_report).layer(DefaultBodyLimit::max(report::MAX_BODY)),
         )
         .route("/agent/checkin", post(agent::checkin))
+        .route("/agent/patch/next", post(patch::next))
+        .route(
+            "/agent/patch/{id}/result",
+            post(patch::result).layer(DefaultBodyLimit::max(patch::MAX_RESULT_BODY)),
+        )
+        .route(
+            "/hosts/{id}/patch-jobs",
+            get(patch::list).post(patch::create),
+        )
+        .route("/patch-jobs/{id}", get(patch::get).delete(patch::cancel))
         .route(
             "/agent/checks",
             post(monitoring::agent_checks).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),

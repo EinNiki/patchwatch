@@ -1,0 +1,17 @@
+[package]
+name = "patchwatch-agent-write"
+version = "0.1.2"
+description = "The writing part of the patchwatch agent: installs updates and software on request"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+# File::try_lock
+rust-version = "1.89"
+
+[dependencies]
+debversion = { path = "../crates/debversion" }
+patchwatch-agent = { path = "../agent" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = { version = "1.2", default-features = false, features = ["parse", "serde"] }
+ureq = { version = "3", default-features = false, features = ["rustls", "json"] }

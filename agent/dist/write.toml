@@ -1,0 +1,11 @@
+# Was patchwatch auf diesem Host tun darf. Diese Datei entscheidet, nicht der Server.
+# Mögliche Aktionen:
+#   refresh           Paketlisten neu laden
+#   upgrade_security  nur Sicherheitsupdates einspielen
+#   upgrade_all       alle Updates einspielen
+#   install           Pakete aus den eingerichteten apt-Quellen installieren
+#   remove            Pakete entfernen (von Haus aus nicht erlaubt)
+allow = ["refresh", "upgrade_security", "upgrade_all", "install"]
+
+# Nur diese Pakete dürfen installiert oder entfernt werden. Ohne die Zeile sind es alle Pakete der apt-Quellen.
+# packages = ["htop", "jq"]

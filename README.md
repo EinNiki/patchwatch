@@ -26,7 +26,7 @@ Für Ubuntu, Debian und Proxmox VE. Ein kleiner Agent pro Host, ein Server, eine
 - **Zugang absichern:** Rollen und Einzelrechte, Zwei-Faktor-Code (TOTP), Passkeys, OIDC, LDAP, aktive Geräte einsehen und abmelden.
 - **Pakete und Docker-Container sehen:** installierte Pakete, offene Updates (Sicherheit gekennzeichnet) und die Image-Versionen der Container je Host und über alle Hosts, nur zur Anzeige.
 - **Überwachen wie mit Nagios:** eigene Skripte und vorhandene Nagios-Plugins für Backups, Last, RAM, Platte und Erreichbarkeit,
-  mit Zustand, Graphen, Backup-Übersicht und Alarm. Was ein Host ausführt, steht nur auf dem Host; der Server schickt nie Befehle.
+  mit Zustand, Graphen, Backup-Übersicht und Alarm. Was ein Check ausführt, steht nur auf dem Host; der Server schickt nie Befehle.
 - **Benachrichtigt werden:** ntfy, Matrix und Browser-Meldungen bei Statuswechseln und als Tageszusammenfassung.
 
 ## Schnellstart
@@ -138,7 +138,37 @@ Server-Container gibt es bewusst nicht: Ein Container sieht die Paketdatenbank, 
 Hosts nicht, und sie hineinzureichen würde dem Server mehr Zugriff geben als nötig. Der Agent läuft getrennt, nur lesend
 und mit eigenem Token.
 
-### Windows
+### Read-only oder Write: zwei Agents zur Auswahl
+
+| | Read-only (Standard) | Write |
+|---|---|---|
+| Programm | `patchwatch-agent`, ohne Root | dasselbe **plus** `patchwatch-agent-write`, ein eigenes Programm mit Root-Rechten |
+| Aufgabe | meldet Pakete, Updates, Container, Checks | installiert zusätzlich Updates und Software, wenn du es in der Oberfläche anforderst |
+| Führt etwas vom Server aus | nie | nur fünf feste apt-Aktionen, nie Befehle, Pfade oder Skripte |
+
+`install.sh` fragt bei der Erstinstallation nach der Art, ohne Terminal gilt Read-only. Vorgeben: `--mode read-only|write`.
+
+**Umstellen** geht jederzeit und in beide Richtungen; Token, Verlauf und Einstellungen bleiben:
+
+```sh
+sudo patchwatch-agent-update --mode write       # oder: --mode read-only
+```
+
+Kennt ein älterer Agent die Option noch nicht, einmal den Installationsbefehl mit `--mode write` ausführen.
+
+**Patchmanagement** (Host-Seite → Reiter *Patchmanagement*, nur Debian und Ubuntu): Paketlisten aktualisieren,
+Sicherheitsupdates oder alle Updates installieren, Software installieren oder entfernen. Nötig sind das Recht
+„Patchen“ (`hosts.patch`, von Haus aus nur Administratoren) und das eigene Passwort; jeder Auftrag steht im Protokoll.
+Der Agent holt Aufträge selbst ab (kein offener Port am Host) und meldet Ergebnis und Ausgabe zurück.
+
+- **Der Host entscheidet:** `/etc/patchwatch/write.toml` nennt die erlaubten Aktionen (`allow`; Entfernen ist von Haus aus aus) und auf
+  Wunsch die erlaubten Pakete (`packages`). Der Server kann die Datei nicht ändern und den Write-Agent nicht einschalten.
+- **Risiko:** Wer den Server übernimmt, kann auf Write-Hosts jedes Paket aus deren eingerichteten Paketquellen installieren. Eine
+  `packages`-Liste begrenzt das. Für Hosts, auf denen das nicht vertretbar ist, bei Read-only bleiben.
+- **Neustarts:** Updates können Dienste neu starten, Docker-Pakete auch Container. Den Host selbst startet patchwatch nie neu.
+- Zieht das Entfernen andere Pakete mit, wird der Auftrag abgelehnt. Nicht abgeholte Aufträge verfallen nach einem Tag.
+
+### Windows (nur Read-only)
 
 Für 64-Bit-Windows ab Windows 10 / Server 2016. Unter **Agents → Agent hinzufügen** das System *Windows* wählen und den
 angezeigten Befehl in einer PowerShell „Als Administrator“ ausführen; er lädt `install.ps1` und fragt den Token ohne Anzeige ab.
@@ -160,7 +190,7 @@ powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 - **Echtheit:** `install.ps1` enthält die SHA-256-Summe des dazugehörigen Programms und bricht bei Abweichung ab. Die
   minisign-Signatur (`.minisig`) liegt für eine Prüfung von Hand im Release.
 - **Fehlersuche:** `C:\Program Files\patchwatch\state\last-report.txt` und `last-checkin.txt` nennen das letzte Ergebnis.
-- Container und eigene Checks gibt es unter Windows noch nicht.
+- Container, eigene Checks und Patchmanagement gibt es unter Windows noch nicht.
 
 ### Agent einrichten: Schritt für Schritt und Beispiele
 
@@ -269,6 +299,7 @@ Ein zweiter systemd-Timer (`patchwatch-agent-checkin.timer`, minütlich) startet
 wartet per Long-Poll (`checkin_wait_secs`, Standard 40): „Daten jetzt abrufen“ erreicht den Agent so binnen Sekunden. Mit `checkin_wait_secs = 0` gilt stattdessen das Intervall aus `agent.toml` (`checkin_interval_secs`, Standard 300, 60–86400; `checkin_enabled = false`
 schaltet ihn ab) und fragt `POST /api/v1/agent/checkin`. Die Antwort ist ausschließlich `{"report_requested": true|false}`:
 **keine Befehle, Pfade oder Skripte vom Server, kein offener Port am Host.** Nur bei `true` sendet der Agent einen Report.
+(Paketaufträge holt nur das getrennte Programm des Write-Agents, siehe „Read-only oder Write“.)
 In der UI (Seite „Agents“) fordert „Daten jetzt abrufen“ bzw. „Alle Daten abrufen“ vollständige Daten an; ein „Ja“ wird pro
 Anforderung genau einmal ausgegeben (Wiederholung nach 10 Minuten ohne Report), pro Host höchstens eine Anforderung je Minute.
 
@@ -285,8 +316,9 @@ Der Agent liest installierte Pakete (`dpkg-query`, nur Zeilen mit Status `ii`: N
 simuliert die Updates mit `apt-get -s dist-upgrade` (ohne Root, ohne Sperre, ohne `apt update`). Daraus entstehen je Eintrag
 **Art** (Update, neu, entfernen), installierte und verfügbare Version, Herkunft und das Merkmal **Sicherheit** (die Suite
 enthält „security“, auch `-infra-security` und ESM). Zusätzlich meldet er das **Alter der Paketlisten** (neueste
-Änderungszeit unter `/var/lib/apt/lists`). patchwatch führt nie ein Update aus und nie `apt update`: Sind die Listen auf dem
-Host alt (Warnung ab 7 Tagen), erscheinen neue Updates erst nach `apt update` auf dem Host.
+Änderungszeit unter `/var/lib/apt/lists`). Von selbst führt patchwatch nie ein Update und nie `apt update` aus: Sind die Listen auf dem
+Host alt (Warnung ab 7 Tagen), erscheinen neue Updates erst nach `apt update` auf dem Host. Mit dem Write-Agent lässt sich
+beides in der Oberfläche anfordern.
 
 - **Pakete senden:** `install.sh` schreibt für neue Konfigurationen `include_packages = true`. Fehlt der Schlüssel in der `agent.toml`, gilt `true`;
   `include_packages = false` schaltet das Senden der Paketliste ab (die Update-Zähler und

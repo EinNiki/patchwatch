@@ -1,7 +1,7 @@
 //! Agent-seitige Endpunkte: Token-Authentifizierung und Check-in.
 //!
 //! Der Check-in beantwortet ausschließlich die Frage "Report jetzt senden?". Der Server schickt dem
-//! Agent bewusst nie Befehle, Pfade oder Skripte.
+//! Agent bewusst nie Befehle, Pfade oder Skripte. Paketaufträge für den Write-Agent: `routes/patch.rs`.
 
 use crate::audit::{self, Outcome};
 use crate::error::{ApiError, ApiResult};

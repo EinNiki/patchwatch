@@ -1,4 +1,5 @@
-//! The agent. Nothing in here changes the system.
+//! The reading part of the agent. Nothing in here changes the system; everything that does lives in the separate program
+//! `patchwatch-agent-write` (`agent-write/`), which reuses the configuration, the token and the HTTP client from here.
 pub mod checkin;
 #[cfg(unix)]
 pub mod checks;

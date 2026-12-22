@@ -23,6 +23,8 @@ interface Props {
   title: string;
   /** What will happen. */
   children: React.ReactNode;
+  /** Inputs that belong to the action, above the password. */
+  fields?: React.ReactNode;
   confirmLabel: string;
   danger?: boolean;
   /** The action; what it throws is shown in the dialog, which stays open for another try. */
@@ -39,7 +41,7 @@ export function ReauthDialog({ open, ...props }: Props & { open: boolean }) {
   );
 }
 
-function ReauthForm({ children, confirmLabel, danger, run, onClose }: Props) {
+function ReauthForm({ children, fields, confirmLabel, danger, run, onClose }: Props) {
   const t = useT();
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +64,8 @@ function ReauthForm({ children, confirmLabel, danger, run, onClose }: Props) {
   return (
     <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-3">
       <p className="m-0 text-fg2">{children}</p>
-      <ReauthField value={password} onChange={setPassword} autoFocus />
+      {fields}
+      <ReauthField value={password} onChange={setPassword} autoFocus={!fields} />
       {error ? <ErrorNote message={error} /> : null}
       <div className="flex justify-end gap-2">
         <Button onClick={onClose}>{t("auth.cancel")}</Button>

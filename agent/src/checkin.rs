@@ -1,7 +1,8 @@
 //! `patchwatch-agent checkin`: fragt den Server, ob ein Report gewünscht ist, und sendet nur dann.
 //!
 //! Der Server kann dem Agent ausschließlich "Report jetzt senden" mitteilen. Es gibt keinen offenen
-//! Port, und es wird nichts ausgeführt, was der Server liefert.
+//! Port, und es wird nichts ausgeführt, was der Server liefert. Paketaufträge kennt nur das getrennte
+//! Programm `patchwatch-agent-write`.
 //!
 //! Der systemd-Timer ruft den Befehl minütlich auf; das eigentliche Intervall (`checkin_interval_secs`)
 //! prüft der Agent anhand eines Zeitstempels im `StateDirectory`.

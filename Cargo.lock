@@ -1762,6 +1762,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "patchwatch-agent-write"
+version = "0.1.2"
+dependencies = [
+ "debversion",
+ "patchwatch-agent",
+ "serde",
+ "serde_json",
+ "toml",
+ "ureq",
+]
+
+[[package]]
 name = "patchwatch-server"
 version = "0.1.0"
 dependencies = [

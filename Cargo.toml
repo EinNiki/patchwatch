@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/debversion", "crates/nagios-plugin", "agent", "server"]
+members = ["crates/debversion", "crates/nagios-plugin", "agent", "agent-write", "server"]
 
 [workspace.package]
 edition = "2021"

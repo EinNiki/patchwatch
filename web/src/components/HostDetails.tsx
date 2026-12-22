@@ -5,6 +5,7 @@ import { useT } from "@/i18n";
 import { InfoTip } from "@/components/InfoTip";
 import { terms } from "@/lib/terms";
 import { absTime, kernelBase } from "@/lib/format";
+import { agentMode } from "@/lib/patch";
 import type { Feed, Host } from "@/lib/types";
 import type { FeedNotice } from "@/lib/hostCves";
 import { Uptime } from "@/components/Uptime";
@@ -109,7 +110,15 @@ export function HostDetails({ host: h, feeds, notice }: { host: Host; feeds: Fee
           <span className="text-fg3">{t("hosts.det.noneYet")}</span>
         )}
       </Fact>
-      <Fact label="Agent">{h.agent_version ? <Ver>{h.agent_version}</Ver> : <span className="text-fg3">–</span>}</Fact>
+      <Fact label="Agent">
+        {h.agent_version ? (
+          <>
+            <Ver>{h.agent_version}</Ver> <span className="text-fg2">· {t(agentMode(h) === "write" ? "hosts.patch.mode.write" : "hosts.patch.mode.readOnly")}</span>
+          </>
+        ) : (
+          <span className="text-fg3">–</span>
+        )}
+      </Fact>
       <Fact label={t("hosts.det.openUpdates")}>
         {h.updates_pending == null ? (
           <span className="text-fg3">–</span>

@@ -6,6 +6,7 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 COPY agent agent
+COPY agent-write agent-write
 COPY server server
 RUN cargo build --release --locked -p patchwatch-server
 

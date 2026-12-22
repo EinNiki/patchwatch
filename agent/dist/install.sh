@@ -10,6 +10,12 @@
 # schaltet sie mit --auto-update ein (Eintrag auto_update=yes in /etc/patchwatch/update.conf). Sie bleiben
 # innerhalb der installierten Hauptversion.
 #
+# Zwei Arten, mit --mode wählbar (ohne Angabe fragt eine Neuinstallation am Terminal, sonst bleibt der bisherige Modus):
+#   read-only  (Standard) Der Agent liest nur und läuft ohne besondere Rechte.
+#   write      Zusätzlich läuft patchwatch-agent-write als root. Er installiert Updates und Software, aber nur, was
+#              /etc/patchwatch/write.toml erlaubt.
+# Später wechseln: sudo patchwatch-agent-update --mode write   oder   --mode read-only
+#
 # Voraussetzung: das Paket `minisign` (apt install minisign) und ein in dieses Skript eingetragener
 # öffentlicher Schlüssel (PW_PUBKEY, siehe README "Release-Signatur einrichten").
 # Der Token steht nie im Befehl (sichtbar in `ps` und in der Shell-History): Er wird ohne Echo
@@ -26,6 +32,7 @@ TOKEN_FILE=""
 AUTO_UPDATE=""
 DOCKER=""
 DOCKER_ENDPOINT=""
+MODE=""
 
 die() { echo "install.sh: $*" >&2; exit 1; }
 
@@ -38,9 +45,11 @@ while [ $# -gt 0 ]; do
     --no-auto-update) AUTO_UPDATE=no; shift ;;
     --docker=proxy|--docker=socket|--docker=no) DOCKER="${1#--docker=}"; shift ;;
     --docker-endpoint) DOCKER_ENDPOINT="${2:-}"; shift 2 ;;
+    --mode) MODE="${2:-}"; shift 2 ;;
     *) die "unbekannte Option: $1" ;;
   esac
 done
+case "$MODE" in ""|read-only|write) ;; *) die "--mode muss read-only oder write sein" ;; esac
 
 [ "$(id -u)" -eq 0 ] || die "bitte als root ausführen"
 # Bereits installiert: Server-URL aus der bestehenden Konfiguration übernehmen.
@@ -119,18 +128,28 @@ docker_endpoint = \"unix:///var/run/docker.sock\"" ;;
 esac
 # --- docker-end ---
 
+if [ -z "$MODE" ]; then
+  if [ -e /etc/patchwatch/agent.toml ]; then
+    if grep -qx 'mode=write' /etc/patchwatch/update.conf 2>/dev/null; then MODE="write"; fi
+  elif ( : </dev/tty ) 2>/dev/null; then
+    echo "Welcher Agent?" >&2
+    echo "  1) Read-only: liest nur, ohne besondere Rechte (Standard)" >&2
+    echo "  2) Write: darf auch Updates und Software installieren (läuft als root, Grenzen in /etc/patchwatch/write.toml)" >&2
+    printf 'Auswahl [1/2]: ' >&2
+    read -r CHOICE </dev/tty || CHOICE=""
+    if [ "$CHOICE" = 2 ]; then MODE="write"; fi
+  fi
+fi
+MODE="${MODE:-read-only}"
+if [ "$MODE" = write ]; then command -v apt-get >/dev/null || die "der Write-Agent braucht apt"; fi
+
 if [ "$VERSION" = "latest" ]; then
   URL_BASE="$BASE/latest/download"
 else
   URL_BASE="$BASE/download/$VERSION"
 fi
 NAME="patchwatch-agent-$ARCH-linux"
-
-fetch() {
-  if command -v curl >/dev/null; then curl -fsSL --proto '=https' --tlsv1.2 -o "$2" "$1"
-  elif command -v wget >/dev/null; then wget -q -O "$2" "$1"
-  else die "curl oder wget wird benötigt"; fi
-}
+WRITE_NAME="patchwatch-agent-write-$ARCH-linux"
 
 # Prüfbibliothek. Wird hier einmal definiert, für diesen Lauf eingebunden und für `patchwatch-agent-update`
 # nach /usr/local/lib/patchwatch/verify.sh installiert (eine Quelle, kein doppelter Code).
@@ -174,6 +193,16 @@ pw_verify_signature() {
 # Summe UND Signatur. Beides muss stimmen.
 pw_verify_all() { pw_verify_checksum "$1" "$2" && pw_verify_signature "$1" "$3"; }
 
+# Lädt $2 samt Summe und Signatur von $1 nach $3 und prüft beides. Was nicht besteht, bleibt nicht liegen.
+pw_download() {
+  for _f in "$2.sha256" "$2.minisig" "$2"; do
+    if command -v curl >/dev/null 2>&1; then curl -fsSL --proto '=https' --tlsv1.2 -o "$3/$_f" "$1/$_f"
+    elif command -v wget >/dev/null 2>&1; then wget -q -O "$3/$_f" "$1/$_f"
+    else echo "curl oder wget wird benötigt" >&2; return 1; fi || { echo "Download fehlgeschlagen: $_f" >&2; return 1; }
+  done
+  pw_verify_all "$3/$2" "$3/$2.sha256" "$3/$2.minisig" || { rm -f "$3/$2"; return 1; }
+}
+
 # Ersetzt die Datei $2 durch $1: Sicherung als $2.prev, Probelauf der neuen Datei vor dem Tausch, Rückfall auf die
 # Sicherung, wenn die neue Datei danach nicht startet.
 pw_apply_update() {
@@ -208,6 +237,103 @@ pw_test_run() {
   if [ "$_st" = 4 ]; then return 4; fi
   return 1
 }
+
+# Alle Pfade der folgenden Funktionen; nur die Tests setzen hier etwas ein.
+PW_ROOT=""
+
+# $1 = Schlüssel, $2 = Wert in update.conf.
+pw_set_conf() {
+  _conf="$PW_ROOT/etc/patchwatch/update.conf"
+  sed -i "/^$1=/d" "$_conf" && printf '%s=%s\n' "$1" "$2" >> "$_conf"
+}
+
+# Modus dieses Hosts: "write" nur, wenn er ausdrücklich eingeschaltet wurde.
+pw_mode() {
+  if grep -qx 'mode=write' "$PW_ROOT/etc/patchwatch/update.conf" 2>/dev/null; then echo write; else echo read-only; fi
+}
+
+# Schaltet den Write-Agent ein oder aktualisiert ihn. $1 = geprüftes Binary. Token, Konfiguration und eine vorhandene
+# Freigabe (write.toml) bleiben unberührt; der Read-only-Agent läuft unverändert weiter.
+pw_enable_write() {
+  _units="$PW_ROOT/etc/systemd/system"; _policy="$PW_ROOT/etc/patchwatch/write.toml"
+  pw_apply_update "$1" "$PW_ROOT/usr/local/bin/patchwatch-agent-write" || return 1
+  cat > "$_units/patchwatch-agent-write.service" <<'EOF'
+[Unit]
+Description=patchwatch write agent (führt freigegebene Paketaufträge aus)
+Documentation=https://github.com/EinNiki/patchwatch
+After=network-online.target
+Wants=network-online.target
+# Ohne Freigabe auf diesem Host passiert nichts.
+ConditionPathExists=/etc/patchwatch/write.toml
+
+[Service]
+Type=oneshot
+# Läuft als root und ohne Einschränkung des Dateisystems: apt und die Skripte der Pakete brauchen beides.
+LoadCredential=token:/etc/patchwatch/token
+StateDirectory=patchwatch-agent-write
+StateDirectoryMode=0700
+ExecStart=/usr/local/bin/patchwatch-agent-write --config /etc/patchwatch/agent.toml
+# Wird der Dienst beendet, darf ein laufendes apt seine Arbeit abschließen (halb installierte Pakete vermeiden).
+KillMode=process
+TimeoutStartSec=2h
+Nice=10
+EOF
+  cat > "$_units/patchwatch-agent-write.timer" <<'EOF'
+[Unit]
+Description=patchwatch write agent (fragt minütlich nach einem Auftrag)
+
+[Timer]
+OnCalendar=minutely
+RandomizedDelaySec=15
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
+EOF
+  if [ ! -e "$_policy" ]; then
+    cat > "$_policy" <<'EOF'
+# Was patchwatch auf diesem Host tun darf. Diese Datei entscheidet, nicht der Server.
+# Mögliche Aktionen:
+#   refresh           Paketlisten neu laden
+#   upgrade_security  nur Sicherheitsupdates einspielen
+#   upgrade_all       alle Updates einspielen
+#   install           Pakete aus den eingerichteten apt-Quellen installieren
+#   remove            Pakete entfernen (von Haus aus nicht erlaubt)
+allow = ["refresh", "upgrade_security", "upgrade_all", "install"]
+
+# Nur diese Pakete dürfen installiert oder entfernt werden. Ohne die Zeile sind es alle Pakete der apt-Quellen.
+# packages = ["htop", "jq"]
+EOF
+    chmod 0644 "$_policy"
+  fi
+  pw_set_conf mode write && systemctl daemon-reload && systemctl enable --now patchwatch-agent-write.timer
+}
+
+# Zurück auf read-only: beim Server abmelden, dann Dienst und Programm entfernen. write.toml bleibt für später liegen;
+# ohne das Programm hat sie keine Wirkung.
+pw_disable_write() {
+  _bin="$PW_ROOT/usr/local/bin/patchwatch-agent-write"; _units="$PW_ROOT/etc/systemd/system"
+  if [ -e "$_bin" ] || [ -e "$_units/patchwatch-agent-write.timer" ]; then
+    systemctl stop patchwatch-agent-write.timer || true
+    # Der Dienst fragt minütlich kurz nach. Dauert es länger, läuft ein Auftrag: dann nichts ändern.
+    _n=0
+    while [ "$(systemctl show -p ActiveState --value patchwatch-agent-write.service)" = activating ]; do
+      _n=$((_n + 1))
+      if [ "$_n" -gt 30 ]; then
+        echo "Auf diesem Host läuft gerade ein Auftrag. Bitte danach erneut umschalten." >&2
+        systemctl start patchwatch-agent-write.timer
+        return 1
+      fi
+      sleep 1
+    done
+    # Von Hand gestartet gibt es kein systemd-Credential; das Programm sucht dort die Datei "token".
+    CREDENTIALS_DIRECTORY="$PW_ROOT/etc/patchwatch" "$_bin" sign-off || echo "Hinweis: Abmelden beim Server fehlgeschlagen. Die Weboberfläche zeigt den Host weiter als Write an." >&2
+    systemctl disable patchwatch-agent-write.timer || true
+    rm -f "$_bin" "$_bin.prev" "$_units/patchwatch-agent-write.service" "$_units/patchwatch-agent-write.timer"
+    systemctl daemon-reload
+  fi
+  pw_set_conf mode read-only
+}
 PWLIB
 }
 
@@ -216,12 +342,12 @@ trap 'rm -rf "$TMP"' EXIT
 write_lib "$TMP/verify.sh"
 . "$TMP/verify.sh"
 echo "Lade $NAME ($VERSION) ..."
-fetch "$URL_BASE/$NAME" "$TMP/$NAME"
-fetch "$URL_BASE/$NAME.sha256" "$TMP/$NAME.sha256"
-fetch "$URL_BASE/$NAME.minisig" "$TMP/$NAME.minisig"
-
 # Erst prüfen, dann installieren: Summe (selbst berechnet, Eintrag für genau diesen Dateinamen) und Signatur.
-pw_verify_all "$TMP/$NAME" "$TMP/$NAME.sha256" "$TMP/$NAME.minisig" || die "Prüfung fehlgeschlagen, Abbruch"
+pw_download "$URL_BASE" "$NAME" "$TMP" || die "Download oder Prüfung fehlgeschlagen, nichts geändert"
+if [ "$MODE" = write ]; then
+  echo "Lade $WRITE_NAME ($VERSION) ..."
+  pw_download "$URL_BASE" "$WRITE_NAME" "$TMP" || die "Write-Agent: Download oder Prüfung fehlgeschlagen, nichts geändert"
+fi
 
 id patchwatch >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin patchwatch
 OLD_VERSION="$(/usr/local/bin/patchwatch-agent --version 2>/dev/null || true)"
@@ -254,6 +380,8 @@ cat > /usr/local/bin/patchwatch-agent-update <<UPDATER
 # Aktualisiert den patchwatch-agent: nur das Binary der festgelegten Hauptversion, geprüft, mit Rückfall.
 #   patchwatch-agent-update              neueste Version der Hauptversion aus /etc/patchwatch/update.conf
 #   patchwatch-agent-update --version vX.Y.Z
+#   patchwatch-agent-update --mode write      zusätzlich den Write-Agent einrichten (installiert Updates und Software)
+#   patchwatch-agent-update --mode read-only  den Write-Agent wieder entfernen
 #   patchwatch-agent-update --scheduled  (Timer) nur, wenn auto_update=yes
 set -eu
 BASE="\${PATCHWATCH_RELEASE_BASE:-$BASE}"
@@ -262,14 +390,26 @@ fail() { echo "patchwatch-agent-update: \$*" >&2; exit 1; }
 [ "\$(id -u)" -eq 0 ] || fail "bitte als root ausführen (sudo patchwatch-agent-update)"
 . /usr/local/lib/patchwatch/verify.sh
 conf() { sed -n "s/^\$1=//p" /etc/patchwatch/update.conf 2>/dev/null | head -n 1; }
-VERSION=""; SCHEDULED=no
+VERSION=""; SCHEDULED=no; MODE="\$(pw_mode)"
 while [ \$# -gt 0 ]; do
   case "\$1" in
     --version) VERSION="\${2:-}"; shift 2 ;;
     --scheduled) SCHEDULED=yes; shift ;;
+    --mode) MODE="\${2:-}"; shift 2 ;;
     *) fail "unbekannte Option: \$1" ;;
   esac
 done
+case "\$MODE" in
+  read-only)
+    # Der Rückweg braucht keinen Download.
+    if [ "\$(pw_mode)" = write ]; then
+      pw_disable_write || fail "nicht umgeschaltet"
+      echo "Modus: Read-only. Der Write-Agent ist entfernt."
+      exit 0
+    fi ;;
+  write) command -v apt-get >/dev/null || fail "der Write-Agent braucht apt" ;;
+  *) fail "--mode muss read-only oder write sein" ;;
+esac
 if [ "\$SCHEDULED" = yes ] && [ "\$(conf auto_update)" != yes ]; then exit 0; fi
 command -v curl >/dev/null || fail "curl wird benötigt"
 MAJOR="\$(conf major)"
@@ -280,12 +420,14 @@ printf '%s\n' "\$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+\$' || fail "ungü
 case "\$(uname -m)" in x86_64) ARCH=x86_64 ;; aarch64|arm64) ARCH=aarch64 ;; *) fail "nicht unterstützte Architektur" ;; esac
 NAME="patchwatch-agent-\$ARCH-linux"
 T="\$(mktemp -d)"; trap 'rm -rf "\$T"' EXIT
-for f in "\$NAME" "\$NAME.sha256" "\$NAME.minisig"; do
-  curl -fsSL --proto '=https' --tlsv1.2 -o "\$T/\$f" "\$BASE/download/\$VERSION/\$f" || fail "Download fehlgeschlagen: \$f"
-done
-pw_verify_all "\$T/\$NAME" "\$T/\$NAME.sha256" "\$T/\$NAME.minisig" || fail "Prüfung fehlgeschlagen, nichts geändert"
+pw_download "\$BASE/download/\$VERSION" "\$NAME" "\$T" || fail "Download oder Prüfung fehlgeschlagen, nichts geändert"
+WRITE_NAME="patchwatch-agent-write-\$ARCH-linux"
+if [ "\$MODE" = write ]; then
+  pw_download "\$BASE/download/\$VERSION" "\$WRITE_NAME" "\$T" || fail "Write-Agent: Download oder Prüfung fehlgeschlagen, nichts geändert"
+fi
 pw_apply_update "\$T/\$NAME" "\$BIN" || fail "Update nicht angewendet"
-echo "Aktualisiert auf \$VERSION"
+if [ "\$MODE" = write ]; then pw_enable_write "\$T/\$WRITE_NAME" || fail "Write-Agent nicht eingerichtet"; fi
+echo "Aktualisiert auf \$VERSION (Modus: \$MODE)"
 # Token und Konfiguration bleiben unberührt. Test-Lauf trennt "Update fehlgeschlagen" (oben, Abbruch) von
 # "Update ok, aber Token abgelehnt" und "Update ok, Report gesendet".
 if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
@@ -669,6 +811,11 @@ systemctl enable --now patchwatch-agent.timer
 systemctl enable --now patchwatch-agent-checkin.timer
 # Checks-Timer: minütlich; ohne aktive Definition in /etc/patchwatch/checks.d endet der Lauf sofort ohne Netzverkehr.
 systemctl enable --now patchwatch-agent-checks.timer
+if [ "$MODE" = write ]; then
+  pw_enable_write "$TMP/$WRITE_NAME" || die "Write-Agent nicht eingerichtet"
+else
+  pw_disable_write || die "Write-Agent nicht entfernt"
+fi
 echo "Test-Lauf ..."
 rc=0; pw_test_run || rc=$?
 case "$rc" in
@@ -680,5 +827,10 @@ if [ -n "$OLD_VERSION" ] && [ "$OLD_VERSION" != "$NEW_VERSION" ]; then
   echo "Aktualisiert: $OLD_VERSION -> $NEW_VERSION"
 else
   echo "Installiert: $NEW_VERSION"
+fi
+if [ "$MODE" = write ]; then
+  echo "Modus: Write. Was erlaubt ist, steht in /etc/patchwatch/write.toml. Zurück: sudo patchwatch-agent-update --mode read-only"
+else
+  echo "Modus: Read-only. Auf Write wechseln: sudo patchwatch-agent-update --mode write"
 fi
 echo "Später aktualisieren: sudo patchwatch-agent-update"

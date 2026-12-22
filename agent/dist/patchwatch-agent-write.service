@@ -1,0 +1,19 @@
+[Unit]
+Description=patchwatch write agent (führt freigegebene Paketaufträge aus)
+Documentation=https://github.com/EinNiki/patchwatch
+After=network-online.target
+Wants=network-online.target
+# Ohne Freigabe auf diesem Host passiert nichts.
+ConditionPathExists=/etc/patchwatch/write.toml
+
+[Service]
+Type=oneshot
+# Läuft als root und ohne Einschränkung des Dateisystems: apt und die Skripte der Pakete brauchen beides.
+LoadCredential=token:/etc/patchwatch/token
+StateDirectory=patchwatch-agent-write
+StateDirectoryMode=0700
+ExecStart=/usr/local/bin/patchwatch-agent-write --config /etc/patchwatch/agent.toml
+# Wird der Dienst beendet, darf ein laufendes apt seine Arbeit abschließen (halb installierte Pakete vermeiden).
+KillMode=process
+TimeoutStartSec=2h
+Nice=10

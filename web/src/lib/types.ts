@@ -59,6 +59,8 @@ export interface Host {
   docker_state?: "ok" | "unavailable" | null;
   /** Container mit neuerem Image; nur bei aktiver Docker-Erfassung. */
   containers_outdated?: number | null;
+  /** What the write agent of this host accepts; `null` = read-only agent. */
+  patch_actions?: string[] | null;
 }
 
 export interface HistoryRow {

@@ -58,6 +58,8 @@ export const auth = {
   "auth.action.host.created": "Host angelegt",
   "auth.action.host.token_rotated": "Host-Token erneuert",
   "auth.action.host.deleted": "Host gelöscht",
+  "auth.action.hosts.patch_requested": "Patch-Auftrag angefordert",
+  "auth.action.hosts.patch_canceled": "Patch-Auftrag zurückgezogen",
   "auth.action.inventory.imported": "Inventar importiert",
   "auth.action.inventory.updated": "Inventar geändert",
   "auth.action.inventory.deleted": "Inventar gelöscht",

@@ -15,6 +15,7 @@ import { CodeField } from "@/components/CopyButton";
 import { Dialog } from "@/components/Dialog";
 import { FilterGroup } from "@/components/FilterGroup";
 import { SET_TOKEN_COMMAND, WINDOWS_TOKEN_COMMAND, WINDOWS_UPDATE_COMMAND, installHere, windowsInstallHere } from "@/lib/agentCommands";
+import { agentMode, type AgentMode } from "@/lib/patch";
 import { writeFailure } from "@/lib/apiErrors";
 import { toast } from "@/lib/toastStore";
 import { Icon, NavIcon } from "@/components/Icons";
@@ -31,7 +32,7 @@ import { useT } from "@/i18n";
 const NAME_RE = /^[A-Za-z0-9._-]{1,63}$/;
 /// Der Server vergibt eine Anforderung erneut, wenn nach 10 Minuten kein Report kam.
 const NO_ANSWER_MS = 10 * 60 * 1000;
-const LIVE_TYPES = ["report_received", "report_requested", "checkin", "host_status"] as const;
+const LIVE_TYPES = ["report_received", "report_requested", "checkin", "host_status", "patch_job"] as const;
 
 type System = "linux" | "windows";
 const SYSTEMS = [
@@ -39,10 +40,37 @@ const SYSTEMS = [
   { id: "windows", label: "Windows" },
 ] as const;
 
-function TokenStep({ name, token, system, rotated, onDone }: { name: string; token: string; system: System; rotated?: boolean; onDone: () => void }) {
+const MODES = [
+  { mode: "read-only", label: "hosts.patch.mode.readOnly", hint: "hosts.patch.mode.readOnlyHint" },
+  { mode: "write", label: "hosts.patch.mode.write", hint: "hosts.patch.mode.writeHint" },
+] as const;
+
+/** Which of the two agents the install command sets up. */
+function ModeChoice({ value, onChange }: { value: AgentMode; onChange: (mode: AgentMode) => void }) {
+  const t = useT();
+  return (
+    <fieldset className="m-0 mb-3 min-w-0 border-0 p-0">
+      <legend className="mb-1 p-0 text-xs font-semibold text-fg2">{t("hosts.patch.mode.label")}</legend>
+      <div className="flex flex-col gap-2">
+        {MODES.map((m) => (
+          <label key={m.mode} className={`flex min-h-11 cursor-pointer items-start gap-2 rounded-[3px] border px-3 py-2 text-sm ${value === m.mode ? "border-accent bg-accent-soft" : "border-control bg-surface hover:bg-sunk"}`}>
+            <input type="radio" name="agent-mode" checked={value === m.mode} onChange={() => onChange(m.mode)} className="mt-0.5 size-4 shrink-0 accent-(--accent)" />
+            <span className="min-w-0">
+              <span className="font-semibold">{t(m.label)}</span>
+              <span className="block text-xs text-fg2">{t(m.hint)}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      <p className="m-0 mt-1 text-xs text-fg3">{t("hosts.patch.mode.switchHint")}</p>
+    </fieldset>
+  );
+}
+
+function TokenStep({ name, token, system, rotated, mode = "read-only", onDone }: { name: string; token: string; system: System; rotated?: boolean; mode?: AgentMode; onDone: () => void }) {
   const t = useT();
   const windows = system === "windows";
-  const cmd = windows ? (rotated ? WINDOWS_TOKEN_COMMAND : windowsInstallHere()) : rotated ? SET_TOKEN_COMMAND : installHere();
+  const cmd = windows ? (rotated ? WINDOWS_TOKEN_COMMAND : windowsInstallHere()) : rotated ? SET_TOKEN_COMMAND : installHere(mode);
   return (
     <>
       <p className="mb-3 border-l-4 border-warn bg-warn-soft px-3 py-2 text-warn">
@@ -82,6 +110,7 @@ function AddDialog({ open, onClose, onCreated }: { open: boolean; onClose: () =>
   const t = useT();
   const [name, setName] = useState("");
   const [system, setSystem] = useState<System>("linux");
+  const [mode, setMode] = useState<AgentMode>("read-only");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<NewHost | null>(null);
@@ -89,6 +118,7 @@ function AddDialog({ open, onClose, onCreated }: { open: boolean; onClose: () =>
   function close() {
     setName("");
     setSystem("linux");
+    setMode("read-only");
     setError(null);
     setCreated(null);
     onClose();
@@ -116,7 +146,7 @@ function AddDialog({ open, onClose, onCreated }: { open: boolean; onClose: () =>
   return (
     <Dialog open={open} title={created ? t("hosts.agents.createdTitle", { name: created.name }) : t("hosts.agents.add")} onClose={close} dismissible={!created}>
       {created ? (
-        <TokenStep name={created.name} token={created.token} system={system} onDone={close} />
+        <TokenStep name={created.name} token={created.token} system={system} mode={mode} onDone={close} />
       ) : (
         <form onSubmit={(e) => void create(e)}>
           <Field label={t("hosts.agents.hostName")}>
@@ -127,7 +157,7 @@ function AddDialog({ open, onClose, onCreated }: { open: boolean; onClose: () =>
             <span className="mb-1 block text-xs font-semibold text-fg2" aria-hidden="true">{t("hosts.agents.system")}</span>
             <FilterGroup label={t("hosts.agents.system")} value={system} onChange={setSystem} options={SYSTEMS} />
           </div>
-          {system === "windows" ? <p className="m-0 mb-3 text-xs text-fg2">{t("hosts.agents.winMode")}</p> : null}
+          {system === "windows" ? <p className="m-0 mb-3 text-xs text-fg2">{t("hosts.agents.winMode")}</p> : <ModeChoice value={mode} onChange={setMode} />}
           {error ? <div className="mb-3"><ErrorNote message={error} /></div> : null}
           <div className="flex justify-end gap-2">
             <Button onClick={close}>{t("common.cancel")}</Button>
@@ -399,7 +429,16 @@ export default function AgentsPage() {
                       <WaitState h={h} now={now} />
                     </td>
                     <td data-label={terms.activeLabel}><RelTime iso={h.last_checkin_at} /></td>
-                    <td data-label={t("hosts.agents.colVersion")} className="text-fg3">{h.agent_version ? <Mono>{h.agent_version}</Mono> : <span className="text-fg3">–</span>}</td>
+                    <td data-label={t("hosts.agents.colVersion")} className="text-fg3">
+                      {h.agent_version ? (
+                        <>
+                          <Mono>{h.agent_version}</Mono>
+                          <span className="block whitespace-nowrap text-xs">{t(agentMode(h) === "write" ? "hosts.patch.mode.write" : "hosts.patch.mode.readOnly")}</span>
+                        </>
+                      ) : (
+                        "–"
+                      )}
+                    </td>
                     <td className="cell-actions">
                       <ActionCell
                         name={h.name}

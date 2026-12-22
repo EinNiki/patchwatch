@@ -205,6 +205,9 @@ pub async fn cleanup(state: &AppState) -> anyhow::Result<()> {
     sqlx::query("DELETE FROM events WHERE processed_at < now() - interval '30 days'")
         .execute(&state.pool)
         .await?;
+    sqlx::query("DELETE FROM patch_jobs WHERE finished_at < now() - interval '180 days'")
+        .execute(&state.pool)
+        .await?;
     let sources = crate::cve::sources::purge_deleted(&state.pool).await?;
     // Aktivitätsprotokoll: Aufbewahrung in Tagen (Setting `audit.retention_days`, Standard 365, mindestens 30).
     let days: i64 = sqlx::query_scalar::<_, serde_json::Value>(

@@ -1,0 +1,10 @@
+[Unit]
+Description=patchwatch write agent (fragt minütlich nach einem Auftrag)
+
+[Timer]
+OnCalendar=minutely
+RandomizedDelaySec=15
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

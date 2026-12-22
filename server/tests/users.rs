@@ -293,6 +293,20 @@ fn matrix() -> Vec<(Method, &'static str, Permission, bool)> {
             HostsRun,
             true,
         ),
+        (Method::GET, "/api/v1/hosts/1/patch-jobs", HostsRead, true),
+        (
+            Method::POST,
+            "/api/v1/hosts/1/patch-jobs",
+            HostsPatch,
+            false,
+        ),
+        (Method::GET, "/api/v1/patch-jobs/999999", HostsRead, true),
+        (
+            Method::DELETE,
+            "/api/v1/patch-jobs/999999",
+            HostsPatch,
+            true,
+        ),
         (
             Method::PUT,
             "/api/v1/hosts/1/cves/CVE-2024-0001/review",
@@ -518,6 +532,7 @@ fn every_registered_route_is_in_the_matrix_or_explicitly_exempt() {
         "/report",
         "/agent/checkin",
         "/agent/checks",
+        "/agent/patch/",
         "/sbom-worker/",
         "/passive",
         "/agent/inventories/{key}",
@@ -589,7 +604,7 @@ fn every_registered_route_is_in_the_matrix_or_explicitly_exempt() {
 #[test]
 fn every_handler_requires_a_permission_extractor() {
     let modsrc = include_str!("../src/routes/mod.rs");
-    let files: [(&str, &str); 25] = [
+    let files: [(&str, &str); 26] = [
         ("areas", include_str!("../src/routes/areas.rs")),
         ("inventories", include_str!("../src/routes/inventories.rs")),
         ("software", include_str!("../src/routes/software.rs")),
@@ -611,6 +626,7 @@ fn every_handler_requires_a_permission_extractor() {
         ("users", include_str!("../src/routes/users.rs")),
         ("agent", include_str!("../src/routes/agent.rs")),
         ("packages", include_str!("../src/routes/packages.rs")),
+        ("patch", include_str!("../src/routes/patch.rs")),
         ("containers", include_str!("../src/routes/containers.rs")),
         ("sbom_jobs", include_str!("../src/routes/sbom_jobs.rs")),
         ("registries", include_str!("../src/routes/registries.rs")),

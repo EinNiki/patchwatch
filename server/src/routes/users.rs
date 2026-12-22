@@ -78,6 +78,7 @@ pub async fn roles(_: Authed<authz::p::UsersManage>) -> Json<Value> {
                 (HostsWrite, "Hosts anlegen und ändern", "Neue Hosts anlegen."),
                 (HostsDelete, "Hosts löschen", "Einen Host samt Verlauf dauerhaft entfernen."),
                 (HostsRun, "Daten jetzt abrufen", "Agents bitten, sofort neue Daten zu senden."),
+                (HostsPatch, "Patchen", "Updates und Software auf Hosts mit Write-Agent installieren oder entfernen."),
             ],
         ),
         (

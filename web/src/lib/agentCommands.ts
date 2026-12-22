@@ -1,9 +1,15 @@
+import type { AgentMode } from "./patch";
+
 /** Befehle, die die Agents-Seite anzeigt. Keiner enthält den Token (er stünde sonst in `ps` und der Shell-History). */
 export const SET_TOKEN_COMMAND = "sudo patchwatch-agent set-token";
 
-export function installCommand(origin: string, releaseBase: string): string {
-  return `curl -fsSL -o install.sh ${releaseBase}/install.sh && sudo sh install.sh --server-url ${origin}`;
+/** Without `--mode` the installer sets up the read-only agent; that also keeps the command valid for older installers. */
+export function installCommand(origin: string, releaseBase: string, mode: AgentMode = "read-only"): string {
+  return `curl -fsSL -o install.sh ${releaseBase}/install.sh && sudo sh install.sh --server-url ${origin}${mode === "write" ? " --mode write" : ""}`;
 }
+
+/** Switches an installed agent; token, history and settings stay. */
+export const modeCommand = (mode: AgentMode): string => `sudo patchwatch-agent-update --mode ${mode}`;
 
 /**
  * For an elevated PowerShell: fetches the installer of the latest release and runs it. Without options it updates.
@@ -22,7 +28,7 @@ const RELEASE_BASE = "https://github.com/EinNiki/patchwatch/releases/latest/down
 const origin = () => (typeof window === "undefined" ? "https://patchwatch.example.org" : window.location.origin);
 
 /** The install command for the server this page comes from. */
-export const installHere = (): string => installCommand(origin(), RELEASE_BASE);
+export const installHere = (mode: AgentMode): string => installCommand(origin(), RELEASE_BASE, mode);
 
 export const windowsInstallHere = (): string => windowsCommand(RELEASE_BASE, { server: origin() });
 export const WINDOWS_TOKEN_COMMAND = windowsCommand(RELEASE_BASE, { newToken: true });

@@ -65,7 +65,7 @@ Gesamtzahl in `findings_total`; mit `id=<id des Eintrags>` kommt genau dieser Ei
 mit allen CVEs.
 Das Recht `hosts.read` erlaubt das Inventar; CVE-Informationen werden nur mit
 `cves.read` geliefert. Ein gemeinsamer Datenbank-Snapshot verhindert widersprüchliche
-Zähler während neuer Reports. Es werden keine Befehle vom Server auf dem Host ausgeführt.
+Zähler während neuer Reports. Das Inventar führt nichts auf dem Host aus.
 
 Zusätzlich lassen sich Software-Stücklisten (SBOMs) importieren. Ein Inventar
 gehört zu einem Host und einer Anwendung, einem Container-Image oder einer

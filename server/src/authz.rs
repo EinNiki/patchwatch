@@ -10,6 +10,7 @@ pub enum Permission {
     HostsWrite,
     HostsDelete,
     HostsRun,
+    HostsPatch,
     AgentsTokens,
     ContainersRead,
     ContainersCheck,
@@ -37,11 +38,12 @@ pub enum Permission {
 use Permission::*;
 
 /// Alle Rechte (Reihenfolge = Anzeige in der Rechtevorschau).
-pub const ALL: [Permission; 26] = [
+pub const ALL: [Permission; 27] = [
     HostsRead,
     HostsWrite,
     HostsDelete,
     HostsRun,
+    HostsPatch,
     AgentsTokens,
     ContainersRead,
     ContainersCheck,
@@ -74,6 +76,7 @@ impl Permission {
             HostsWrite => "hosts.write",
             HostsDelete => "hosts.delete",
             HostsRun => "hosts.run",
+            HostsPatch => "hosts.patch",
             AgentsTokens => "agents.tokens",
             ContainersRead => "containers.read",
             ContainersCheck => "containers.check",
@@ -111,7 +114,7 @@ impl Permission {
     /// Rechte, die vorausgesetzt werden (Schreiben setzt Lesen voraus usw.). Die einzige Stelle für Abhängigkeiten.
     pub const fn requires(self) -> &'static [Permission] {
         match self {
-            HostsWrite | HostsRun | AgentsTokens => &[HostsRead],
+            HostsWrite | HostsRun | HostsPatch | AgentsTokens => &[HostsRead],
             HostsDelete => &[HostsWrite],
             ContainersCheck => &[ContainersRead],
             MonitoringOperate | MonitoringWrite => &[MonitoringRead],
@@ -179,7 +182,13 @@ pub enum Role {
 pub const ROLES: [Role; 3] = [Role::Admin, Role::Operator, Role::Viewer];
 
 /// Rechte, die nur Administratoren haben.
-const ADMIN_ONLY: [Permission; 4] = [UsersManage, OidcManage, RegistriesManage, AuditRead];
+const ADMIN_ONLY: [Permission; 5] = [
+    HostsPatch,
+    UsersManage,
+    OidcManage,
+    RegistriesManage,
+    AuditRead,
+];
 
 impl Role {
     pub fn parse(s: &str) -> Option<Self> {
@@ -236,7 +245,7 @@ macro_rules! markers {
 /// Marker-Typen für `Authed<authz::p::HostsRead>` usw.
 pub mod p {
     markers! {
-        HostsRead, HostsWrite, HostsDelete, HostsRun, AgentsTokens, ContainersRead, ContainersCheck, MonitoringRead, MonitoringOperate,
+        HostsRead, HostsWrite, HostsDelete, HostsRun, HostsPatch, AgentsTokens, ContainersRead, ContainersCheck, MonitoringRead, MonitoringOperate,
         MonitoringWrite, CvesRead, CvesWatch, SourcesRead, SourcesWrite,
         SourcesRun, SourcesSecrets, ChannelsRead, ChannelsWrite, ChannelsTest, ChannelsSecrets, SettingsRead, SettingsWrite, UsersManage, OidcManage, RegistriesManage, AuditRead,
     }
@@ -305,7 +314,7 @@ mod tests {
         let all = ALL.to_vec();
         let without: Vec<Permission> = all.iter().copied().filter(|p| *p != HostsRead).collect();
         let got = close(&without);
-        for p in [HostsWrite, HostsDelete, HostsRun, AgentsTokens] {
+        for p in [HostsWrite, HostsDelete, HostsRun, HostsPatch, AgentsTokens] {
             assert!(!got.contains(&p), "{} blieb stehen", p.name());
         }
         // kaskadierend: ohne sources.write fällt sources.secrets weg

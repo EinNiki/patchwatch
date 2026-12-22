@@ -8,7 +8,7 @@ Maßgeblich ist immer der **Server**; die Oberfläche blendet nur aus, sperrt mi
 - Rollen (Administrator, Betreiber, Nur Lesen) sind **Vorlagen**. Jeder Benutzer hat zusätzlich optional eine eigene Rechtemenge
   (`admin_users.permissions`, `NULL` = folgt der Vorlage der Rolle). Alle bestehenden Konten behalten `NULL`: das Verhalten
   ändert sich beim Update nicht.
-- Katalog: 26 Rechte in 7 Gruppen (Hosts, Agents, Container, CVEs und Quellen, Benachrichtigungen, Einstellungen, Benutzer). Die Liste mit
+- Katalog: 27 Rechte in 7 Gruppen (Hosts, Agents, Container, CVEs und Quellen, Benachrichtigungen, Einstellungen, Benutzer). Die Liste mit
   Beschriftung, Erklärung, Voraussetzungen und Kennzeichnung „sensibel“ liefert `GET /roles`; die Oberfläche erfindet nichts.
 - „Geheimnisse sehen“ gibt es **nicht**: Die API liefert nie Klartext (Token, Passwörter, Client-Secret), nur „gesetzt / nicht
   gesetzt“. Darum gibt es kein Recht dafür und keinen Schalter (Test: `web/tests/structure.test.mts`). Getrennt vergeben wird nur
@@ -25,7 +25,7 @@ Maßgeblich ist immer der **Server**; die Oberfläche blendet nur aus, sperrt mi
 | Nur Rechte vergeben, die man selbst hat | `resolve_grant`: sonst 403 |
 | Nur Benutzer verwalten, deren Rechte eine Teilmenge der eigenen sind (ändern, sperren, entsperren, löschen, freigeben, Passwort zurücksetzen, OIDC-Zuordnung) | `require_covers`: sonst 403 mit Klartext |
 | Eigene Rechte und Rolle nicht ändern | 403 |
-| Rollenwechsel (auch auf Administrator) und Vergabe oder Entzug von `users.manage`, `oidc.manage`, `audit.read`, `registries.manage`: eigenes Passwort oder frische OIDC-Anmeldung (≤ 5 Minuten) | `reauth` |
+| Rollenwechsel (auch auf Administrator) und Vergabe oder Entzug von `users.manage`, `oidc.manage`, `audit.read`, `registries.manage`, `hosts.patch`: eigenes Passwort oder frische OIDC-Anmeldung (≤ 5 Minuten) | `reauth` |
 | Rechteänderung nur mit Namensbestätigung | 400 ohne passenden Namen |
 | Letzter aktiver **lokaler** Benutzer mit `users.manage`: nicht löschen, sperren, Recht entziehen, Rolle wechseln | Transaktion mit Zeilensperre (`FOR UPDATE`), Test mit parallelen Anfragen |
 | Rechteänderung, Sperren, Löschen, Passwort-Reset beenden alle Sitzungen des Benutzers | `end_sessions` |

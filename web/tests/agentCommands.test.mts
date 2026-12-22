@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SET_TOKEN_COMMAND, installCommand, windowsCommand } from "../src/lib/agentCommands.ts";
+import { SET_TOKEN_COMMAND, installCommand, modeCommand, windowsCommand } from "../src/lib/agentCommands.ts";
 
 test("set-token command never contains a token argument", () => {
   assert.equal(SET_TOKEN_COMMAND, "sudo patchwatch-agent set-token");
@@ -11,6 +11,18 @@ test("install command carries the server url but no token", () => {
   const c = installCommand("https://pw.example.org", "https://x/releases/latest/download");
   assert.ok(c.includes("--server-url https://pw.example.org"));
   assert.ok(!c.includes("pw_") && !/--token(\s|=)/.test(c));
+});
+
+test("install command names the write agent; without it the installer takes read-only", () => {
+  const base = ["https://pw.example.org", "https://x/releases/latest/download"] as const;
+  assert.ok(installCommand(...base, "write").endsWith(" --mode write"));
+  assert.ok(!installCommand(...base, "read-only").includes("--mode"));
+  assert.equal(installCommand(...base), installCommand(...base, "read-only"));
+});
+
+test("switching an installed agent works in both directions", () => {
+  assert.equal(modeCommand("write"), "sudo patchwatch-agent-update --mode write");
+  assert.equal(modeCommand("read-only"), "sudo patchwatch-agent-update --mode read-only");
 });
 
 test("windows commands download the script of the latest release and never carry a token", () => {

@@ -19,6 +19,7 @@ import { Tabs } from "@/components/Tabs";
 import { HostSoftware } from "@/components/HostSoftware";
 import { HostContainers } from "@/components/HostContainers";
 import { HostChecks } from "@/components/HostChecks";
+import { HostPatch } from "@/components/HostPatch";
 import { useAuth } from "@/components/AuthProvider";
 import { can } from "@/lib/roles";
 import { useAreas } from "@/lib/areas";
@@ -26,14 +27,15 @@ import { feedNotice } from "@/lib/hostCves";
 import { useT } from "@/i18n";
 import type { Key } from "@/i18n/de";
 
-const LIVE = ["report_received", "host_status", "host_cve_status"] as const;
+const LIVE = ["report_received", "host_status", "host_cve_status", "patch_job"] as const;
 
 // label ist ein Wörterbuch-Schlüssel (wird beim Rendern übersetzt)
 const CVES_TAB = { id: "cves", label: "nav.cves" } as const;
 const SOFTWARE_TAB = { id: "software", label: "nav.software" } as const;
 const CONTAINER_TAB = { id: "container", label: "nav.containers" } as const;
 const CHECKS_TAB = { id: "checks", label: "nav.checks" } as const;
-type TabId = typeof CVES_TAB.id | typeof SOFTWARE_TAB.id | typeof CONTAINER_TAB.id | typeof CHECKS_TAB.id;
+const PATCH_TAB = { id: "patch", label: "hosts.patch.title" } as const;
+type TabId = typeof CVES_TAB.id | typeof SOFTWARE_TAB.id | typeof CONTAINER_TAB.id | typeof CHECKS_TAB.id | typeof PATCH_TAB.id;
 
 export default function HostDetailPage() {
   const t = useT();
@@ -46,14 +48,13 @@ export default function HostDetailPage() {
   const canContainers = can(me.permissions, "containers.read");
   const canChecks = can(me.permissions, "monitoring.read");
   const { areas } = useAreas();
-  const visible: { id: TabId; label: Key }[] = [
+  const tabs: { id: TabId; label: Key }[] = [
     CVES_TAB,
     ...(areas.software ? [SOFTWARE_TAB] : []),
     ...(canContainers ? [CONTAINER_TAB] : []),
     ...(canChecks && areas.monitoring ? [CHECKS_TAB] : []),
+    PATCH_TAB,
   ];
-  // Sind CVEs, Software und Checks ausgeschaltet, bleibt die Software-Ansicht als einziger Reiter (nie eine leere Seite).
-  const tabs = visible.length > 0 ? visible : [SOFTWARE_TAB];
   // Alt-Links ?tab=pakete führen zur Software-Ansicht (dort Filter „Mit Update“).
   const wantedRaw = params.get("tab");
   const wanted = wantedRaw === "pakete" ? "software" : wantedRaw;
@@ -122,6 +123,8 @@ export default function HostDetailPage() {
           <HostContainers hostId={h.id} />
         ) : tab === "checks" ? (
           <HostChecks hostId={h.id} hostName={h.name} />
+        ) : tab === "patch" ? (
+          <HostPatch host={h} />
         ) : (
           <HostSoftware hostId={h.id} windows={windows} initialUpdates={initialUpdates} />
         )}
