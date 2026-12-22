@@ -6,6 +6,7 @@ use base64::Engine;
 use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
 use subtle::ConstantTimeEq;
+use tokio::sync::Semaphore;
 
 fn random_b64(bytes: usize) -> String {
     let mut buf = vec![0u8; bytes];
@@ -39,24 +40,50 @@ pub fn ct_eq(a: &str, b: &str) -> bool {
     a.as_bytes().ct_eq(b.as_bytes()).into()
 }
 
-pub fn hash_password(pw: &str) -> anyhow::Result<String> {
+/// Argon2 takes 19 MiB per password on purpose, and the pool for blocking work has up to 512 threads. With this many
+/// places, any number of logins at the same time stays below 40 MiB; the others wait their turn.
+static ARGON2_PLACES: Semaphore = Semaphore::const_new(2);
+
+async fn with_argon2<T: Send + 'static>(
+    work: impl FnOnce(Argon2) -> T + Send + 'static,
+) -> anyhow::Result<T> {
+    let place = ARGON2_PLACES.acquire().await?;
+    let run = tokio::task::spawn_blocking(move || {
+        // Belongs to the thread, not to the request: the work goes on when the client hangs up.
+        let _place = place;
+        work(Argon2::default())
+    });
+    Ok(run.await?)
+}
+
+pub async fn hash_password(pw: &str) -> anyhow::Result<String> {
+    let pw = pw.to_owned();
+    with_argon2(move |argon2| hash(&argon2, &pw)).await?
+}
+
+/// Without a stored hash (unknown account) this takes just as long, so the time does not reveal which accounts exist.
+pub async fn verify_password(stored: Option<&str>, pw: &str) -> anyhow::Result<bool> {
+    static DUMMY: OnceLock<String> = OnceLock::new();
+    let (stored, pw) = (stored.map(str::to_owned), pw.to_owned());
+    with_argon2(move |argon2| {
+        let known = stored.is_some();
+        let stored = stored.unwrap_or_else(|| {
+            let dummy = || hash(&argon2, "dummy-password-for-timing").expect("argon2");
+            DUMMY.get_or_init(dummy).clone()
+        });
+        let matches = PasswordHash::new(&stored)
+            .is_ok_and(|h| argon2.verify_password(pw.as_bytes(), &h).is_ok());
+        known && matches
+    })
+    .await
+}
+
+fn hash(argon2: &Argon2, pw: &str) -> anyhow::Result<String> {
     let salt = SaltString::generate(&mut OsRng);
-    Argon2::default()
+    argon2
         .hash_password(pw.as_bytes(), &salt)
         .map(|h| h.to_string())
         .map_err(|e| anyhow::anyhow!("argon2: {e}"))
-}
-
-pub fn verify_password(hash: &str, pw: &str) -> bool {
-    PasswordHash::new(hash)
-        .map(|h| Argon2::default().verify_password(pw.as_bytes(), &h).is_ok())
-        .unwrap_or(false)
-}
-
-/// Hash für unbekannte Benutzer, damit Login-Zeiten nicht verraten, ob ein Konto existiert.
-pub fn dummy_hash() -> &'static str {
-    static H: OnceLock<String> = OnceLock::new();
-    H.get_or_init(|| hash_password("dummy-password-for-timing").expect("argon2"))
 }
 
 pub const SESSION_COOKIE: &str = "pw_session";
@@ -84,13 +111,19 @@ mod tests {
         assert_ne!(a, b);
     }
 
-    #[test]
-    fn password_roundtrip() {
-        let h = hash_password("correct horse battery").unwrap();
+    #[tokio::test]
+    async fn password_roundtrip() {
+        let h = hash_password("correct horse battery").await.unwrap();
         assert!(h.starts_with("$argon2id$"));
-        assert!(verify_password(&h, "correct horse battery"));
-        assert!(!verify_password(&h, "wrong"));
-        assert!(!verify_password("kein-hash", "x"));
+        for (stored, pw, expected) in [
+            (Some(h.as_str()), "correct horse battery", true),
+            (Some(h.as_str()), "wrong", false),
+            (Some("kein-hash"), "x", false),
+            // Unknown account, even with the password behind the dummy hash.
+            (None, "dummy-password-for-timing", false),
+        ] {
+            assert_eq!(verify_password(stored, pw).await.unwrap(), expected, "{pw}");
+        }
     }
 
     #[test]

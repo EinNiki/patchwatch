@@ -222,14 +222,7 @@ pub(super) async fn reauth(st: &AppState, me: &Admin, password: Option<&str>) ->
             .bind(me.id)
             .fetch_one(&st.pool)
             .await?;
-    let pw = pw.to_owned();
-    let ok = match hash {
-        Some(h) => tokio::task::spawn_blocking(move || security::verify_password(&h, &pw))
-            .await
-            .map_err(anyhow::Error::from)?,
-        None => false,
-    };
-    if ok {
+    if security::verify_password(hash.as_deref(), pw).await? {
         Ok(())
     } else {
         Err(ApiError::Forbidden("Passwort ist falsch"))
@@ -407,10 +400,7 @@ pub async fn create(
     let (id, initial) = match b.auth_kind.as_str() {
         "local" => {
             let pw = crate::admin::random_password();
-            let p2 = pw.clone();
-            let hash = tokio::task::spawn_blocking(move || security::hash_password(&p2))
-                .await
-                .map_err(anyhow::Error::from)??;
+            let hash = security::hash_password(&pw).await?;
             let id: i64 = sqlx::query_scalar(
                 "INSERT INTO admin_users (username, display_name, email, auth_kind, role, status, password_hash, must_change_password, created_by, permissions) \
                  VALUES ($1, $1, $2, 'local', $3, 'active', $4, true, $5, $6) RETURNING id",
@@ -757,6 +747,9 @@ pub async fn reset_password(
             "Dein eigenes Passwort änderst du unter Konto",
         ));
     }
+    // Before the transaction: hashing may have to wait for others.
+    let pw = crate::admin::random_password();
+    let hash = security::hash_password(&pw).await?;
     let mut tx = st.pool.begin().await?;
     let t = target(&mut tx, id).await?;
     require_covers(&me, &t)?;
@@ -765,11 +758,6 @@ pub async fn reset_password(
             "Nur lokale Konten haben ein Passwort".into(),
         ));
     }
-    let pw = crate::admin::random_password();
-    let p2 = pw.clone();
-    let hash = tokio::task::spawn_blocking(move || security::hash_password(&p2))
-        .await
-        .map_err(anyhow::Error::from)??;
     sqlx::query(
         "UPDATE admin_users SET password_hash = $2, must_change_password = true WHERE id = $1",
     )

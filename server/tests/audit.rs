@@ -218,7 +218,7 @@ async fn fund1_legacy_default_password_is_flagged_on_start(pool: PgPool) {
     ] {
         sqlx::query("INSERT INTO admin_users (username, password_hash) VALUES ($1, $2)")
             .bind(user)
-            .bind(security::hash_password(pw).unwrap())
+            .bind(security::hash_password(pw).await.unwrap())
             .execute(&pool)
             .await
             .unwrap();
@@ -739,5 +739,7 @@ async fn concurrent_first_start_announces_exactly_one_valid_password(pool: PgPoo
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert!(security::verify_password(&hash, passwords[0]));
+    assert!(security::verify_password(Some(&hash), passwords[0])
+        .await
+        .unwrap());
 }

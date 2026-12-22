@@ -47,23 +47,17 @@ pub async fn login(
     // Nur aktive lokale Konten mit Passwort können sich so anmelden; gesperrte, ausstehende, gelöschte und OIDC-Konten
     // verhalten sich wie ein unbekannter Name (gleiche Antwort, gleiche Rechenzeit durch den Dummy-Hash). Wer die
     // Anmeldung per Passwort für sich ausgeschaltet hat (nur Passkey), zählt hier ebenfalls als unbekannt.
-    let user: Option<(i64, String, bool)> = sqlx::query_as(
-        "SELECT id, password_hash, must_change_password FROM admin_users \
+    let user: Option<(i64, String)> = sqlx::query_as(
+        "SELECT id, password_hash FROM admin_users \
          WHERE username = $1 AND status = 'active' AND auth_kind = 'local' AND deleted_at IS NULL AND password_hash IS NOT NULL \
            AND NOT password_login_disabled",
     )
     .bind(&body.username)
     .fetch_optional(&st.pool)
     .await?;
-    let (admin_id, hash) = match &user {
-        Some((id, h, _)) => (Some(*id), h.clone()),
-        None => (None, security::dummy_hash().to_owned()),
-    };
-    let password = body.password.clone();
-    let ok = tokio::task::spawn_blocking(move || security::verify_password(&hash, &password))
-        .await
-        .map_err(anyhow::Error::from)?;
-    let mut admin_id = admin_id.filter(|_| ok);
+    let hash = user.as_ref().map(|(_, hash)| hash.as_str());
+    let ok = security::verify_password(hash, &body.password).await?;
+    let mut admin_id = user.filter(|_| ok).map(|(id, _)| id);
     // Kein lokaler Treffer: LDAP versuchen (falls eingerichtet). Ein lokales Konto mit diesem Namen hat immer Vorrang.
     let mut via_ldap = false;
     if admin_id.is_none() {
@@ -160,17 +154,10 @@ pub async fn change_password(
             "Dieses Konto hat kein Passwort (Anmeldung über OIDC)",
         ));
     };
-    let current = body.current_password;
-    let ok = tokio::task::spawn_blocking(move || security::verify_password(&hash, &current))
-        .await
-        .map_err(anyhow::Error::from)?;
-    if !ok {
+    if !security::verify_password(Some(&hash), &body.current_password).await? {
         return Err(ApiError::Forbidden("Aktuelles Passwort ist falsch"));
     }
-    let new = body.new_password;
-    let new_hash = tokio::task::spawn_blocking(move || security::hash_password(&new))
-        .await
-        .map_err(anyhow::Error::from)??;
+    let new_hash = security::hash_password(&body.new_password).await?;
     let mut tx = st.pool.begin().await?;
     sqlx::query(
         "UPDATE admin_users SET password_hash = $2, must_change_password = false WHERE id = $1",

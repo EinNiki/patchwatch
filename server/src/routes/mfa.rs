@@ -457,10 +457,7 @@ pub async fn disable(
         if pw.len() > 256 {
             return Err(ApiError::BadRequest("ungültige Eingabe".into()));
         }
-        let ok = tokio::task::spawn_blocking(move || security::verify_password(&hash, &pw))
-            .await
-            .map_err(anyhow::Error::from)?;
-        if !ok {
+        if !security::verify_password(Some(&hash), &pw).await? {
             return Err(ApiError::Forbidden("Passwort ist falsch"));
         }
     }

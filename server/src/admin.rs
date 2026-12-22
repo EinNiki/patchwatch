@@ -27,7 +27,7 @@ pub async fn upsert_admin(pool: &PgPool, username: &str, password: &str) -> Resu
 }
 
 /// Prüft Benutzername und Passwort und liefert den Argon2-Hash.
-fn validated_hash(username: &str, password: &str) -> Result<String> {
+async fn validated_hash(username: &str, password: &str) -> Result<String> {
     if !(3..=32).contains(&username.len())
         || !username
             .chars()
@@ -36,7 +36,7 @@ fn validated_hash(username: &str, password: &str) -> Result<String> {
         bail!("Benutzername: 3–32 Zeichen aus A–Z, a–z, 0–9, '.', '_', '-'");
     }
     check_new_password(password)?;
-    security::hash_password(password)
+    security::hash_password(password).await
 }
 
 pub async fn upsert_admin_with(
@@ -45,7 +45,7 @@ pub async fn upsert_admin_with(
     password: &str,
     must_change: bool,
 ) -> Result<()> {
-    let hash = validated_hash(username, password)?;
+    let hash = validated_hash(username, password).await?;
     sqlx::query(
         "INSERT INTO admin_users (username, password_hash, must_change_password) VALUES ($1, $2, $3) \
          ON CONFLICT (username) DO UPDATE SET password_hash = EXCLUDED.password_hash, \
@@ -63,7 +63,7 @@ pub async fn upsert_admin_with(
 /// falls es fehlt), hebt Sperre/Löschvermerk/OIDC-Bindung auf und beendet alle Sitzungen des Kontos. Nur für den
 /// Server-Unterbefehl `reset-admin` (Zugriff auf den Server selbst ist die Berechtigung); schreibt einen Protokolleintrag.
 pub async fn recover_admin(pool: &PgPool, username: &str, password: &str) -> Result<()> {
-    let hash = validated_hash(username, password)?;
+    let hash = validated_hash(username, password).await?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO admin_users (username, password_hash, must_change_password, role, status, auth_kind) \
          VALUES ($1, $2, false, 'admin', 'active', 'local') \
@@ -142,7 +142,7 @@ pub async fn bootstrap_admin(pool: &PgPool, env_password: Option<&str>) -> Resul
         }
     };
     let must_change = matches!(outcome, Bootstrap::Random(_));
-    let hash = validated_hash("admin", &pw)?;
+    let hash = validated_hash("admin", &pw).await?;
     let inserted = sqlx::query(
         "INSERT INTO admin_users (username, password_hash, must_change_password) VALUES ('admin', $1, $2) \
          ON CONFLICT DO NOTHING",
@@ -171,12 +171,10 @@ pub async fn flag_default_passwords(pool: &PgPool) -> Result<Vec<String>> {
     .await?;
     let mut flagged = Vec::new();
     for (id, username, hash) in rows {
-        let is_default = tokio::task::spawn_blocking(move || {
-            KNOWN_DEFAULT_PASSWORDS
-                .iter()
-                .any(|p| security::verify_password(&hash, p))
-        })
-        .await?;
+        let mut is_default = false;
+        for known in KNOWN_DEFAULT_PASSWORDS {
+            is_default |= security::verify_password(Some(&hash), known).await?;
+        }
         if is_default {
             sqlx::query("UPDATE admin_users SET must_change_password = true WHERE id = $1")
                 .bind(id)
