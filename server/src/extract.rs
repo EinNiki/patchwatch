@@ -2,11 +2,18 @@ use crate::authz::{Perm, Permission, Role};
 use crate::error::ApiError;
 use crate::security::{self, SESSION_COOKIE};
 use crate::state::AppState;
-use axum::extract::{ConnectInfo, FromRequestParts};
+use axum::body::HttpBody;
+use axum::extract::{ConnectInfo, FromRequest, FromRequestParts, Request};
 use axum::http::request::Parts;
-use axum::http::{header, HeaderMap, Method};
+use axum::http::{header, HeaderMap, Method, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::RequestExt;
+use std::future::poll_fn;
 use std::marker::PhantomData;
 use std::net::SocketAddr;
+use std::pin::Pin;
+use std::time::Duration;
+use tokio::time::timeout;
 
 /// Angemeldeter, aktiver Benutzer (gültige Session). Rolle und Status werden bei jeder Anfrage aus der Datenbank gelesen.
 pub struct Admin {
@@ -187,6 +194,55 @@ impl FromRequestParts<AppState> for PendingCsrfAdmin {
     }
 }
 
+/// The token of `Authorization: Bearer …`.
+pub fn bearer(headers: &HeaderMap) -> Option<&str> {
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    value.strip_prefix("Bearer ")
+}
+
+/// Time to send a body, as long as the longest timeout of an agent. Without a limit a request could be kept open and still
+/// be used after its token was revoked.
+const BODY_TIME: Duration = Duration::from_secs(300);
+/// Time to read the rest of a rejected request.
+const DISCARD_TIME: Duration = Duration::from_secs(10);
+
+/// Checks who is asking (`A`) before it reads the body (`B`), so nobody can fill the memory without access.
+pub struct AuthFirst<A, B>(pub A, pub B);
+
+impl<A, B> FromRequest<AppState> for AuthFirst<A, B>
+where
+    A: FromRequestParts<AppState> + Send,
+    B: FromRequest<AppState>,
+{
+    type Rejection = Response;
+
+    async fn from_request(req: Request, st: &AppState) -> Result<Self, Response> {
+        let (mut parts, body) = req.into_parts();
+        let who = A::from_request_parts(&mut parts, st)
+            .await
+            .map_err(IntoResponse::into_response);
+        let req = Request::from_parts(parts, body);
+        match who {
+            Ok(who) => match timeout(BODY_TIME, B::from_request(req, st)).await {
+                Ok(Ok(body)) => Ok(Self(who, body)),
+                Ok(Err(e)) => Err(e.into_response()),
+                Err(_) => Err(StatusCode::REQUEST_TIMEOUT.into_response()),
+            },
+            Err(answer) => {
+                let _ = timeout(DISCARD_TIME, discard_body(req)).await;
+                Err(answer)
+            }
+        }
+    }
+}
+
+/// Reads the body piece by piece and keeps nothing. An agent reads the answer only after it has sent everything: if the
+/// server hung up earlier, it would report a lost connection instead of its wrong token.
+async fn discard_body(req: Request) {
+    let mut body = req.into_limited_body();
+    while let Some(Ok(_)) = poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await {}
+}
+
 /// Darf der direkte Gegenüber `X-Forwarded-For` setzen? Mit Liste nur deren Adressen/Netze; ohne Liste nur lokale und
 /// private Netze (dort stehen Web-Container und Reverse-Proxy). Wer den Server direkt aus dem Internet erreicht (Port für
 /// die Agents), kann so keine fremde Adresse vortäuschen und die Anmeldesperre nicht umgehen.
@@ -250,6 +306,49 @@ impl FromRequestParts<AppState> for ClientIp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::body::{Body, Bytes};
+    use std::convert::Infallible;
+    use tokio::time::Instant;
+
+    /// Clients with and without access.
+    struct Known;
+    struct Unknown;
+
+    impl FromRequestParts<AppState> for Known {
+        type Rejection = Infallible;
+        async fn from_request_parts(_: &mut Parts, _: &AppState) -> Result<Self, Infallible> {
+            Ok(Self)
+        }
+    }
+
+    impl FromRequestParts<AppState> for Unknown {
+        type Rejection = ApiError;
+        async fn from_request_parts(_: &mut Parts, _: &AppState) -> Result<Self, ApiError> {
+            Err(ApiError::Unauthorized)
+        }
+    }
+
+    /// Sends a body that never ends. Returns the answer and after how many seconds it came.
+    async fn endless<A: FromRequestParts<AppState> + Send>() -> (StatusCode, u64) {
+        let pool = sqlx::PgPool::connect_lazy("postgres://127.0.0.1/unused").unwrap();
+        let cfg = crate::config::Config::from_sources(None, &|_| None).unwrap();
+        let st = AppState::new(pool, cfg).unwrap();
+        let body = futures_util::stream::pending::<Result<Bytes, Infallible>>();
+        let req = Request::new(Body::from_stream(body));
+        let start = Instant::now();
+        let answer = AuthFirst::<A, Bytes>::from_request(req, &st);
+        let answer = timeout(Duration::from_secs(3600), answer).await;
+        let Err(answer) = answer.expect("no answer within an hour") else {
+            panic!("accepted without a complete body");
+        };
+        (answer.status(), start.elapsed().as_secs())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn nobody_can_keep_a_request_open_by_never_finishing_its_body() {
+        assert_eq!(endless::<Unknown>().await, (StatusCode::UNAUTHORIZED, 10));
+        assert_eq!(endless::<Known>().await, (StatusCode::REQUEST_TIMEOUT, 300));
+    }
 
     #[test]
     fn forwarded_header_only_when_trusted() {

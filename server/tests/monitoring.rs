@@ -415,6 +415,13 @@ async fn passive_checks_with_their_own_token(pool: PgPool) {
             .status,
         StatusCode::UNAUTHORIZED
     );
+    // The token is checked before the content.
+    assert_eq!(
+        passive_post(&app, "pwp_falsch", json!("no check result"), "10.2.0.9")
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
     host(&pool, "web-01", TOKEN).await;
     assert_eq!(
         passive_post(&app, TOKEN, json!({"exit_code": 0}), "10.2.0.9")

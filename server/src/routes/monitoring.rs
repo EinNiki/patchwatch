@@ -3,18 +3,19 @@
 //! Rechte: Lesen `monitoring.read`; Bestätigen und Wartung `monitoring.operate`; Einrichten (passive und externe Checks,
 //! Tokens, Bewertung) `monitoring.write`; Aufbewahrung `settings.read`/`settings.write`. Änderungen stehen im
 //! Aktivitätsprotokoll. Keine Antwort an Agent oder Skript enthält Befehle.
+use super::agent::AgentHost;
 use crate::audit::{self, Outcome};
 use crate::authz;
 use crate::error::{ApiError, ApiResult};
-use crate::extract::{Authed, ClientIp, CsrfAuthed};
+use crate::extract::{bearer, AuthFirst, Authed, ClientIp, CsrfAuthed};
 use crate::monitoring::external::{self, Policy};
 use crate::monitoring::intake::{self, AgentPayload, PassiveIn};
 use crate::monitoring::metrics;
 use crate::monitoring::settings::Settings;
 use crate::security;
 use crate::state::AppState;
-use axum::extract::{Path, Query, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::extract::{FromRequestParts, Path, Query, State};
+use axum::http::{request::Parts, StatusCode};
 use axum::Json;
 use chrono::{DateTime, Duration, Utc};
 use nagios_plugin::State as PState;
@@ -41,58 +42,65 @@ fn state_name(s: Option<i16>) -> &'static str {
 /// POST /api/v1/agent/checks: Definitionen und Ergebnisse eines Agents (Host-Token).
 pub async fn agent_checks(
     State(st): State<AppState>,
-    ClientIp(ip): ClientIp,
-    headers: HeaderMap,
-    Json(p): Json<AgentPayload>,
+    AuthFirst(AgentHost(host_id), Json(p)): AuthFirst<AgentHost<300>, Json<AgentPayload>>,
 ) -> ApiResult<Json<Value>> {
-    let host_id = super::agent::authenticate_host(&st, &ip, &headers, "checks", 300).await?;
     intake::validate(&p).map_err(bad)?;
     let n = intake::accept_agent(&st.pool, host_id, &p, Utc::now()).await?;
     Ok(Json(json!({ "accepted": n })))
+}
+
+/// The passive check a bearer token belongs to.
+pub struct PassiveService {
+    id: i64,
+    host_id: Option<i64>,
+}
+
+impl FromRequestParts<AppState> for PassiveService {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, st: &AppState) -> Result<Self, ApiError> {
+        let Ok(ClientIp(ip)) = ClientIp::from_request_parts(parts, st).await;
+        let limit = |key: String, n: u32, secs: u64| {
+            st.limiter
+                .check(&key, n, StdDuration::from_secs(secs))
+                .map_err(|w| ApiError::TooManyRequests {
+                    retry_after_secs: w.as_secs().max(1),
+                })
+        };
+        limit(format!("passive:{ip}"), 120, 60)?;
+        let token = bearer(&parts.headers).filter(|t| t.starts_with("pwp_") && t.len() <= 200);
+        let row: Option<(i64, Option<i64>)> = match token {
+            Some(t) => sqlx::query_as(
+                "SELECT id, host_id FROM monitor_services WHERE kind = 'passive' AND token_hash = $1",
+            )
+            .bind(security::sha256(t))
+            .fetch_optional(&st.pool)
+            .await?,
+            None => None,
+        };
+        let Some((id, host_id)) = row else {
+            limit(format!("passive-bad:{ip}"), 20, 600)?;
+            return Err(ApiError::Unauthorized);
+        };
+        // Je Service höchstens 12 Meldungen je Minute (der Verlauf soll nicht geflutet werden können).
+        limit(format!("passive-svc:{id}"), 12, 60)?;
+        Ok(Self { id, host_id })
+    }
 }
 
 /// POST /api/v1/passive: Ergebnis eines passiven Checks (Bearer-Token des Services, `{exit_code, output}`).
 /// Der Token darf nur genau diesen einen Service melden; sonst kann er nichts.
 pub async fn passive(
     State(st): State<AppState>,
-    ClientIp(ip): ClientIp,
-    headers: HeaderMap,
-    Json(p): Json<PassiveIn>,
+    AuthFirst(service, Json(p)): AuthFirst<PassiveService, Json<PassiveIn>>,
 ) -> ApiResult<Json<Value>> {
-    let limit = |key: String, n: u32, secs: u64| {
-        st.limiter
-            .check(&key, n, StdDuration::from_secs(secs))
-            .map_err(|w| ApiError::TooManyRequests {
-                retry_after_secs: w.as_secs().max(1),
-            })
-    };
-    limit(format!("passive:{ip}"), 120, 60)?;
-    let token = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .filter(|t| t.starts_with("pwp_") && t.len() <= 200);
-    let row: Option<(i64, Option<i64>)> = match token {
-        Some(t) => sqlx::query_as(
-            "SELECT id, host_id FROM monitor_services WHERE kind = 'passive' AND token_hash = $1",
-        )
-        .bind(security::sha256(t))
-        .fetch_optional(&st.pool)
-        .await?,
-        None => None,
-    };
-    let Some((id, host_id)) = row else {
-        limit(format!("passive-bad:{ip}"), 20, 600)?;
-        return Err(ApiError::Unauthorized);
-    };
-    // Je Service höchstens 12 Meldungen je Minute (der Verlauf soll nicht geflutet werden können).
-    limit(format!("passive-svc:{id}"), 12, 60)?;
     if !(0..=255).contains(&p.exit_code) {
         return Err(bad("exit_code: 0 bis 255"));
     }
     if p.output.len() > nagios_plugin::MAX_INPUT {
         return Err(bad("output: höchstens 16 KiB"));
     }
+    let PassiveService { id, host_id } = service;
     let state = intake::accept_passive(&st.pool, id, host_id, &p, Utc::now()).await?;
     Ok(Json(json!({ "accepted": true, "state": state.name() })))
 }

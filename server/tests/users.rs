@@ -628,7 +628,7 @@ fn every_handler_requires_a_permission_extractor() {
             );
         }
     }
-    // Handler ohne Benutzerrecht: öffentlich (Anmeldung), Host-Token (Agent), Gesundheit.
+    // Handler ohne Benutzerrecht: öffentlich (Anmeldung), Gesundheit.
     let exempt = [
         "auth::login",
         "mfa::login_mfa",
@@ -637,15 +637,6 @@ fn every_handler_requires_a_permission_extractor() {
         "oidc::providers",
         "oidc::login",
         "oidc::callback",
-        "agent::checkin",
-        "inventories::agent_put",
-        "report::post_report",
-        // Bearer-Token des SBOM-Workers (eigener Extractor `WorkerToken`; Ziel und Token-Prüfung: Tests in containers/sbom_jobs.rs und sbom_worker.rs).
-        "sbom_jobs::claim",
-        "sbom_jobs::result",
-        // Host-Token bzw. Token genau eines passiven Checks; eigene Tests in tests/monitoring.rs.
-        "monitoring::agent_checks",
-        "monitoring::passive",
         "health::healthz",
         "health::readyz",
     ];
@@ -683,6 +674,10 @@ fn every_handler_requires_a_permission_extractor() {
                 "SelfCsrfAdmin",
                 "PendingAdmin",
                 "PendingCsrfAdmin",
+                // Bearer tokens of machines: host, passive check, SBOM worker, Grafana.
+                "AgentHost<",
+                "PassiveService",
+                "WorkerToken",
                 "GrafanaToken",
             ]
             .iter()

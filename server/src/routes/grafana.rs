@@ -11,14 +11,14 @@
 use crate::authz::p::MonitoringRead;
 use crate::authz::Permission;
 use crate::error::{ApiError, ApiResult};
-use crate::extract::Authed;
+use crate::extract::{bearer, Authed};
 use crate::monitoring::metrics;
 use crate::monitoring::settings::Settings;
 use crate::security;
 use crate::state::AppState;
 use axum::extract::{FromRequestParts, State};
 use axum::http::request::Parts;
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::IntoResponse;
 use axum::Json;
 use chrono::{DateTime, Utc};
@@ -56,12 +56,7 @@ impl FromRequestParts<AppState> for GrafanaToken {
     type Rejection = ApiError;
     async fn from_request_parts(parts: &mut Parts, st: &AppState) -> Result<Self, ApiError> {
         let want = st.cfg.grafana_token.as_deref().ok_or(ApiError::NotFound)?;
-        let got = parts
-            .headers
-            .get(header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer "))
-            .ok_or(ApiError::Unauthorized)?;
+        let got = bearer(&parts.headers).ok_or(ApiError::Unauthorized)?;
         if security::ct_eq(got, want) {
             Ok(Self)
         } else {

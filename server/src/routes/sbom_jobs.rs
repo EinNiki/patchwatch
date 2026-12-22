@@ -7,13 +7,13 @@ use crate::containers::sbom_jobs::{
     self as jobs, JobView, JOB_COLUMNS, MAX_JOBS_PER_HOUR, MAX_QUEUED, RUNNING_TIMEOUT,
 };
 use crate::error::{ApiError, ApiResult};
-use crate::extract::{Authed, ClientIp, CsrfAuthed};
+use crate::extract::{bearer, Authed, ClientIp, CsrfAuthed};
 use crate::routes::inventories::{self, Import};
 use crate::security;
 use crate::state::AppState;
 use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
-use axum::http::{header, StatusCode};
+use axum::http::StatusCode;
 use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -221,12 +221,7 @@ impl FromRequestParts<AppState> for WorkerToken {
             .sbom_worker_token
             .as_ref()
             .ok_or(ApiError::NotFound)?;
-        let got = parts
-            .headers
-            .get(header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer "))
-            .ok_or(ApiError::Unauthorized)?;
+        let got = bearer(&parts.headers).ok_or(ApiError::Unauthorized)?;
         if security::ct_eq(got, want.expose()) {
             Ok(Self)
         } else {

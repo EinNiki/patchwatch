@@ -54,5 +54,7 @@ openssl = { version = "0.10.82", features = ["vendored"] }
 [dev-dependencies]
 http-body-util = "0.1"
 tower = { version = "0.5", features = ["util"] }
+# Stopped clock for tests of time limits.
+tokio = { version = "1", features = ["test-util"] }
 tokio-tungstenite = "0.28"
 futures-util = "0.3"

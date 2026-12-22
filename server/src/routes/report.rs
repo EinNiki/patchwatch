@@ -1,10 +1,11 @@
+use super::agent::AgentHost;
 use crate::error::{ApiError, ApiResult};
-use crate::extract::ClientIp;
+use crate::extract::{AuthFirst, ClientIp};
 use crate::hostops;
 use crate::state::AppState;
 use axum::body::Bytes;
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::Utc;
@@ -317,11 +318,8 @@ fn merge_duplicate_packages(all: &[PackageIn]) -> Vec<&PackageIn> {
 pub async fn post_report(
     State(st): State<AppState>,
     ClientIp(ip): ClientIp,
-    headers: HeaderMap,
-    body: Bytes,
+    AuthFirst(AgentHost(host_id), body): AuthFirst<AgentHost<300>, Bytes>,
 ) -> ApiResult<Response> {
-    let host_id = super::agent::authenticate_host(&st, &ip, &headers, "report", 300).await?;
-
     let mut raw: serde_json::Value =
         serde_json::from_slice(&body).map_err(|_| bad("kein gültiges JSON"))?;
     let rep: ReportIn = serde_json::from_value(raw.clone())

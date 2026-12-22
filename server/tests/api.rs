@@ -41,6 +41,33 @@ async fn inventory_distinguishes_missing_empty_and_replaced_package_reports(pool
     }
 }
 
+/// An agent sends its whole report before it reads the answer. It has to learn that its token is wrong, although the server
+/// knows that before the first byte of the report.
+#[sqlx::test(migrations = "./migrations")]
+async fn a_large_request_with_a_wrong_token_still_gets_its_answer(pool: PgPool) {
+    use std::io::{Read, Write};
+    let app = router(state(pool, &[]));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    for (route, len) in [
+        ("POST /api/v1/report", 8 << 20),
+        ("PUT /api/v1/agent/inventories/app", 8 << 20),
+        ("POST /api/v1/agent/checks", 4 << 20),
+    ] {
+        let send = move || -> std::io::Result<String> {
+            let mut c = std::net::TcpStream::connect(addr)?;
+            write!(c, "{route} HTTP/1.1\r\nhost: test\r\nauthorization: Bearer pw_wrong\r\ncontent-length: {len}\r\n\r\n")?;
+            c.write_all(&vec![b' '; len])?;
+            let mut status = [0; 12];
+            c.read_exact(&mut status)?;
+            Ok(String::from_utf8_lossy(&status).into_owned())
+        };
+        let status = tokio::task::spawn_blocking(send).await.unwrap();
+        assert_eq!(status.unwrap(), "HTTP/1.1 401", "{route}");
+    }
+}
+
 fn state(pool: PgPool, env: &'static [(&'static str, &'static str)]) -> AppState {
     let cfg = Config::from_sources(None, &|k| {
         env.iter()

@@ -1,10 +1,11 @@
+use super::agent::AgentHost;
 use crate::authz;
 use crate::error::{ApiError, ApiResult};
-use crate::extract::{Authed, ClientIp, CsrfAuthed};
+use crate::extract::{AuthFirst, Authed, CsrfAuthed};
 use crate::{sbom, AppState};
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::StatusCode;
 use axum::Json;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -129,12 +130,9 @@ pub async fn edit(
 /// CI uploads are bound to the host owning the token; no host ID is accepted in the request.
 pub async fn agent_put(
     State(st): State<AppState>,
-    ClientIp(ip): ClientIp,
     Path(key): Path<String>,
-    headers: HeaderMap,
-    body: Bytes,
+    AuthFirst(AgentHost(host_id), body): AuthFirst<AgentHost<30>, Bytes>,
 ) -> ApiResult<Json<Value>> {
-    let host_id = super::agent::authenticate_host(&st, &ip, &headers, "sbom", 30).await?;
     let input: Import = serde_json::from_slice(&body)
         .map_err(|_| ApiError::BadRequest("Ungültiger SBOM-Import.".into()))?;
     store(&st, host_id, &key, input).await
