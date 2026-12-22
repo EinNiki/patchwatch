@@ -570,6 +570,25 @@ async fn at_most_200_events_but_everything_is_stored(pool: PgPool) {
     );
 }
 
+/// Only CVEs on the watchlist lead to a notification, so the limit must not hit them, no matter how old they are.
+#[sqlx::test(migrations = "./migrations")]
+async fn watched_cves_are_always_among_the_events(pool: PgPool) {
+    first_import(&pool).await;
+    sqlx::query("INSERT INTO cve_watchlist (cve_id) VALUES ('CVE-2019-0007'), ('CVE-2026-5100')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let ids = (0..250).map(|i| format!("CVE-2026-{}", 5000 + i));
+    let records: Vec<Record> = ids
+        .chain(["CVE-2019-0007".to_owned()])
+        .map(|id| record(&id, vec![entry("trixie", "linux", Vulnerable, None)]))
+        .collect();
+    assert_eq!(import(&pool, &records).await.events, 200);
+    let watched =
+        "SELECT count(*) FROM events e JOIN cve_watchlist w ON w.cve_id = e.payload->>'cve_id'";
+    assert_eq!(count(&pool, watched).await, 2);
+}
+
 /// NVD and CISA KEV only add details; they never report a changed fix state.
 #[sqlx::test(migrations = "./migrations")]
 async fn enrichment_sources_create_no_events(pool: PgPool) {

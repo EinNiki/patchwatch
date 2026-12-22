@@ -202,11 +202,13 @@ async fn write_entries(conn: &mut PgConnection, source: &str, source_id: &str) -
     Ok(usize::try_from(written.rows_affected())?)
 }
 
-/// One event per new or changed CVE, newest CVEs first if there are too many. Returns the number of events.
+/// One event per new or changed CVE. If there are too many, those on the watchlist come first because only they lead to a
+/// notification, then the newest. Returns the number of events.
 async fn write_events(conn: &mut PgConnection, source: &str) -> Result<usize> {
     let written = sqlx::query(
-        "WITH chosen AS (SELECT cve_id, known FROM pw_delivered WHERE changed \
-           ORDER BY substr(cve_id, 5, 4) DESC, length(cve_id) DESC, cve_id DESC LIMIT $2), \
+        "WITH chosen AS (SELECT cve_id, known FROM pw_delivered d WHERE changed \
+           ORDER BY EXISTS (SELECT 1 FROM cve_watchlist w WHERE w.cve_id = d.cve_id) DESC, \
+             substr(cve_id, 5, 4) DESC, length(cve_id) DESC, cve_id DESC LIMIT $2), \
          ranked AS (SELECT d.*, c.known, count(*) OVER (PARTITION BY d.cve_id) AS total, \
              row_number() OVER (PARTITION BY d.cve_id ORDER BY d.release COLLATE \"C\", d.package COLLATE \"C\") AS n \
            FROM pw_delta d JOIN chosen c ON c.cve_id = d.cve_id WHERE NOT d.quiet) \

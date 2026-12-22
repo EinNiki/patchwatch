@@ -6,11 +6,17 @@ use crate::hostops;
 use crate::state::AppState;
 use anyhow::Result;
 use chrono::{Duration, Utc};
-use serde_json::{json, Value};
+use sqlx::types::Json;
 use sqlx::{PgConnection, PgPool};
 use std::collections::{HashMap, HashSet};
 
 const MAX_EVENTS_PER_RUN: usize = 50;
+/// CVEs that are loaded, judged and stored at a time. A host has tens of thousands of them, and several hosts can report
+/// at the same moment, so they must never all be in memory.
+///
+/// Queries with such a list of ids are not `persistent`: Postgres hashes the list only if it plans the query with the
+/// actual values. A cached plan searches the whole list for every row.
+const CHUNK: usize = 2000;
 
 #[derive(sqlx::FromRow)]
 struct HostRow {
@@ -51,6 +57,25 @@ async fn load_host(conn: &mut PgConnection, host_id: i64) -> sqlx::Result<Option
     .await
 }
 
+/// Release and source package under which the sources list a kernel.
+struct Listed<'a> {
+    release: &'a str,
+    package: String,
+}
+
+impl<'a> Listed<'a> {
+    /// `None` if no source has usable data for this kernel (Proxmox, unknown release or package).
+    fn of(k: &'a HostKernel) -> Option<Self> {
+        if eval::is_proxmox_kernel(k) {
+            return None;
+        }
+        Some(Self {
+            release: k.codename.as_deref()?,
+            package: eval::tracker_package(&k.distro_id, k.source.as_deref())?,
+        })
+    }
+}
+
 #[derive(sqlx::FromRow)]
 struct RowDb {
     cve_id: String,
@@ -64,9 +89,11 @@ struct RowDb {
 async fn load_rows(
     conn: &mut PgConnection,
     cves: &[String],
-    release: &str,
-    package: &str,
+    listed: Option<&Listed<'_>>,
 ) -> sqlx::Result<HashMap<String, Vec<SourceRow>>> {
+    let Some(listed) = listed else {
+        return Ok(HashMap::new());
+    };
     let rows: Vec<RowDb> = sqlx::query_as(
         "SELECT cve_id, source, release, package, status, fix_version FROM cve_source_status \
          WHERE cve_id = ANY($1) AND release = $2 AND package = $3 \
@@ -74,8 +101,9 @@ async fn load_rows(
               AND (NOT d.enabled OR d.deleted_at IS NOT NULL))",
     )
     .bind(cves)
-    .bind(release)
-    .bind(package)
+    .bind(listed.release)
+    .bind(&listed.package)
+    .persistent(false)
     .fetch_all(conn)
     .await?;
     let mut map: HashMap<String, Vec<SourceRow>> = HashMap::new();
@@ -92,30 +120,62 @@ async fn load_rows(
 }
 
 /// Welche CVEs für diesen Host zu bewerten sind: Watchlist plus alle CVEs mit Daten für (Release, Paket).
+/// Those on the watchlist come first because the number of events is limited and only they lead to a notification. The
+/// fixed order also keeps two evaluations of one host from blocking each other.
 async fn candidates(
     conn: &mut PgConnection,
-    k: &HostKernel,
-) -> sqlx::Result<(Vec<String>, HashSet<String>)> {
-    let watched: Vec<String> = sqlx::query_scalar("SELECT cve_id FROM cve_watchlist")
-        .fetch_all(&mut *conn)
-        .await?;
-    let mut all: HashSet<String> = watched.iter().cloned().collect();
-    if !eval::is_proxmox_kernel(k) {
-        if let (Some(rel), Some(pkg)) = (
-            k.codename.as_deref(),
-            eval::tracker_package(&k.distro_id, k.source.as_deref()),
-        ) {
-            let ids: Vec<String> = sqlx::query_scalar(
-                "SELECT DISTINCT cve_id FROM cve_source_status WHERE release = $1 AND package = $2",
-            )
-            .bind(rel)
-            .bind(pkg)
-            .fetch_all(&mut *conn)
-            .await?;
-            all.extend(ids);
-        }
+    listed: Option<&Listed<'_>>,
+) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(
+        "SELECT cve_id FROM (SELECT cve_id, true AS watched FROM cve_watchlist UNION ALL \
+                             SELECT cve_id, false FROM cve_source_status WHERE release = $1 AND package = $2) c \
+         GROUP BY cve_id ORDER BY bool_or(watched) DESC, cve_id DESC",
+    )
+    .bind(listed.map(|l| l.release))
+    .bind(listed.map(|l| &l.package))
+    .fetch_all(conn)
+    .await
+}
+
+/// Stored status and reason of these CVEs.
+async fn load_stored(
+    conn: &mut PgConnection,
+    host_id: i64,
+    cves: &[String],
+) -> sqlx::Result<HashMap<String, (String, String)>> {
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT cve_id, status, reason FROM host_cve_status WHERE host_id = $1 AND cve_id = ANY($2)",
+    )
+    .bind(host_id)
+    .bind(cves)
+    .persistent(false)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().map(|(c, s, r)| (c, (s, r))).collect())
+}
+
+async fn store(
+    conn: &mut PgConnection,
+    host_id: i64,
+    verdicts: &[(&String, Verdict)],
+) -> sqlx::Result<()> {
+    if verdicts.is_empty() {
+        return Ok(());
     }
-    Ok((all.into_iter().collect(), watched.into_iter().collect()))
+    sqlx::query(
+        "INSERT INTO host_cve_status (host_id, cve_id, status, computed_at, reason, sources) \
+         SELECT $1, c, s, now(), r, src FROM UNNEST($2::text[], $3::text[], $4::text[], $5::jsonb[]) AS t(c, s, r, src) \
+         ON CONFLICT (host_id, cve_id) DO UPDATE SET status = EXCLUDED.status, reason = EXCLUDED.reason, \
+           sources = EXCLUDED.sources, computed_at = EXCLUDED.computed_at",
+    )
+    .bind(host_id)
+    .bind(verdicts.iter().map(|(c, _)| c.as_str()).collect::<Vec<_>>())
+    .bind(verdicts.iter().map(|(_, v)| v.status.as_str()).collect::<Vec<_>>())
+    .bind(verdicts.iter().map(|(_, v)| v.reason.as_str()).collect::<Vec<_>>())
+    .bind(verdicts.iter().map(|(_, v)| Json(&v.sources)).collect::<Vec<_>>())
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 /// Handlungsbezug: offen, Fix angekündigt, Neustart nötig oder unbekannt. `fixed` und `not_affected` werden
@@ -147,97 +207,66 @@ pub async fn evaluate_host(pool: &PgPool, host_id: i64, stale_after: Duration) -
         return Ok(0);
     };
     let kernel = host.kernel();
-    let (cands, watched) = candidates(&mut tx, &kernel).await?;
-
-    let rows = match (
-        kernel.codename.as_deref(),
-        eval::tracker_package(&kernel.distro_id, kernel.source.as_deref()),
-    ) {
-        (Some(rel), Some(pkg)) if !eval::is_proxmox_kernel(&kernel) => {
-            load_rows(&mut tx, &cands, rel, &pkg).await?
-        }
-        _ => HashMap::new(),
-    };
-
-    let existing: HashMap<String, String> = sqlx::query_as::<_, (String, String)>(
-        "SELECT cve_id, status FROM host_cve_status WHERE host_id = $1",
-    )
-    .bind(host_id)
-    .fetch_all(&mut *tx)
-    .await?
-    .into_iter()
-    .collect();
-    let initial = existing.is_empty();
+    let listed = Listed::of(&kernel);
+    let cves = candidates(&mut tx, listed.as_ref()).await?;
+    let initial: bool =
+        sqlx::query_scalar("SELECT NOT EXISTS (SELECT 1 FROM host_cve_status WHERE host_id = $1)")
+            .bind(host_id)
+            .fetch_one(&mut *tx)
+            .await?;
     // Quelle unvollständig, veraltet oder Release ohne Import: daraus entsteht nie ein NEUES "gefixt" oder
     // "nicht betroffen" (bereits bekannte Einträge bleiben stehen).
     let source_missing = hostops::cve_source_missing(&mut tx, host_id, Utc::now()).await?;
 
-    let mut keep: Vec<(String, Verdict)> = Vec::new();
-    let mut changes: Vec<(String, Option<String>, CveStatus)> = Vec::new();
-    let mut kept_ids: HashSet<&str> = HashSet::new();
-    let verdicts: Vec<(String, Verdict)> = cands
-        .iter()
-        .map(|c| {
-            (
-                c.clone(),
-                eval::evaluate(&kernel, rows.get(c).map_or(&[][..], Vec::as_slice)),
-            )
-        })
-        .collect();
-    for (cve, v) in &verdicts {
-        let old = existing.get(cve);
-        let settled = matches!(v.status, CveStatus::Fixed | CveStatus::NotAffected);
-        if settled && old.is_none() && source_missing {
-            continue;
+    let mut changes = 0;
+    let mut events: Vec<(&String, Option<String>, CveStatus)> = Vec::new();
+    for chunk in cves.chunks(CHUNK) {
+        let rows = load_rows(&mut tx, chunk, listed.as_ref()).await?;
+        let mut stored = load_stored(&mut tx, host_id, chunk).await?;
+        let mut new = Vec::new();
+        for cve in chunk {
+            let v = eval::evaluate(&kernel, rows.get(cve).map_or(&[][..], Vec::as_slice));
+            let (old, reason) = stored.remove(cve).unzip();
+            let settled = matches!(v.status, CveStatus::Fixed | CveStatus::NotAffected);
+            if settled && old.is_none() && source_missing {
+                continue;
+            }
+            if old.as_deref() == Some(v.status.as_str()) && reason.as_ref() == Some(&v.reason) {
+                continue;
+            }
+            if is_event(old.as_deref(), v.status) {
+                changes += 1;
+                if events.len() < MAX_EVENTS_PER_RUN {
+                    events.push((cve, old, v.status));
+                }
+            }
+            new.push((cve, v));
         }
-        kept_ids.insert(cve);
-        keep.push((cve.clone(), v.clone()));
-        if is_event(old.map(String::as_str), v.status) {
-            changes.push((cve.clone(), old.cloned(), v.status));
-        }
+        store(&mut tx, host_id, &new).await?;
     }
-    let gone: Vec<String> = existing
-        .keys()
-        .filter(|c| !kept_ids.contains(c.as_str()))
-        .cloned()
-        .collect();
-
-    for chunk in keep.chunks(5000) {
-        sqlx::query(
-            "INSERT INTO host_cve_status (host_id, cve_id, status, computed_at, reason, sources) \
-             SELECT $1, c, s, now(), r, src::jsonb FROM UNNEST($2::text[], $3::text[], $4::text[], $5::text[]) AS t(c, s, r, src) \
-             ON CONFLICT (host_id, cve_id) DO UPDATE SET status = EXCLUDED.status, reason = EXCLUDED.reason, \
-               sources = EXCLUDED.sources, computed_at = EXCLUDED.computed_at \
-             WHERE (host_cve_status.status, host_cve_status.reason) IS DISTINCT FROM (EXCLUDED.status, EXCLUDED.reason)",
-        )
+    // CVEs that are no longer candidates. Without a join on purpose: with missing or old statistics Postgres would compare
+    // every stored row with every candidate.
+    sqlx::query("DELETE FROM host_cve_status WHERE host_id = $1 AND cve_id <> ALL($2)")
         .bind(host_id)
-        .bind(chunk.iter().map(|(c, _)| c.clone()).collect::<Vec<_>>())
-        .bind(chunk.iter().map(|(_, v)| v.status.as_str().to_owned()).collect::<Vec<_>>())
-        .bind(chunk.iter().map(|(_, v)| v.reason.clone()).collect::<Vec<_>>())
-        .bind(chunk.iter().map(|(_, v)| Value::Array(v.sources.clone()).to_string()).collect::<Vec<_>>())
+        .bind(&cves)
+        .persistent(false)
         .execute(&mut *tx)
         .await?;
-    }
-    if !gone.is_empty() {
-        sqlx::query("DELETE FROM host_cve_status WHERE host_id = $1 AND cve_id = ANY($2)")
-            .bind(host_id)
-            .bind(&gone)
-            .execute(&mut *tx)
-            .await?;
-    }
 
     // Erste Bewertung eines Hosts erzeugt keine Event-Flut; danach je Statuswechsel ein Event.
-    if !initial && !changes.is_empty() {
-        let name: String = sqlx::query_scalar("SELECT name FROM hosts WHERE id = $1")
+    if !initial && !events.is_empty() {
+        for (cve, from, to) in events {
+            sqlx::query(
+                "INSERT INTO events (kind, payload) SELECT 'host_cve_status_changed', jsonb_build_object( \
+                   'host_id', id, 'host', name, 'cve_id', $2::text, 'from', $3::text, 'to', $4::text, \
+                   'watched', EXISTS (SELECT 1 FROM cve_watchlist WHERE cve_id = $2)) FROM hosts WHERE id = $1",
+            )
             .bind(host_id)
-            .fetch_one(&mut *tx)
+            .bind(cve)
+            .bind(from)
+            .bind(to.as_str())
+            .execute(&mut *tx)
             .await?;
-        for (cve, from, to) in changes.iter().take(MAX_EVENTS_PER_RUN) {
-            sqlx::query("INSERT INTO events (kind, payload) VALUES ('host_cve_status_changed', $1)")
-                .bind(json!({ "host_id": host_id, "host": name, "cve_id": cve, "from": from, "to": to.as_str(),
-                              "watched": watched.contains(cve) }))
-                .execute(&mut *tx)
-                .await?;
         }
         sqlx::query("SELECT pg_notify('pw_events', '')")
             .execute(&mut *tx)
@@ -246,7 +275,7 @@ pub async fn evaluate_host(pool: &PgPool, host_id: i64, stale_after: Duration) -
 
     hostops::recompute_host(&mut tx, host_id, stale_after, Utc::now()).await?;
     tx.commit().await?;
-    Ok(changes.len())
+    Ok(changes)
 }
 
 /// Live-Bewertung für Zellen ohne gespeicherten Status (Matrix): `(host_id, cve_id) -> Verdict`.
@@ -262,15 +291,7 @@ pub async fn evaluate_live(
             continue;
         };
         let kernel = host.kernel();
-        let rows = match (
-            kernel.codename.as_deref(),
-            eval::tracker_package(&kernel.distro_id, kernel.source.as_deref()),
-        ) {
-            (Some(rel), Some(pkg)) if !eval::is_proxmox_kernel(&kernel) => {
-                load_rows(&mut conn, cve_ids, rel, &pkg).await?
-            }
-            _ => HashMap::new(),
-        };
+        let rows = load_rows(&mut conn, cve_ids, Listed::of(&kernel).as_ref()).await?;
         for c in cve_ids {
             out.insert(
                 (hid, c.clone()),
@@ -299,24 +320,12 @@ pub async fn reevaluate_affected(
     )
     .fetch_all(&state.pool)
     .await?;
-    let stale_after = Duration::hours(state.cfg.stale_after_hours);
-    let mut n = 0;
-    for h in hosts {
-        let hit = match (
-            h.os_codename,
-            eval::tracker_package(h.os_id.as_deref().unwrap_or(""), h.kernel_source.as_deref()),
-        ) {
-            (Some(c), Some(p)) => pairs.contains(&(c, p)),
-            _ => false,
-        };
-        if hit {
-            match evaluate_host(&state.pool, h.id, stale_after).await {
-                Ok(_) => n += 1,
-                Err(e) => tracing::error!(host = h.id, error = %e, "Neubewertung fehlgeschlagen"),
-            }
-        }
-    }
-    Ok(n)
+    let hit = hosts.into_iter().filter_map(|h| {
+        let package =
+            eval::tracker_package(h.os_id.as_deref().unwrap_or(""), h.kernel_source.as_deref())?;
+        pairs.contains(&(h.os_codename?, package)).then_some(h.id)
+    });
+    Ok(evaluate_hosts(state, hit.collect()).await)
 }
 
 /// Alle Hosts einer Distribution neu bewerten (z. B. wenn deren CVE-Quelle wieder nutzbar wird).
@@ -326,15 +335,7 @@ pub async fn reevaluate_kind(state: &AppState, kind: &str) -> Result<usize> {
             .bind(kind)
             .fetch_all(&state.pool)
             .await?;
-    let stale_after = Duration::hours(state.cfg.stale_after_hours);
-    let mut n = 0;
-    for id in ids {
-        match evaluate_host(&state.pool, id, stale_after).await {
-            Ok(_) => n += 1,
-            Err(e) => tracing::error!(host = id, error = %e, "Neubewertung fehlgeschlagen"),
-        }
-    }
-    Ok(n)
+    Ok(evaluate_hosts(state, ids).await)
 }
 
 /// Alle Hosts neu bewerten (z. B. nach Änderung der Watchlist).
@@ -342,7 +343,13 @@ pub async fn reevaluate_all(state: &AppState) -> Result<usize> {
     let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM hosts WHERE running_kernel IS NOT NULL")
         .fetch_all(&state.pool)
         .await?;
-    let stale_after = Duration::hours(state.cfg.stale_after_hours);
+    Ok(evaluate_hosts(state, ids).await)
+}
+
+/// Bewertet Hosts nacheinander; ein Fehler bei einem hält die anderen nicht auf. Gibt die Zahl der bewerteten zurück.
+async fn evaluate_hosts(state: &AppState, ids: Vec<i64>) -> usize {
+    // The value from the settings, as for every report: with another one hosts would change to "stale" and back.
+    let stale_after = crate::schedule::stale_after(&state.pool, state.cfg.stale_after_hours).await;
     let mut n = 0;
     for id in ids {
         match evaluate_host(&state.pool, id, stale_after).await {
@@ -350,7 +357,7 @@ pub async fn reevaluate_all(state: &AppState) -> Result<usize> {
             Err(e) => tracing::error!(host = id, error = %e, "Neubewertung fehlgeschlagen"),
         }
     }
-    Ok(n)
+    n
 }
 
 /// Host-Kernels für Quellen mit versionsbezogener Abfrage (OSV); Proxmox-Kernel werden ausgelassen.

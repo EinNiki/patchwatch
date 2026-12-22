@@ -2,8 +2,10 @@
 //! similar amount of XML per release), while patchwatch is meant to run on small machines. The server has to work through
 //! them piece by piece: its memory may depend on the size of a batch, never on the size of the file.
 //!
-//! This file holds a single test function on purpose: the counting allocator covers the whole process, so a second test
-//! running in parallel would disturb the measurement.
+//! A single test function on purpose, see `common/peak.rs`.
+
+#[path = "common/peak.rs"]
+mod peak;
 
 use axum::body::{Body, Bytes};
 use axum::extract::{Query, State};
@@ -14,71 +16,12 @@ use axum::Router;
 use patchwatch_server::config::Config;
 use patchwatch_server::cve::refresh::{self, Outcome};
 use patchwatch_server::AppState;
+use peak::peak_mib;
 use sqlx::PgPool;
-use std::alloc::{GlobalAlloc, Layout, System};
 use std::convert::Infallible;
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::Arc;
-
-// ---------- Counting allocator ----------
-
-struct Counting;
-
-static LIVE: AtomicUsize = AtomicUsize::new(0);
-static PEAK: AtomicUsize = AtomicUsize::new(0);
-
-#[global_allocator]
-static ALLOCATOR: Counting = Counting;
-
-fn grow(n: usize) {
-    PEAK.fetch_max(LIVE.fetch_add(n, Relaxed) + n, Relaxed);
-}
-
-fn shrink(n: usize) {
-    LIVE.fetch_sub(n, Relaxed);
-}
-
-// SAFETY: every call goes unchanged to the system allocator, only the sizes are counted.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
-        let p = System.alloc(l);
-        if !p.is_null() {
-            grow(l.size());
-        }
-        p
-    }
-    unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
-        let p = System.alloc_zeroed(l);
-        if !p.is_null() {
-            grow(l.size());
-        }
-        p
-    }
-    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
-        System.dealloc(p, l);
-        shrink(l.size());
-    }
-    unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
-        let q = System.realloc(p, l, new);
-        if !q.is_null() {
-            shrink(l.size());
-            grow(new);
-        }
-        q
-    }
-}
-
-/// Highest memory use in MiB above the level at the start while `run` is working.
-async fn peak_mib<T>(run: impl std::future::Future<Output = T>) -> (T, usize) {
-    let before = LIVE.load(Relaxed);
-    PEAK.store(before, Relaxed);
-    let out = run.await;
-    (
-        out,
-        PEAK.load(Relaxed).saturating_sub(before) / (1024 * 1024),
-    )
-}
 
 // ---------- Feeds ----------
 

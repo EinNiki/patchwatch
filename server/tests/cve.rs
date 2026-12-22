@@ -10,6 +10,7 @@ use axum::{Json, Router};
 use chrono::{Duration, Utc};
 use http_body_util::BodyExt;
 use patchwatch_server::config::Config;
+use patchwatch_server::cve::reeval::evaluate_host;
 use patchwatch_server::cve::refresh::{self, Outcome};
 use patchwatch_server::{admin, security, worker, AppState};
 use serde_json::{json, Value};
@@ -2559,6 +2560,132 @@ async fn disabled_source_is_not_fetched_not_green_and_ignored_in_evaluation(pool
     assert_eq!(
         cve_status(&pool, hid, "CVE-2026-10001").await.as_deref(),
         Some("vulnerable")
+    );
+}
+
+/// The limit for "does not report any more" can be changed in the settings. The evaluation after an import has to use the
+/// same value, otherwise hosts change to "stale" and back although nothing happened to them.
+#[sqlx::test(migrations = "./migrations")]
+async fn evaluation_uses_the_stale_limit_from_the_settings(pool: PgPool) {
+    let base = start_mock(Arc::default()).await;
+    let st = setup_keyed(pool.clone(), &["ubuntu"], &base).await;
+    let app = patchwatch_server::router(st.clone());
+    let hid = add_host(&pool, "web1").await;
+    for (limit, silent_hours, stale) in [(72, 30, false), (2, 3, true)] {
+        report(&app, &noble("web1", "6.8.0-31.31", "6.8.0-31.31")).await;
+        sqlx::query(
+            "INSERT INTO settings (key, value) VALUES ('stale_after_hours', to_jsonb($1::int)) \
+             ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+        )
+        .bind(limit)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE hosts SET last_report_at = now() - make_interval(hours => $1)")
+            .bind(silent_hours)
+            .execute(&pool)
+            .await
+            .unwrap();
+        patchwatch_server::cve::reeval::reevaluate_all(&st)
+            .await
+            .unwrap();
+        assert_eq!(
+            host_status(&pool, hid).await == "stale",
+            stale,
+            "limit {limit} h, silent for {silent_hours} h"
+        );
+    }
+}
+
+/// A Debian host and `cves` kernel CVEs without a fix, numbered from CVE-2026-10001.
+async fn host_with_open_cves(pool: &PgPool, cves: i64) -> i64 {
+    for sql in [
+        "INSERT INTO cves (id) SELECT 'CVE-2026-' || (10000 + i) FROM generate_series(1, $1) i",
+        "INSERT INTO cve_source_status (cve_id, source, release, package, status) \
+         SELECT 'CVE-2026-' || (10000 + i), 'debian', 'trixie', 'linux', 'vulnerable' FROM generate_series(1, $1) i",
+    ] {
+        sqlx::query(sql).bind(cves).execute(pool).await.unwrap();
+    }
+    sqlx::query_scalar(
+        "INSERT INTO hosts (name, token_hash, os_id, os_codename, running_kernel, kernel_package, \
+                            kernel_package_version, kernel_source, last_report_at) \
+         VALUES ('web1', '\\x01', 'debian', 'trixie', '6.12.48+deb13-amd64', 'linux-image-6.12.48+deb13-amd64', \
+                 '6.12.48-1', 'linux', now()) RETURNING id",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// A kernel update settles hundreds of CVEs at once, and the number of events per evaluation is limited. Only CVEs on the
+/// watchlist lead to a notification, so the limit must not hit them.
+#[sqlx::test(migrations = "./migrations")]
+async fn watched_cves_are_always_among_the_events_of_a_host(pool: PgPool) {
+    let hid = host_with_open_cves(&pool, 400).await;
+    let watched = ["CVE-2026-10001", "CVE-2026-10200", "CVE-2026-10400"];
+    sqlx::query("INSERT INTO cve_watchlist (cve_id) SELECT unnest($1::text[])")
+        .bind(watched)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let limit = Duration::hours(26);
+    assert_eq!(evaluate_host(&pool, hid, limit).await.unwrap(), 400);
+    let events = "SELECT payload FROM events WHERE kind = 'host_cve_status_changed' ORDER BY payload->>'cve_id'";
+    let first: Vec<Value> = sqlx::query_scalar(events).fetch_all(&pool).await.unwrap();
+    assert!(first.is_empty(), "the first evaluation is no change");
+
+    sqlx::query("UPDATE cve_source_status SET status = 'fixed', fix_version = '6.12.40-1'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(evaluate_host(&pool, hid, limit).await.unwrap(), 400);
+    let mut second: Vec<Value> = sqlx::query_scalar(events).fetch_all(&pool).await.unwrap();
+    assert_eq!(second.len(), 50);
+    second.retain(|e| e["watched"] == true);
+    assert_eq!(
+        second,
+        watched.map(|cve| {
+            json!({"host_id": hid, "host": "web1", "cve_id": cve, "from": "vulnerable", "to": "fixed", "watched": true})
+        })
+    );
+}
+
+/// What the sources no longer list for the kernel of a host disappears, a CVE on the watchlist stays as "unknown".
+#[sqlx::test(migrations = "./migrations")]
+async fn evaluation_forgets_cves_without_data_except_watched_ones(pool: PgPool) {
+    let hid = host_with_open_cves(&pool, 4).await;
+    sqlx::query("INSERT INTO cve_watchlist (cve_id) VALUES ('CVE-2026-10004')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let limit = Duration::hours(26);
+    evaluate_host(&pool, hid, limit).await.unwrap();
+    sqlx::query("DELETE FROM cve_source_status WHERE cve_id > 'CVE-2026-10002'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    // The same CVE for another package says nothing about this kernel.
+    sqlx::query(
+        "INSERT INTO cve_source_status (cve_id, source, release, package, status) \
+         VALUES ('CVE-2026-10003', 'debian', 'trixie', 'bash', 'vulnerable')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    evaluate_host(&pool, hid, limit).await.unwrap();
+    let left: Vec<(String, String)> =
+        sqlx::query_as("SELECT cve_id, status FROM host_cve_status ORDER BY cve_id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        left,
+        [
+            ("CVE-2026-10001", "vulnerable"),
+            ("CVE-2026-10002", "vulnerable"),
+            ("CVE-2026-10004", "unknown"),
+        ]
+        .map(|(c, s)| (c.to_owned(), s.to_owned()))
     );
 }
 
