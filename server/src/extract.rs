@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use axum::RequestExt;
 use std::future::poll_fn;
 use std::marker::PhantomData;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::time::Duration;
 use tokio::time::timeout;
@@ -246,9 +246,8 @@ async fn discard_body(req: Request) {
 /// Darf der direkte Gegenüber `X-Forwarded-For` setzen? Mit Liste nur deren Adressen/Netze; ohne Liste nur lokale und
 /// private Netze (dort stehen Web-Container und Reverse-Proxy). Wer den Server direkt aus dem Internet erreicht (Port für
 /// die Agents), kann so keine fremde Adresse vortäuschen und die Anmeldesperre nicht umgehen.
-pub fn peer_may_forward(peer: std::net::IpAddr, trusted: &[(std::net::IpAddr, u8)]) -> bool {
-    use std::net::IpAddr;
-    let ip = crate::monitoring::external::canonical(peer);
+pub fn peer_may_forward(peer: IpAddr, trusted: &[(IpAddr, u8)]) -> bool {
+    let ip = peer.to_canonical();
     if trusted.is_empty() {
         return match ip {
             IpAddr::V4(v4) => v4.is_loopback() || v4.is_private(),
@@ -260,25 +259,25 @@ pub fn peer_may_forward(peer: std::net::IpAddr, trusted: &[(std::net::IpAddr, u8
         .any(|(net, bits)| crate::monitoring::external::in_net(ip, *net, *bits))
 }
 
-/// Client-IP für Rate-Limits; hinter Proxy der letzte `X-Forwarded-For`-Eintrag.
+/// Client-IP für Rate-Limits und Protokoll; hinter Proxy der letzte `X-Forwarded-For`-Eintrag. The same client always gets
+/// the same text (no port, IPv4 never as `::ffff:…`).
 pub fn client_ip(
     headers: &HeaderMap,
     peer: Option<SocketAddr>,
     trust_proxy: bool,
-    trusted: &[(std::net::IpAddr, u8)],
+    trusted: &[(IpAddr, u8)],
 ) -> String {
-    if trust_proxy && peer.is_some_and(|p| peer_may_forward(p.ip(), trusted)) {
-        if let Some(ip) = headers
-            .get("x-forwarded-for")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.rsplit(',').next())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            return ip.to_owned();
-        }
-    }
-    peer.map_or_else(|| "unknown".to_owned(), |p| p.ip().to_string())
+    let forwarded = || {
+        // The last line counts, too: HAProxy appends one of its own and leaves the line sent by the client as it is.
+        let line = headers.get_all("x-forwarded-for").iter().next_back()?;
+        let last = line.to_str().ok()?.rsplit(',').next()?.trim();
+        let with_port = |_| last.parse().map(|a: SocketAddr| a.ip());
+        last.parse::<IpAddr>().or_else(with_port).ok()
+    };
+    let may_forward = trust_proxy && peer.is_some_and(|p| peer_may_forward(p.ip(), trusted));
+    let ip = may_forward.then(forwarded).flatten();
+    ip.or(peer.map(|p| p.ip()))
+        .map_or_else(|| "unknown".to_owned(), |ip| ip.to_canonical().to_string())
 }
 
 pub struct ClientIp(pub String);
@@ -359,6 +358,27 @@ mod tests {
         assert_eq!(client_ip(&h, Some(proxy), false, &[]), "172.18.0.4");
         assert_eq!(client_ip(&h, Some(proxy), true, &[]), "10.0.0.7");
         assert_eq!(client_ip(&HeaderMap::new(), None, true, &[]), "unknown");
+    }
+
+    #[test]
+    fn only_the_address_added_by_the_proxy_counts() {
+        let seen = |lines: &[&str]| {
+            let mut h = HeaderMap::new();
+            for l in lines {
+                h.append("x-forwarded-for", l.parse().unwrap());
+            }
+            client_ip(&h, Some("172.18.0.4:1234".parse().unwrap()), true, &[])
+        };
+        // HAProxy does not extend the line of the client, it appends one of its own.
+        assert_eq!(seen(&["6.6.6.6", "198.51.100.7"]), "198.51.100.7");
+        // Some proxies add the port. With it, every connection would look like a new client.
+        assert_eq!(seen(&["198.51.100.7:4444"]), "198.51.100.7");
+        assert_eq!(seen(&["[2001:db8::7]:4444"]), "2001:db8::7");
+        // The same client always has the same text.
+        assert_eq!(seen(&["::ffff:198.51.100.7"]), "198.51.100.7");
+        assert_eq!(seen(&["2001:DB8:0::7"]), "2001:db8::7");
+        // Not an address: the proxy itself counts.
+        assert_eq!(seen(&["unknown"]), "172.18.0.4");
     }
 
     #[test]

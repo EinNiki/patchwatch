@@ -39,16 +39,8 @@ pub struct Policy {
     permit_loopback: bool,
 }
 
-/// IPv4-gemappte IPv6-Adressen wie IPv4 behandeln.
-pub(crate) fn canonical(ip: IpAddr) -> IpAddr {
-    match ip {
-        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
-        v4 => v4,
-    }
-}
-
 pub(crate) fn in_net(ip: IpAddr, net: IpAddr, bits: u8) -> bool {
-    match (canonical(ip), net) {
+    match (ip.to_canonical(), net) {
         (IpAddr::V4(a), IpAddr::V4(n)) => {
             let mask = if bits == 0 {
                 0
@@ -97,7 +89,7 @@ impl Policy {
                 let bits: u8 = bits.parse().ok().filter(|b| *b <= max).ok_or_else(|| {
                     format!("MONITOR_ALLOWED_TARGETS: ungültige Präfixlänge in {raw}")
                 })?;
-                entries.push(Allow::Net(canonical(net), bits));
+                entries.push(Allow::Net(net.to_canonical(), bits));
             } else if valid_host(&e) {
                 entries.push(Allow::Host(e));
             } else {
@@ -112,7 +104,7 @@ impl Policy {
 
     /// Darf zu `ip` (aufgelöst aus `host`) verbunden werden?
     pub fn check(&self, host: &str, ip: IpAddr) -> Result<(), &'static str> {
-        let ip = canonical(ip);
+        let ip = ip.to_canonical();
         if ssrf::always_blocked(ip) && !(self.permit_loopback && ip.is_loopback()) {
             return Err("gesperrte Adresse (Loopback, Link-Local, Multicast)");
         }
@@ -121,7 +113,9 @@ impl Policy {
         }
         let host = host.trim_matches(['[', ']']).to_ascii_lowercase();
         let listed = self.entries.iter().any(|e| match e {
-            Allow::Host(h) => *h == host || h.parse::<IpAddr>().is_ok_and(|a| canonical(a) == ip),
+            Allow::Host(h) => {
+                *h == host || h.parse::<IpAddr>().is_ok_and(|a| a.to_canonical() == ip)
+            }
             Allow::Net(n, b) => in_net(ip, *n, *b),
         });
         if listed {
