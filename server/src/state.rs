@@ -10,7 +10,7 @@ pub struct AppState {
     pub limiter: Arc<RateLimiter>,
     pub http: reqwest::Client,
     /// Regelt parallele Feed-Läufe: Distributionsquellen (Debian, Ubuntu) laufen gemeinsam (Lesesperre, je Typ nur eine),
-    /// Anreicherungsquellen (OSV, NVD, KEV) und der synchrone Sammelabruf laufen allein (Schreibsperre).
+    /// Anreicherungsquellen (OSV, NVD, KEV) laufen allein (Schreibsperre).
     pub run_gate: Arc<tokio::sync::RwLock<()>>,
     /// Eine Sperre je Quellentyp: zwei Quellen desselben Typs bewerten dieselben Hosts und laufen nie gleichzeitig.
     pub kind_locks:

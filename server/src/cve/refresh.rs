@@ -258,7 +258,7 @@ async fn try_lock_source(state: &AppState, id: &str) -> Result<Option<sqlx::PgCo
 
 /// Ruft eine Quelle ab und führt Buch über Erfolg und Misserfolg. Je Quelle läuft über alle Instanzen höchstens ein
 /// Abruf (`pg_try_advisory_lock`); ist die Sperre vergeben, wird der Lauf ausgelassen.
-pub async fn refresh_source(state: &AppState, id: &str, src: &dyn CveSource) -> Result<Outcome> {
+async fn refresh_source(state: &AppState, id: &str, src: &dyn CveSource) -> Result<Outcome> {
     let Some(lock) = try_lock_source(state, id).await? else {
         tracing::info!(
             source = id,
@@ -581,28 +581,6 @@ async fn store(
     })
 }
 
-/// Alle eingeschalteten Quellen nacheinander abrufen (Ergebnis je stabiler Quellen-ID). Abgeschaltete oder gelöschte
-/// Quellen werden nicht abgerufen (und nie als "ok" gezeigt).
-pub async fn refresh_all(state: &AppState) -> Vec<(String, Outcome)> {
-    let mut out = Vec::new();
-    for b in sources::build_enabled(state).await {
-        match b.source {
-            Ok(src) => match refresh_source(state, &b.id, src.as_ref()).await {
-                Ok(o) => out.push((b.id, o)),
-                Err(e) => {
-                    tracing::error!(source = %b.id, error = %e, "Feed-Verarbeitung fehlgeschlagen");
-                    out.push((b.id, Outcome::Failed(e.to_string())));
-                }
-            },
-            Err(e) => {
-                let msg = fail_unbuildable(state, &b.id, &e).await;
-                out.push((b.id, Outcome::Failed(msg)));
-            }
-        }
-    }
-    out
-}
-
 /// Ruft genau eine Quelle ab (für das Laufprotokoll in `runs`): baut sie neu aus den Einstellungen, damit Änderungen
 /// (Adresse, Schlüssel, abgeschaltet) auch für Läufe gelten, die in der Warteschlange standen.
 pub async fn refresh_one(state: &AppState, id: &str) -> Outcome {
@@ -671,8 +649,8 @@ pub async fn run(state: AppState) {
         // Verwaiste Läufe (Prozess beendet) als unterbrochen markieren, damit nichts dauerhaft als "läuft" erscheint.
         runs::sweep_stale(&state.pool).await;
         {
-            // Jede fällige Quelle wird als eigener Lauf protokolliert; die Ausführungssperre in `runs::execute`
-            // sorgt dafür, dass nie zwei Quellen (und nie ein manueller Abruf parallel) gleichzeitig laufen.
+            // Jede fällige Quelle wird als eigener Lauf protokolliert; was gleichzeitig mit einem manuellen Abruf laufen
+            // darf, regelt die Ausführungssperre in `runs::execute`.
             for b in sources::build_enabled(&state).await {
                 let name = b.id.clone();
                 let minutes = crate::schedule::feed_interval_minutes(

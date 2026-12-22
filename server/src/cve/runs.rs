@@ -1,7 +1,7 @@
 //! Protokoll der Abruf-Läufe (`feed_runs`): Start, Phasen, Fortschritt, Ergebnis.
 //!
 //! Ablauf eines Laufs: `start` legt die Zeile an (je Quelle höchstens ein offener Lauf), `execute` wartet auf die
-//! gemeinsame Ausführungssperre (es läuft immer nur eine Quelle gleichzeitig), meldet die Phasen und schließt den
+//! Ausführungssperre (nur Debian und Ubuntu laufen gleichzeitig, siehe `RunGuard`), meldet die Phasen und schließt den
 //! Lauf ab. Die Phasen werden über einen Task-lokalen Sammler gemeldet (`report_*`), damit die Adapter nichts davon
 //! wissen müssen: `http.rs` meldet Verbinden/Laden/Auswerten, `refresh.rs` Speichern und Bewerten.
 

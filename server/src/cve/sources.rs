@@ -242,7 +242,7 @@ pub struct Built {
 }
 
 /// Baut die aktiven (eingeschalteten, nicht gelöschten) Quellen. Eine Quelle, die sich nicht bauen lässt (z. B. Spiegel nicht
-/// mehr erlaubt), fehlt nicht stillschweigend: sie wird als Fehler im Feed-Zustand sichtbar (siehe `refresh_all`).
+/// mehr erlaubt), fehlt nicht stillschweigend: sie wird als Fehler im Feed-Zustand sichtbar (siehe `refresh::refresh_one`).
 pub async fn build_enabled(state: &AppState) -> Vec<Built> {
     let fail = |e: anyhow::Error| {
         vec![Built {

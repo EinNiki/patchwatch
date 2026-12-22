@@ -183,10 +183,11 @@ seed() {
     || { tail -n 5 "$STACK/seed.log" >&2; die "dev-seed.py fehlgeschlagen"; }
 }
 
-# Genau ein synchroner Abruf aller eingeschalteten Quellen gegen den Mock. Ausgabe: Quelle und Ergebnis, nie Geheimnisse.
+# Ruft alle eingeschalteten Quellen vom Mock ab und wartet, bis die Läufe beendet sind. Ausgabe: Quelle und Ergebnis,
+# nie Geheimnisse.
 feed_refresh() {
   PW_API=$API PW_USER=$ADMIN_USER PW_PWFILE=$PWFILE python3 -I - << 'PY'
-import http.cookiejar, json, os, sys, urllib.request, urllib.error
+import http.cookiejar, json, os, sys, time, urllib.request, urllib.error
 base, user = os.environ["PW_API"], os.environ["PW_USER"]
 pw = open(os.environ["PW_PWFILE"]).read().strip()
 op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -196,18 +197,26 @@ def call(method, path, body=None, csrf=None):
     if csrf: h["x-csrf-token"] = csrf
     r = urllib.request.Request(base + path, method=method, headers=h, data=None if body is None else json.dumps(body).encode())
     try:
-        with op.open(r, timeout=600) as resp: return resp.status, json.loads(resp.read() or b"null")
+        with op.open(r, timeout=30) as resp: return resp.status, json.loads(resp.read() or b"null")
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode(errors="replace")[:200]
 s, me = call("POST", "/api/v1/auth/login", {"username": user, "password": pw})
 if s != 200: sys.exit(f"Login fehlgeschlagen ({s})")
-s, out = call("POST", "/api/v1/feeds/refresh?wait=true", None, me["csrf_token"])
-if s != 200: sys.exit(f"Feed-Abruf fehlgeschlagen ({s}): {out}")
-bad = 0
-for r in out["results"]:
-    print(f"  Quelle {r['source']}: {r['result']}" + (f" ({r['error']})" if r.get("error") else ""))
-    bad += r["result"] not in ("updated", "not_modified")
-sys.exit(1 if bad else 0)
+s, out = call("POST", "/api/v1/feeds/refresh", {"confirm": True}, me["csrf_token"])
+# 409: the scheduler of the server was faster, all sources are being fetched already.
+if s not in (202, 409): sys.exit(f"Feed-Abruf fehlgeschlagen ({s}): {out}")
+deadline = time.monotonic() + 600
+while True:
+    s, out = call("GET", "/api/v1/feeds/runs")
+    if s != 200: sys.exit(f"Läufe nicht lesbar ({s}): {out}")
+    last = {}
+    for r in out["runs"]: last.setdefault(r["source"], r)  # newest first
+    if not any(r["status"] in ("queued", "running") for r in last.values()): break
+    if time.monotonic() > deadline: sys.exit("Feed-Abruf nach 10 Minuten nicht fertig")
+    time.sleep(1)
+for source, r in sorted(last.items()):
+    print(f"  Quelle {source}: {r['status']}" + (f" ({r['error']})" if r.get("error") else ""))
+sys.exit(0 if all(r["status"] in ("ok", "not_modified") for r in last.values()) else 1)
 PY
 }
 

@@ -1,6 +1,6 @@
 use crate::authz;
 use crate::cve::runs::{self, Gate, Start, Trigger};
-use crate::cve::{refresh, sources};
+use crate::cve::sources;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Authed, CsrfAuthed};
 use crate::notify::secret_target::{self, Target};
@@ -986,104 +986,73 @@ pub async fn runs_list(
     ))
 }
 
-#[derive(Deserialize)]
-pub struct RefreshQuery {
-    wait: Option<bool>,
-}
-
 /// Alle eingeschalteten Quellen nacheinander abrufen (202 mit den angelegten Läufen). Quellen, die schon laufen, werden
 /// gemeldet (`running`), Quellen, die wegen Mindestabstand oder Backoff nicht dürfen, mit Grund unter `skipped`.
-/// Mit `?wait=true` wird synchron und ohne Laufprotokoll abgerufen (für Skripte und Tests).
 pub async fn refresh(
     CsrfAuthed(admin, _): CsrfAuthed<authz::p::SourcesRun>,
     State(st): State<AppState>,
-    Query(q): Query<RefreshQuery>,
     body: Option<Json<RunBody>>,
 ) -> ApiResult<Response> {
-    if !q.wait.unwrap_or(false) {
-        let confirm = body.and_then(|b| b.0.confirm).unwrap_or(false);
-        sources::ensure_seeded(&st).await?;
-        let ids: Vec<String> = sqlx::query_scalar(
-            "SELECT id FROM cve_sources WHERE enabled AND deleted_at IS NULL ORDER BY created_at, id",
+    let confirm = body.and_then(|b| b.0.confirm).unwrap_or(false);
+    sources::ensure_seeded(&st).await?;
+    let ids: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM cve_sources WHERE enabled AND deleted_at IS NULL ORDER BY created_at, id",
+    )
+    .fetch_all(&st.pool)
+    .await?;
+    let (mut started, mut running, mut skipped) = (Vec::new(), Vec::new(), Vec::new());
+    for id in ids {
+        if let Some(active) = sqlx::query_scalar::<_, i64>(
+            "SELECT id FROM feed_runs WHERE source = $1 AND status IN ('queued', 'running') ORDER BY id DESC LIMIT 1",
         )
-        .fetch_all(&st.pool)
-        .await?;
-        let (mut started, mut running, mut skipped) = (Vec::new(), Vec::new(), Vec::new());
-        for id in ids {
-            if let Some(active) = sqlx::query_scalar::<_, i64>(
-                "SELECT id FROM feed_runs WHERE source = $1 AND status IN ('queued', 'running') ORDER BY id DESC LIMIT 1",
-            )
-            .bind(&id)
-            .fetch_optional(&st.pool)
-            .await?
-            {
-                running.push(json!({ "source": id, "run_id": active }));
+        .bind(&id)
+        .fetch_optional(&st.pool)
+        .await?
+        {
+            running.push(json!({ "source": id, "run_id": active }));
+            continue;
+        }
+        match runs::gate(&st.pool, &id, confirm, Utc::now()).await? {
+            Gate::Allowed => {}
+            Gate::TooSoon(w) | Gate::BackoffLimited(w) => {
+                skipped.push(json!({ "source": id, "reason": "too_soon", "retry_after": w }));
                 continue;
             }
-            match runs::gate(&st.pool, &id, confirm, Utc::now()).await? {
-                Gate::Allowed => {}
-                Gate::TooSoon(w) | Gate::BackoffLimited(w) => {
-                    skipped.push(json!({ "source": id, "reason": "too_soon", "retry_after": w }));
-                    continue;
-                }
-                Gate::NeedsConfirm {
-                    next_attempt_at,
-                    failures,
-                } => {
-                    skipped.push(json!({ "source": id, "reason": "backoff", "next_attempt_at": next_attempt_at, "failures": failures }));
-                    continue;
-                }
-            }
-            match runs::start(&st.pool, &id, Trigger::Manual, Some(&admin.username)).await? {
-                Start::Created(run) => started.push((run, id)),
-                Start::Running(run) => running.push(json!({ "source": id, "run_id": run })),
+            Gate::NeedsConfirm {
+                next_attempt_at,
+                failures,
+            } => {
+                skipped.push(json!({ "source": id, "reason": "backoff", "next_attempt_at": next_attempt_at, "failures": failures }));
+                continue;
             }
         }
-        if started.is_empty() && skipped.is_empty() && !running.is_empty() {
-            return Ok(refusal(
-                StatusCode::CONFLICT,
-                "Alle Abrufe laufen bereits",
-                "running",
-                json!({ "running": running }),
-                None,
-            ));
+        match runs::start(&st.pool, &id, Trigger::Manual, Some(&admin.username)).await? {
+            Start::Created(run) => started.push((run, id)),
+            Start::Running(run) => running.push(json!({ "source": id, "run_id": run })),
         }
-        let created: Vec<Value> = started
-            .iter()
-            .map(|(run, src)| json!({ "source": src, "run_id": run }))
-            .collect();
-        if !started.is_empty() {
-            let st2 = st.clone();
-            tokio::spawn(async move { runs::execute_all(&st2, started).await });
-        }
-        return Ok((
-            StatusCode::ACCEPTED,
-            Json(json!({ "runs": created, "running": running, "skipped": skipped })),
-        )
-            .into_response());
     }
-    refresh_wait(st).await
-}
-
-async fn refresh_wait(st: AppState) -> ApiResult<Response> {
-    let guard = st
-        .run_gate
-        .clone()
-        .try_write_owned()
-        .map_err(|_| ApiError::Conflict("Ein Feed-Abruf läuft bereits".into()))?;
-    let results = refresh::refresh_all(&st).await;
-    drop(guard);
-    let body: Vec<Value> = results
-        .into_iter()
-        .map(|(source, o)| match o {
-            refresh::Outcome::NotModified => json!({ "source": source, "result": "not_modified" }),
-            refresh::Outcome::Updated { changed_rows, events } => json!({ "source": source, "result": "updated", "changed_rows": changed_rows, "events": events }),
-            refresh::Outcome::Incomplete { changed_rows, events } => json!({ "source": source, "result": "incomplete", "changed_rows": changed_rows, "events": events }),
-            refresh::Outcome::Failed(e) => json!({ "source": source, "result": "failed", "error": e }),
-            refresh::Outcome::Skipped => json!({ "source": source, "result": "skipped" }),
-        })
+    if started.is_empty() && skipped.is_empty() && !running.is_empty() {
+        return Ok(refusal(
+            StatusCode::CONFLICT,
+            "Alle Abrufe laufen bereits",
+            "running",
+            json!({ "running": running }),
+            None,
+        ));
+    }
+    let created: Vec<Value> = started
+        .iter()
+        .map(|(run, src)| json!({ "source": src, "run_id": run }))
         .collect();
-    Ok((StatusCode::OK, Json(json!({ "results": body }))).into_response())
+    if !started.is_empty() {
+        let st2 = st.clone();
+        tokio::spawn(async move { runs::execute_all(&st2, started).await });
+    }
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(json!({ "runs": created, "running": running, "skipped": skipped })),
+    )
+        .into_response())
 }
 
 #[cfg(test)]

@@ -122,4 +122,4 @@ if admin("POST", "/hosts", {"name": "neu-01"})[0] not in (201, 409):
 for cve, note in (("CVE-2024-1086", "nf_tables Use-after-free, Prio 1"), ("CVE-2026-99999", "")):
     s, _ = admin("PUT", f"/watchlist/{cve}", {"note": note} if note else None)
     print(f"watchlist {cve} -> {s}")
-print("fertig. Feeds ggf. abrufen: POST /api/v1/feeds/refresh?wait=true")
+print("fertig. Feeds ggf. abrufen: POST /api/v1/feeds/refresh")

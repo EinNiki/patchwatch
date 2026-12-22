@@ -12,6 +12,7 @@ use http_body_util::BodyExt;
 use patchwatch_server::config::Config;
 use patchwatch_server::cve::reeval::evaluate_host;
 use patchwatch_server::cve::refresh::{self, Outcome};
+use patchwatch_server::cve::sources;
 use patchwatch_server::{admin, security, worker, AppState};
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -328,6 +329,16 @@ async fn setup(pool: PgPool, sources: &[&str], extra_toml: &str, base: &str) -> 
     AppState::new(pool, cfg).unwrap()
 }
 
+/// Fetches every enabled source, one after the other.
+async fn refresh_all(st: &AppState) -> Vec<(String, Outcome)> {
+    let mut out = Vec::new();
+    for b in sources::build_enabled(st).await {
+        let outcome = refresh::refresh_one(st, &b.id).await;
+        out.push((b.id, outcome));
+    }
+    out
+}
+
 struct Resp {
     status: StatusCode,
     json: Value,
@@ -511,7 +522,7 @@ async fn feed_change_leads_to_event_and_host_status_change(pool: PgPool) {
         now - Duration::minutes(10),
         &[("noble", "needed", ""), ("jammy", "needed", "")],
     )];
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert_eq!(
         out[0].1,
         Outcome::Updated {
@@ -544,7 +555,7 @@ async fn feed_change_leads_to_event_and_host_status_change(pool: PgPool) {
             ("jammy", "needed", ""),
         ],
     )];
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert_eq!(
         out[0].1,
         Outcome::Updated {
@@ -628,7 +639,7 @@ async fn feed_failure_keeps_old_state_and_is_visible(pool: PgPool) {
         Utc::now(),
         &[("noble", "needed", "")],
     )];
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(host_status(&pool, hid).await, "cve_vulnerable");
     let success: chrono::DateTime<Utc> =
         sqlx::query_scalar("SELECT last_success_at FROM feed_state WHERE source = 'ubuntu'")
@@ -638,7 +649,7 @@ async fn feed_failure_keeps_old_state_and_is_visible(pool: PgPool) {
 
     // Server-Fehler (mit Retry): Fehler gespeichert, Daten und Host-Status unverändert.
     mock.lock().unwrap().ubuntu_status = Some(503);
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(&out[0].1, Outcome::Failed(m) if m.contains("503")),
         "{:?}",
@@ -674,7 +685,7 @@ async fn feed_failure_keeps_old_state_and_is_visible(pool: PgPool) {
         m.ubuntu_status = None;
         m.ubuntu_garbage = true;
     }
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(&out[0].1, Outcome::Failed(m) if m.contains("Format")),
         "{:?}",
@@ -698,8 +709,8 @@ async fn feed_failure_keeps_old_state_and_is_visible(pool: PgPool) {
     assert!(u["stale_since"].is_string() && u["last_error"].as_str().unwrap().contains("Format"));
 
     // Nach dem 3. Fehlschlag in Folge genau ein Alarm-Event.
-    refresh::refresh_all(&st).await;
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(
         count(
             &pool,
@@ -711,7 +722,7 @@ async fn feed_failure_keeps_old_state_and_is_visible(pool: PgPool) {
 
     // Erholung: Fehler und Zähler werden zurückgesetzt, Feed wieder "ok".
     mock.lock().unwrap().ubuntu_garbage = false;
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     let feeds = call(&app, Method::GET, "/api/v1/feeds", &hdr(&cookies), None).await;
     assert_eq!(feeds.json[0]["state"], "ok");
     assert_eq!(feeds.json[0]["consecutive_failures"], 0);
@@ -737,7 +748,7 @@ async fn ubuntu_stops_at_cursor_and_reports_backlog(pool: PgPool) {
     };
     // 45 CVEs bei 2 Seiten pro Lauf: der Erstabruf ist erst nach 2 Läufen vollständig (nie nach nur 40).
     mock.lock().unwrap().ubuntu = make(45, 100);
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(
             out[0].1,
@@ -749,7 +760,7 @@ async fn ubuntu_stops_at_cursor_and_reports_backlog(pool: PgPool) {
         "{:?}",
         out[0].1
     );
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(out[0].1, Outcome::Updated { .. }),
         "{:?}",
@@ -759,7 +770,7 @@ async fn ubuntu_stops_at_cursor_and_reports_backlog(pool: PgPool) {
 
     // Unverändert: nur die erste Seite wird angefragt, dann Stopp am Cursor.
     mock.lock().unwrap().log.clear();
-    assert_eq!(refresh::refresh_all(&st).await[0].1, Outcome::NotModified);
+    assert_eq!(refresh_all(&st).await[0].1, Outcome::NotModified);
     assert_eq!(mock.lock().unwrap().log, vec!["ubuntu offset=0"]);
 
     // 3 neue CVEs: eine Seite genügt, nur die 3 neuen werden verarbeitet.
@@ -773,7 +784,7 @@ async fn ubuntu_stops_at_cursor_and_reports_backlog(pool: PgPool) {
         m.ubuntu = new;
         m.log.clear();
     }
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(
             out[0].1,
@@ -803,7 +814,7 @@ async fn ubuntu_stops_at_cursor_and_reports_backlog(pool: PgPool) {
         flood.extend(m.ubuntu.clone());
         m.ubuntu = flood;
     }
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(&out[0].1, Outcome::Incomplete { .. }),
         "{:?}",
@@ -868,7 +879,7 @@ async fn ubuntu_backlog_larger_than_page_limit_is_worked_off_over_runs(pool: PgP
 
     // Erstabruf: 20 alte CVEs, Cursor = neueste davon.
     mock.lock().unwrap().ubuntu = ubuntu_batch(1, 20, now - Duration::hours(10));
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(out[0].1, Outcome::Updated { .. }),
         "{:?}",
@@ -894,7 +905,7 @@ async fn ubuntu_backlog_larger_than_page_limit_is_worked_off_over_runs(pool: PgP
         runs += 1;
         assert!(runs <= 12, "Rückstand wird nicht abgebaut");
         mock.lock().unwrap().log.clear();
-        let out = refresh::refresh_all(&st).await;
+        let out = refresh_all(&st).await;
         let first_offset = offsets(&mock)[0];
         if runs == 1 {
             assert_eq!(first_offset, 0);
@@ -956,7 +967,7 @@ async fn ubuntu_backlog_larger_than_page_limit_is_worked_off_over_runs(pool: PgP
 
     // Nächster Lauf holt genau die 3 Änderungen, die während des Abbaus am Kopf eintrafen.
     mock.lock().unwrap().log.clear();
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(
             out[0].1,
@@ -986,7 +997,7 @@ async fn ubuntu_run_interrupted_midway_keeps_progress(pool: PgPool) {
     let now = Utc::now();
 
     mock.lock().unwrap().ubuntu = ubuntu_batch(1, 20, now - Duration::hours(10));
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     let confirmed = ubuntu_cursor(&pool).await;
     {
         let mut m = mock.lock().unwrap();
@@ -998,7 +1009,7 @@ async fn ubuntu_run_interrupted_midway_keeps_progress(pool: PgPool) {
     }
 
     // Lauf 1: Seiten 0 und 1 sind da, Seite 2 bricht ab.
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(
             out[0].1,
@@ -1035,7 +1046,7 @@ async fn ubuntu_run_interrupted_midway_keeps_progress(pool: PgPool) {
     // Lauf 2: Fehler schon auf der ersten Seite (Offset 20) -> Fehlschlag, Fortschritt bleibt erhalten.
     mock.lock().unwrap().ubuntu_fail_offset = Some(20);
     mock.lock().unwrap().log.clear();
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(matches!(&out[0].1, Outcome::Failed(_)), "{:?}", out[0].1);
     assert_eq!(offsets(&mock)[0], 20, "setzt bei gespeichertem Offset fort");
     assert_eq!(ubuntu_cursor(&pool).await, confirmed);
@@ -1051,7 +1062,7 @@ async fn ubuntu_run_interrupted_midway_keeps_progress(pool: PgPool) {
     mock.lock().unwrap().ubuntu_fail_offset = None;
     let mut last = Outcome::NotModified;
     for _ in 0..3 {
-        last = refresh::refresh_all(&st).await.remove(0).1;
+        last = refresh_all(&st).await.remove(0).1;
         if matches!(last, Outcome::Updated { .. }) {
             break;
         }
@@ -1078,15 +1089,15 @@ async fn ubuntu_backfill_is_dropped_when_cursor_changed_manually(pool: PgPool) {
     let st = setup(pool.clone(), &["ubuntu"], "ubuntu_max_pages = 2", &base).await;
     let now = Utc::now();
     mock.lock().unwrap().ubuntu = ubuntu_batch(1, 20, now - Duration::hours(10));
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     {
         let mut m = mock.lock().unwrap();
         let mut list = ubuntu_batch(2, 100, now - Duration::hours(1));
         list.extend(m.ubuntu.clone());
         m.ubuntu = list;
     }
-    refresh::refresh_all(&st).await;
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
+    refresh_all(&st).await;
     let nxt: i64 = sqlx::query_scalar(
         "SELECT (backfill->>'next_offset')::bigint FROM feed_state WHERE source = 'ubuntu'",
     )
@@ -1100,7 +1111,7 @@ async fn ubuntu_backfill_is_dropped_when_cursor_changed_manually(pool: PgPool) {
         .await
         .unwrap();
     mock.lock().unwrap().log.clear();
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(offsets(&mock)[0], 0);
 }
 
@@ -1135,7 +1146,7 @@ async fn fund2_initial_import_larger_than_page_limit_is_built_up_over_runs(pool:
         runs += 1;
         assert!(runs <= 12, "Erstabruf wird nicht fertig");
         mock.lock().unwrap().log.clear();
-        let out = refresh::refresh_all(&st).await;
+        let out = refresh_all(&st).await;
         let row = ubuntu_feed_row(&app, &h).await;
         match &out[0].1 {
             Outcome::Incomplete { .. } => {
@@ -1184,7 +1195,7 @@ async fn fund2_initial_import_larger_than_page_limit_is_built_up_over_runs(pool:
     );
     // Danach normal: nur die erste Seite, Stopp am Cursor.
     mock.lock().unwrap().log.clear();
-    assert_eq!(refresh::refresh_all(&st).await[0].1, Outcome::NotModified);
+    assert_eq!(refresh_all(&st).await[0].1, Outcome::NotModified);
     assert_eq!(mock.lock().unwrap().log, vec!["ubuntu offset=0"]);
 }
 
@@ -1210,7 +1221,7 @@ async fn fund2_initial_import_stops_at_the_horizon(pool: PgPool) {
         list.extend(old);
         m.ubuntu = list;
     }
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(out[0].1, Outcome::Updated { .. }),
         "{:?}",
@@ -1237,7 +1248,7 @@ async fn fund2_interrupted_initial_import_is_never_complete(pool: PgPool) {
 
     // Allererster Abruf scheitert auf der ersten Seite: nichts wird als vollständig vermerkt.
     mock.lock().unwrap().ubuntu_status = Some(500);
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(matches!(&out[0].1, Outcome::Failed(_)), "{:?}", out[0].1);
     assert!(ubuntu_cursor_opt(&pool).await.is_none());
     assert_ne!(ubuntu_feed_row(&app, &h).await["state"], "ok");
@@ -1245,7 +1256,7 @@ async fn fund2_interrupted_initial_import_is_never_complete(pool: PgPool) {
 
     // Dritte Seite bricht ab: die beiden ersten bleiben, kein Cursor, "unvollständig".
     mock.lock().unwrap().ubuntu_fail_offset = Some(40);
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(out[0].1, Outcome::Incomplete { .. }),
         "{:?}",
@@ -1261,7 +1272,7 @@ async fn fund2_interrupted_initial_import_is_never_complete(pool: PgPool) {
     mock.lock().unwrap().ubuntu_fail_offset = None;
     let mut last = Outcome::NotModified;
     for _ in 0..4 {
-        last = refresh::refresh_all(&st).await.remove(0).1;
+        last = refresh_all(&st).await.remove(0).1;
         if matches!(last, Outcome::Updated { .. }) {
             break;
         }
@@ -1282,7 +1293,7 @@ async fn fund2_deleting_and_recreating_the_source_restarts_the_import(pool: PgPo
     let h = login(&app, &pool).await;
     mock.lock().unwrap().ubuntu = ubuntu_batch(1, 60, Utc::now() - Duration::hours(1));
     for _ in 0..6 {
-        refresh::refresh_all(&st).await;
+        refresh_all(&st).await;
     }
     assert_eq!(ubuntu_feed_row(&app, &h).await["state"], "ok");
 
@@ -1305,7 +1316,7 @@ async fn fund2_deleting_and_recreating_the_source_restarts_the_import(pool: PgPo
     assert_ne!(new_id, "ubuntu", "neue Quelle hat eine neue ID");
 
     mock.lock().unwrap().log.clear();
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(out[0].1, Outcome::Incomplete { .. }),
         "{:?}",
@@ -1369,7 +1380,7 @@ async fn fund2_legacy_truncated_import_is_reopened_on_start(pool: PgPool) {
 
     let mut done = false;
     for _ in 0..6 {
-        let out = refresh::refresh_all(&st).await;
+        let out = refresh_all(&st).await;
         if matches!(out[0].1, Outcome::Updated { .. }) {
             done = true;
             break;
@@ -1445,7 +1456,7 @@ async fn fund3_host_is_never_green_unless_the_source_is_complete_and_fresh(pool:
         .contains("noch nie"));
 
     // 2. Nur teilweise (1 Seite pro Lauf): unvollständig, nie grün; Report ändert daran nichts.
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(out[0].1, Outcome::Incomplete { .. }),
         "{:?}",
@@ -1468,7 +1479,7 @@ async fn fund3_host_is_never_green_unless_the_source_is_complete_and_fresh(pool:
 
     // 3. Vollständig: grün wie bisher, keine Begründung.
     for _ in 0..4 {
-        refresh::refresh_all(&st).await;
+        refresh_all(&st).await;
     }
     assert_eq!(ubuntu_feed_row(&app, &h).await["state"], "ok");
     assert_eq!(host_status(&pool, hid).await, "ok");
@@ -1477,21 +1488,21 @@ async fn fund3_host_is_never_green_unless_the_source_is_complete_and_fresh(pool:
     // 4. Zuletzt fehlerhaft: ein oder zwei Fehlschläge sind noch kein Dauerfehler, der dritte schon.
     mock.lock().unwrap().ubuntu_status = Some(500);
     for _ in 0..2 {
-        refresh::refresh_all(&st).await;
+        refresh_all(&st).await;
     }
     assert_eq!(
         host_status(&pool, hid).await,
         "ok",
         "gelegentlicher Fehler: noch nutzbar"
     );
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(host_status(&pool, hid).await, "cve_unknown", "Dauerfehler");
     assert!(host_issue(&app, &h, hid)
         .await
         .unwrap()
         .contains("fehlerhaft"));
     mock.lock().unwrap().ubuntu_status = None;
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(host_status(&pool, hid).await, "ok", "Erholung");
 
     // 5. Veraltet: ohne neuen Abruf läuft die Frische ab (max(3 x Intervall, 6 h)).
@@ -1507,7 +1518,7 @@ async fn fund3_host_is_never_green_unless_the_source_is_complete_and_fresh(pool:
         .await
         .unwrap()
         .contains("veraltet"));
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(host_status(&pool, hid).await, "ok");
     let until: chrono::DateTime<Utc> =
         sqlx::query_scalar("SELECT usable_until FROM feed_state WHERE source = 'ubuntu'")
@@ -1524,7 +1535,7 @@ async fn fund3_host_is_never_green_unless_the_source_is_complete_and_fresh(pool:
         0,
         ubuntu_cve("CVE-2026-99001", Utc::now(), &[("noble", "needed", "")]),
     );
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(host_status(&pool, hid).await, "cve_vulnerable");
     sqlx::query(
         "UPDATE feed_state SET usable_until = now() - interval '1 minute' WHERE source = 'ubuntu'",
@@ -1592,7 +1603,7 @@ async fn low_feed_fetch_is_locked_across_instances(pool: PgPool) {
     .unwrap();
     assert!(got);
 
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert_eq!(out[0].1, Outcome::Skipped);
     assert!(
         mock.lock().unwrap().log.is_empty(),
@@ -1605,7 +1616,7 @@ async fn low_feed_fetch_is_locked_across_instances(pool: PgPool) {
         .execute(&mut *other)
         .await
         .unwrap();
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(out[0].1, Outcome::Updated { .. }),
         "{:?}",
@@ -1640,7 +1651,7 @@ async fn rule_announced_fix_counts_as_vulnerable_everywhere(pool: PgPool) {
         Utc::now() - Duration::minutes(5),
         &[("noble", "pending", "6.8.0-99.99")],
     )];
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
 
     // Host-Status und Bewertung: verwundbar, Begründung nennt "Fix in Arbeit" und die erwartete Version.
     assert_eq!(
@@ -1704,7 +1715,7 @@ async fn rule_announced_fix_counts_as_vulnerable_everywhere(pool: PgPool) {
         Utc::now(),
         &[("noble", "released", "6.8.0-20.20")],
     )];
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_ne!(
         cve_status(&pool, hid, "CVE-2026-50001").await.as_deref(),
         Some("vulnerable")
@@ -1740,7 +1751,7 @@ async fn watchlist_cve_is_fetched_individually(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     // CVE-2024-1086 kam per Einzelabruf, die unbekannte CVE-2024-0000 (404) bleibt ohne Daten.
     assert!(
         count(
@@ -1790,7 +1801,7 @@ async fn a_watched_cve_is_not_fetched_twice(pool: PgPool) {
             sqlx::query(sql).bind(id).execute(&pool).await.unwrap();
         }
     }
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     let single: Vec<String> = mock
         .lock()
         .unwrap()
@@ -1827,7 +1838,7 @@ async fn debian_trixie_uses_if_modified_since(pool: PgPool) {
     };
     assert_eq!(report(&app, &trixie).await, StatusCode::NO_CONTENT);
 
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(out[0].1, Outcome::Updated { .. }),
         "{:?}",
@@ -1860,7 +1871,7 @@ async fn debian_trixie_uses_if_modified_since(pool: PgPool) {
     assert_eq!(lm.as_deref(), Some(DEBIAN_LM));
 
     // Zweiter Abruf: If-Modified-Since -> 304 -> keine Änderung, aber Erfolg wird verbucht.
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert_eq!(out[0].1, Outcome::NotModified);
     assert_eq!(
         mock.lock().unwrap().log.last().unwrap(),
@@ -1881,7 +1892,7 @@ async fn debian_trixie_uses_if_modified_since(pool: PgPool) {
         .await
         .unwrap();
     mock.lock().unwrap().debian_status = None;
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(&out[0].1, Outcome::Failed(m) if m.contains("linux")),
         "{:?}",
@@ -1934,7 +1945,7 @@ async fn proxmox_is_unknown_without_alert_and_review_expires(pool: PgPool) {
         .status,
         StatusCode::NO_CONTENT
     );
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
 
     // Egal, was Debian zu `linux` sagt: für den -pve-Kernel nur UNKNOWN.
     let (status, reason): (String, String) = sqlx::query_as("SELECT status, reason FROM host_cve_status WHERE host_id = $1 AND cve_id = 'CVE-2024-1086'").bind(hid).fetch_one(&pool).await.unwrap();
@@ -2064,7 +2075,7 @@ async fn real_cve_2024_1086_for_jammy_and_noble(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
 
     // Echte Daten: jammy hat den Fix in 5.15.0-101.111; noble ist laut Ubuntu gar nicht betroffen
     // (24.04 enthielt den Fix schon im Basiskernel).
@@ -2129,7 +2140,7 @@ async fn osv_third_source(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(out[0].1, Outcome::Updated { .. }),
         "{:?}",
@@ -2171,7 +2182,7 @@ async fn osv_third_source(pool: PgPool) {
 
     // Gleiche Abfrage im 6-Stunden-Fenster: kein erneuter Abruf.
     let before = mock.lock().unwrap().log.len();
-    assert_eq!(refresh::refresh_all(&st).await[0].1, Outcome::NotModified);
+    assert_eq!(refresh_all(&st).await[0].1, Outcome::NotModified);
     assert_eq!(mock.lock().unwrap().log.len(), before);
 }
 
@@ -2286,7 +2297,7 @@ async fn nvd_enriches_only_known_watchlist_cves_within_batch_and_never_leaks_the
         patchwatch_server::notify::crypto::decrypt(key.bytes(), "cve_source:nvd", &blob).is_err()
     );
 
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     let nvd_out = out.iter().find(|(n, _)| *n == nvd_id).unwrap();
     assert!(
         matches!(nvd_out.1, Outcome::Updated { .. }),
@@ -2339,7 +2350,7 @@ async fn nvd_enriches_only_known_watchlist_cves_within_batch_and_never_leaks_the
 
     // Zweiter Lauf: alles angereichert, keine weitere Anfrage.
     let before = mock.lock().unwrap().log.len();
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(
         mock.lock()
             .unwrap()
@@ -2394,7 +2405,7 @@ async fn nvd_without_key_is_limited_to_ten_per_run(pool: PgPool) {
         .status,
         StatusCode::CREATED
     );
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     let n = |m: &Shared| {
         m.lock()
             .unwrap()
@@ -2414,7 +2425,7 @@ async fn nvd_without_key_is_limited_to_ten_per_run(pool: PgPool) {
         .log
         .iter()
         .all(|l| !l.starts_with("nvd ") || l.ends_with("key=-")));
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(n(&mock), 20, "der Rest folgt in den nächsten Läufen");
 }
 
@@ -2446,7 +2457,7 @@ async fn kev_flags_only_known_cves_and_failure_is_never_green(pool: PgPool) {
         StatusCode::CREATED
     );
 
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(
         count(&pool, "SELECT count(*) FROM cves").await,
         1,
@@ -2466,7 +2477,7 @@ async fn kev_flags_only_known_cves_and_failure_is_never_green(pool: PgPool) {
 
     // Ausfall: weder "ok" noch gesund, Fehler sichtbar, alter Stand bleibt.
     mock.lock().unwrap().kev_status = Some(500);
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     let list = feeds(&app, &h).await;
     let k = feed(&list, "cisa_kev");
     assert_eq!(
@@ -2501,7 +2512,7 @@ async fn disabled_source_is_not_fetched_not_green_and_ignored_in_evaluation(pool
         Utc::now(),
         &[("noble", "needed", "")],
     )];
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(
         cve_status(&pool, hid, "CVE-2026-10001").await.as_deref(),
         Some("vulnerable")
@@ -2529,7 +2540,7 @@ async fn disabled_source_is_not_fetched_not_green_and_ignored_in_evaluation(pool
         (Some("disabled"), Some(false), Some(false))
     );
     let before = mock.lock().unwrap().log.len();
-    assert!(refresh::refresh_all(&st).await.is_empty());
+    assert!(refresh_all(&st).await.is_empty());
     assert_eq!(
         mock.lock().unwrap().log.len(),
         before,
@@ -2839,7 +2850,7 @@ async fn deleting_a_default_source_makes_hosts_unknown_and_readding_restores_the
         Utc::now(),
         &[("noble", "needed", "")],
     )];
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(
         cve_status(&pool, hid, "CVE-2026-10001").await.as_deref(),
         Some("vulnerable")
@@ -2871,7 +2882,7 @@ async fn deleting_a_default_source_makes_hosts_unknown_and_readding_restores_the
         .await
             > 0
     );
-    assert!(refresh::refresh_all(&st).await.is_empty());
+    assert!(refresh_all(&st).await.is_empty());
     assert!(feeds(&app, &h).await.iter().all(|f| f["type"] != "ubuntu"));
 
     // Wieder hinzufügen: nach dem nächsten Abruf kommt der Stand zurück.
@@ -2885,7 +2896,7 @@ async fn deleting_a_default_source_makes_hosts_unknown_and_readding_restores_the
     .await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.json);
     assert!(r.json["id"].as_str().unwrap().starts_with("ubuntu-"));
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     patchwatch_server::cve::reeval::reevaluate_all(&st)
         .await
         .unwrap();
@@ -3396,7 +3407,7 @@ async fn retry_503_three_attempts_then_ladder_grows_and_success_resets(pool: PgP
     let expect = [Some(2.0), Some(5.0), Some(10.0), Some(30.0), None, None];
     for (i, want) in expect.iter().enumerate() {
         mock.lock().unwrap().log.clear();
-        let out = refresh::refresh_all(&st).await;
+        let out = refresh_all(&st).await;
         assert!(
             matches!(&out[0].1, Outcome::Failed(m) if m == "HTTP 503"),
             "{:?}",
@@ -3425,7 +3436,7 @@ async fn retry_503_three_attempts_then_ladder_grows_and_success_resets(pool: PgP
     }
     // Quelle erholt sich: Erfolg setzt Leiter und Fehlertext zurück, der Feed wird erst jetzt grün.
     mock.lock().unwrap().ubuntu_status = None;
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(out[0].1, Outcome::Updated { .. }),
         "{:?}",
@@ -3451,7 +3462,7 @@ async fn retry_429_is_throttling_with_plain_text(pool: PgPool) {
         m.ubuntu = ubuntu_batch(1, 5, Utc::now());
         m.ubuntu_status = Some(429);
     }
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(matches!(&out[0].1, Outcome::Failed(m) if m == "HTTP 429"));
     assert_eq!(attempts(&mock, "ubuntu offset=0"), 2);
     let text = ubuntu_feed(&app, &h).await["error_text"]
@@ -3474,7 +3485,7 @@ async fn retry_after_seconds_is_honoured_within_the_run(pool: PgPool) {
         m.ubuntu_retry_after = Some("1".into());
     }
     let t = std::time::Instant::now();
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(matches!(out[0].1, Outcome::Failed(_)));
     assert!(
         t.elapsed() >= std::time::Duration::from_millis(950),
@@ -3501,7 +3512,7 @@ async fn retry_after_http_date_is_honoured_within_the_run(pool: PgPool) {
         );
     }
     let t = std::time::Instant::now();
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     // Das Datum hat Sekundenauflösung: zwischen 2 und 3 Sekunden Wartezeit.
     assert!(
         t.elapsed() >= std::time::Duration::from_millis(1800),
@@ -3524,11 +3535,11 @@ async fn retry_after_extends_the_next_attempt_and_is_capped_at_15_minutes(pool: 
         m.ubuntu_status = Some(503);
         m.ubuntu_retry_after = Some("600".into());
     }
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     let got = minutes_until(retry_state(&pool).await.1).unwrap();
     assert!((got - 10.0).abs() < 0.2, "{got}");
     mock.lock().unwrap().ubuntu_retry_after = Some("86400".into());
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     let got = minutes_until(retry_state(&pool).await.1).unwrap();
     assert!((got - 15.0).abs() < 0.2, "{got}");
 }
@@ -3670,7 +3681,7 @@ async fn retry_timeout_is_a_failed_run(pool: PgPool) {
         m.ubuntu = ubuntu_batch(1, 5, Utc::now());
         m.ubuntu_hang = true;
     }
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(&out[0].1, Outcome::Failed(m) if m.starts_with("Netzwerkfehler")),
         "{:?}",
@@ -3698,7 +3709,7 @@ async fn retry_connection_drop_midway_resumes_at_stored_page(pool: PgPool) {
         m.ubuntu = ubuntu_batch(1, 60, Utc::now() - Duration::hours(1));
         m.ubuntu_drop_offset = Some(20);
     }
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(out[0].1, Outcome::Incomplete { .. }),
         "{:?}",
@@ -3734,7 +3745,7 @@ async fn retry_connection_drop_midway_resumes_at_stored_page(pool: PgPool) {
         m.ubuntu_drop_offset = None;
         m.log.clear();
     }
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert_eq!(
         offsets(&mock)[0],
         20,
@@ -3763,7 +3774,7 @@ async fn initial_import_shows_page_estimate_and_never_goes_green_midway(pool: Pg
     let h = login(&app, &pool).await;
     mock.lock().unwrap().ubuntu = ubuntu_batch(1, 100, Utc::now() - Duration::hours(1));
     mock.lock().unwrap().ubuntu_fail_offset = Some(40);
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     let f = ubuntu_feed(&app, &h).await;
     assert_eq!(f["state"], "incomplete");
     let p = f["backfill"]["progress"].as_str().unwrap();
@@ -3790,12 +3801,9 @@ async fn hung_run_is_released_by_the_watchdog(pool: PgPool) {
         m.ubuntu = ubuntu_batch(1, 5, Utc::now());
         m.ubuntu_hang = true;
     }
-    let out = tokio::time::timeout(
-        std::time::Duration::from_secs(20),
-        refresh::refresh_all(&st),
-    )
-    .await
-    .expect("Watchdog hat den Lauf nicht beendet");
+    let out = tokio::time::timeout(std::time::Duration::from_secs(20), refresh_all(&st))
+        .await
+        .expect("Watchdog hat den Lauf nicht beendet");
     assert!(
         matches!(&out[0].1, Outcome::Failed(m) if m.contains("ohne Fortschritt")),
         "{:?}",
@@ -3822,7 +3830,7 @@ async fn hung_run_is_released_by_the_watchdog(pool: PgPool) {
     }
     // Sperre freigegeben: der nächste Lauf läuft und schließt ab.
     mock.lock().unwrap().ubuntu_hang = false;
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(out[0].1, Outcome::Updated { .. }),
         "{:?}",
@@ -3839,7 +3847,7 @@ async fn pages_are_paced_and_requests_identify_the_project(pool: PgPool) {
     let st = setup_cfg(pool.clone(), &base, 1, 10, 600, 300).await;
     mock.lock().unwrap().ubuntu = ubuntu_batch(1, 60, Utc::now() - Duration::hours(1));
     let t = std::time::Instant::now();
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(out[0].1, Outcome::Updated { .. }),
         "{:?}",
@@ -4396,7 +4404,7 @@ async fn hybrid_first_import_is_complete_green_and_maps_status(pool: PgPool) {
         "vor dem Import nie grün"
     );
 
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(out[0].1, Outcome::Updated { .. }),
         "{:?}",
@@ -4475,11 +4483,11 @@ async fn hybrid_second_run_is_a_conditional_304_and_shows_it(pool: PgPool) {
     let st = setup_hybrid(pool.clone(), &base, "ubuntu_bulk_releases = [\"noble\"]").await;
     let app = patchwatch_server::router(st.clone());
     let h = login(&app, &pool).await;
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     let first = bulk_json(&pool).await["releases"]["noble"]["verified_at"].clone();
 
     // Noch nicht fällig (täglich): keine Anfrage an die Datei.
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(attempts(&mock, "oval com.ubuntu.noble.cve.oval.xml.bz2"), 1);
     assert_eq!(
         attempts(&mock, "oval com.ubuntu.noble.cve.oval.xml.bz2 conditional"),
@@ -4487,7 +4495,7 @@ async fn hybrid_second_run_is_a_conditional_304_and_shows_it(pool: PgPool) {
     );
 
     make_bulk_due(&pool).await;
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(
         attempts(&mock, "oval com.ubuntu.noble.cve.oval.xml.bz2 conditional"),
         1,
@@ -4531,7 +4539,7 @@ async fn hybrid_broken_files_keep_old_data_and_are_never_green(pool: PgPool) {
         report(&app, &noble("web1", "6.8.0-31.31", "6.8.0-31.31")).await,
         StatusCode::NO_CONTENT
     );
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(ubuntu_feed_row(&app, &h).await["state"], "ok");
 
     let file = "com.ubuntu.noble.cve.oval.xml.bz2";
@@ -4573,7 +4581,7 @@ async fn hybrid_broken_files_keep_old_data_and_are_never_green(pool: PgPool) {
         change(&mut f);
         mock.lock().unwrap().oval.insert(file.into(), f);
         make_bulk_due(&pool).await;
-        refresh::refresh_all(&st).await;
+        refresh_all(&st).await;
         let row = ubuntu_feed_row(&app, &h).await;
         assert_eq!(row["state"], "incomplete", "{what}: nie grün");
         assert_eq!(row["bulk"]["releases"][0]["state"], "error", "{what}");
@@ -4621,7 +4629,7 @@ async fn hybrid_failed_first_import_stores_nothing_and_hosts_stay_unknown(pool: 
         report(&app, &noble("web1", "6.8.0-31.31", "6.8.0-31.31")).await,
         StatusCode::NO_CONTENT
     );
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(count(&pool, "SELECT count(*) FROM cve_source_status WHERE source_id = 'ubuntu' AND status = 'fixed'").await, 0);
     assert_eq!(ubuntu_feed_row(&app, &h).await["state"], "incomplete");
     assert_eq!(
@@ -4685,7 +4693,7 @@ async fn hybrid_status_mapping_open_cases_and_missing_information(pool: PgPool) 
         report(&app, &noble("web1", "6.8.0-31.31", "6.8.0-31.31")).await,
         StatusCode::NO_CONTENT
     );
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     let s = |c: &'static str| {
         let pool = pool.clone();
         async move {
@@ -4742,7 +4750,7 @@ async fn hybrid_api_outage_is_no_total_outage_until_freshness_ends(pool: PgPool)
         .await
         .unwrap();
     // Erster Lauf: alles gut, die Quelle ist vollständig.
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     // Der Host hat ein offenes CVE aus der API: rot, und Rot bleibt Rot.
     assert_eq!(host_status(&pool, hid).await, "cve_vulnerable");
 
@@ -4750,7 +4758,7 @@ async fn hybrid_api_outage_is_no_total_outage_until_freshness_ends(pool: PgPool)
     mock.lock().unwrap().ubuntu_retry_after = Some("7".into());
     mock.lock().unwrap().pages.clear();
     for _ in 0..3 {
-        let out = refresh::refresh_all(&st).await;
+        let out = refresh_all(&st).await;
         assert!(
             matches!(out[0].1, Outcome::Updated { .. }),
             "API-Ausfall ist kein Fehlschlag der Quelle: {:?}",
@@ -4824,7 +4832,7 @@ async fn hybrid_fresh_bulk_keeps_hosts_usable_when_the_api_is_down(pool: PgPool)
         StatusCode::NO_CONTENT
     );
     mock.lock().unwrap().ubuntu_status = Some(504);
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     gate(&st).await;
     assert_eq!(
         host_status(&pool, hid).await,
@@ -4866,7 +4874,7 @@ async fn hybrid_timeout_in_the_hourly_fetch_shrinks_pages_and_keeps_bulk(pool: P
     .await;
     let app = patchwatch_server::router(st.clone());
     let h = login(&app, &pool).await;
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(out[0].1, Outcome::Updated { .. }),
         "{:?}",
@@ -4889,14 +4897,14 @@ async fn hybrid_422_teaches_the_maximum_page_size(pool: PgPool) {
     mock.lock().unwrap().ubuntu_422_above = Some(10);
     let st = setup_hybrid(pool.clone(), &base, "").await;
     let _ = patchwatch_server::router(st.clone());
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(page_limits(&mock), vec![20, 10]);
     let b = bulk_json(&pool).await;
     assert_eq!(b["incr"]["max_page"], 10);
     assert_eq!(b["incr"]["page_size"], 10);
     // Der nächste Lauf fängt direkt mit dem gelernten Maximum an.
     mock.lock().unwrap().pages.clear();
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(page_limits(&mock)[0], 10);
 }
 
@@ -4908,7 +4916,7 @@ async fn hybrid_page_size_shrinks_on_503_and_grows_back_after_success(pool: PgPo
     mock.lock().unwrap().ubuntu_503_above = Some(7);
     let st = setup_hybrid(pool.clone(), &base, "").await;
     let _ = patchwatch_server::router(st.clone());
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(page_limits(&mock), vec![20, 10, 5]);
     let size = || async {
         bulk_json(&pool).await["incr"]["page_size"]
@@ -4918,9 +4926,9 @@ async fn hybrid_page_size_shrinks_on_503_and_grows_back_after_success(pool: PgPo
     assert_eq!(size().await, 5);
     mock.lock().unwrap().ubuntu_503_above = None;
     mock.lock().unwrap().pages.clear();
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(size().await, 10, "fehlerfreier Lauf: eine Stufe größer");
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(size().await, 20);
     assert_eq!(page_limits(&mock), vec![5, 10]);
 }
@@ -4954,7 +4962,7 @@ async fn hybrid_switch_closes_the_gap_without_losing_entries(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     let c = || async { ubuntu_cursor(&pool).await };
     assert_eq!(
         c().await,
@@ -4965,7 +4973,7 @@ async fn hybrid_switch_closes_the_gap_without_losing_entries(pool: PgPool) {
         if c().await != cursor.to_rfc3339() {
             break;
         }
-        refresh::refresh_all(&st).await;
+        refresh_all(&st).await;
     }
     assert_ne!(c().await, cursor.to_rfc3339(), "Abstand geschlossen");
     assert_eq!(count(&pool, "SELECT count(DISTINCT cve_id) FROM cve_source_status WHERE source_id = 'ubuntu' AND cve_id LIKE 'CVE-2026-1%'").await, 25, "keine Lücke");
@@ -4995,7 +5003,7 @@ async fn hybrid_failed_run_leaves_no_gap_in_the_list(pool: PgPool) {
     let known = ubuntu_batch(9, 1, newest - Duration::hours(1));
     mock.lock().unwrap().ubuntu = known.clone();
     let st = setup_hybrid(pool.clone(), &base, "ubuntu_bulk_releases = [\"noble\"]").await;
-    let first = refresh::refresh_all(&st).await;
+    let first = refresh_all(&st).await;
     assert!(
         matches!(first[0].1, Outcome::Updated { .. }),
         "{:?}",
@@ -5018,7 +5026,7 @@ async fn hybrid_failed_run_leaves_no_gap_in_the_list(pool: PgPool) {
         m.ubuntu.extend(known);
         m.ubuntu_fail_offset = Some(20);
     }
-    let failed = refresh::refresh_all(&st).await;
+    let failed = refresh_all(&st).await;
     assert!(
         matches!(failed[0].1, Outcome::Failed(_)),
         "{:?}",
@@ -5033,7 +5041,7 @@ async fn hybrid_failed_run_leaves_no_gap_in_the_list(pool: PgPool) {
         m.oval.values_mut().for_each(|f| f.status = None);
         m.ubuntu_fail_offset = None;
     }
-    let last = refresh::refresh_all(&st).await;
+    let last = refresh_all(&st).await;
     assert!(
         matches!(last[0].1, Outcome::Updated { .. }),
         "{:?}",
@@ -5051,7 +5059,7 @@ async fn hybrid_initial_import_ends_complete(pool: PgPool) {
     let st = setup_hybrid(pool.clone(), &base, "").await;
     let app = patchwatch_server::router(st.clone());
     let h = login(&app, &pool).await;
-    let out = refresh::refresh_all(&st).await;
+    let out = refresh_all(&st).await;
     assert!(
         matches!(out[0].1, Outcome::Updated { .. }),
         "{:?}",
@@ -5083,7 +5091,7 @@ async fn hybrid_parks_the_legacy_backfill_and_api_mode_resumes_it(pool: PgPool) 
         .execute(&pool)
         .await
         .unwrap();
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     let (bf, parked): (Option<Value>, Option<Value>) =
         sqlx::query_as("SELECT backfill, backfill_parked FROM feed_state WHERE source = 'ubuntu'")
             .fetch_one(&pool)
@@ -5099,7 +5107,7 @@ async fn hybrid_parks_the_legacy_backfill_and_api_mode_resumes_it(pool: PgPool) 
     // Rückfall: derselbe Fortschritt läuft weiter (Seite bei Offset 400), die Hybriddaten sind weg.
     let api = setup_cfg(pool.clone(), &base, 1, 10, 600, 0).await;
     mock.lock().unwrap().pages.clear();
-    refresh::refresh_all(&api).await;
+    refresh_all(&api).await;
     let (bf, parked, bulk): (Option<Value>, Option<Value>, Option<Value>) = sqlx::query_as(
         "SELECT backfill, backfill_parked, bulk FROM feed_state WHERE source = 'ubuntu'",
     )
@@ -5146,7 +5154,7 @@ async fn hybrid_missing_release_only_affects_hosts_of_that_release(pool: PgPool)
         ..noble("web-jammy", "5.15.0-100.110", "5.15.0-100.110")
     };
     assert_eq!(report(&app, &jammy).await, StatusCode::NO_CONTENT);
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     gate(&st).await;
     assert_eq!(host_status(&pool, n).await, "ok");
     assert_eq!(host_status(&pool, j).await, "cve_unknown");
@@ -5165,7 +5173,7 @@ async fn hybrid_missing_release_only_affects_hosts_of_that_release(pool: PgPool)
         "\"j1\"",
     );
     make_bulk_due(&pool).await;
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     gate(&st).await;
     assert_eq!(host_status(&pool, j).await, "ok");
     assert_eq!(ubuntu_feed_row(&app, &h).await["state"], "ok");
@@ -5189,7 +5197,7 @@ async fn hybrid_delete_and_recreate_source_imports_again(pool: PgPool) {
     let st = setup_hybrid(pool.clone(), &base, "ubuntu_bulk_releases = [\"noble\"]").await;
     let app = patchwatch_server::router(st.clone());
     let h = login(&app, &pool).await;
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(ubuntu_feed_row(&app, &h).await["state"], "ok");
     let r = call(&app, Method::DELETE, "/api/v1/feeds/ubuntu", &hdr(&h), None).await;
     assert_eq!(r.status, StatusCode::NO_CONTENT);
@@ -5209,7 +5217,7 @@ async fn hybrid_delete_and_recreate_source_imports_again(pool: PgPool) {
         .to_owned();
     assert_ne!(new_id, "ubuntu");
     mock.lock().unwrap().log.clear();
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(
         attempts(&mock, "oval com.ubuntu.noble.cve.oval.xml.bz2"),
         1,
@@ -5361,7 +5369,7 @@ async fn host_cves_lists_all_states_with_versions_and_counters(pool: PgPool) {
             &[("noble", "pending", "6.8.0-99.99")],
         ),
     ];
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
 
     let cookies = login(&app, &pool).await;
     let h = hdr(&cookies);
@@ -5506,7 +5514,7 @@ async fn host_cve_groups_match_rows_and_filters(pool: PgPool) {
         ),
         ubuntu_cve("CVE-2026-30006", now, &[("noble", "released", "6.8.0-9.9")]),
     ];
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     let cookies = login(&app, &pool).await;
     let h = hdr(&cookies);
     let url = format!("/api/v1/hosts/{hid}/cves");
@@ -5644,7 +5652,7 @@ async fn host_cves_incomplete_source_creates_no_new_fixed_entries(pool: PgPool) 
         now,
         &[("noble", "released", "6.8.0-30.30")],
     )];
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(
         cve_status(&pool, hid, "CVE-2026-20002").await.as_deref(),
         Some("fixed")
@@ -5750,7 +5758,7 @@ async fn debian_suites_are_stored_and_drive_chip_filter_and_host_hint(pool: PgPo
         report(&app, &trixie_host("6.12.107-1")).await,
         StatusCode::NO_CONTENT
     );
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
 
     // Rohdaten und gespeicherte Zeile: beide Suiten, je mit Version und Status.
     let suites: Value = sqlx::query_scalar(
@@ -5874,7 +5882,7 @@ async fn debian_suites_migration_keeps_rows_and_import_backfills_quietly(pool: P
     mock.lock().unwrap().debian_body = tracker_with_suites();
     let base = start_mock(mock.clone()).await;
     let st = setup(pool.clone(), &["debian"], "", &base).await;
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     let before: (String, Option<String>) = sqlx::query_as(
         "SELECT status, fix_version FROM cve_source_status WHERE cve_id = 'CVE-2026-98432' AND release = 'trixie'",
     )
@@ -5900,7 +5908,7 @@ async fn debian_suites_migration_keeps_rows_and_import_backfills_quietly(pool: P
     );
     let events_before = count(&pool, "SELECT count(*) FROM events").await;
 
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     let after: (String, Option<String>) = sqlx::query_as(
         "SELECT status, fix_version FROM cve_source_status WHERE cve_id = 'CVE-2026-98432' AND release = 'trixie'",
     )
@@ -5935,7 +5943,7 @@ async fn debian_suites_special_characters_do_not_crash(pool: PgPool) {
     let base = start_mock(mock.clone()).await;
     let st = setup(pool.clone(), &["debian"], "", &base).await;
     let app = patchwatch_server::router(st.clone());
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     let cookies = login(&app, &pool).await;
     let r = call(
         &app,
@@ -6668,6 +6676,11 @@ async fn run_all_creates_one_run_per_source_and_finishes_them_all(pool: PgPool) 
             .await
             .unwrap();
     assert_eq!(open, 0);
+    // The minimum distance between two runs has no way around it (`wait` once was one).
+    let again = post_json(&app, &h, "/api/v1/feeds/refresh?wait=true", None).await;
+    assert_eq!(again.status, StatusCode::ACCEPTED, "{}", again.json);
+    assert_eq!(again.json["skipped"][0]["reason"], "too_soon");
+    assert_eq!(again.json["skipped"][1]["reason"], "too_soon");
 }
 
 // ---------- Messwerte je Lauf und parallele Quellen ----------
@@ -6853,7 +6866,7 @@ async fn announced_fix_is_not_counted_as_fix_in_archive(pool: PgPool) {
             &[("noble", "released", "6.8.0-98.98")],
         ),
     ];
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     let cookies = login(&app, &pool).await;
     let r = call(
         &app,
@@ -7057,7 +7070,7 @@ async fn failed_runs_leave_no_files_behind(pool: PgPool) {
     );
     set_oval(&mock, "noble", &good, "\"v1\"");
     let st = setup_hybrid(pool.clone(), &base, "ubuntu_bulk_releases = [\"noble\"]").await;
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     // Zweiter Import mit abgeschnittener Datei.
     make_bulk_due(&pool).await;
     let body = bz2(good.as_bytes());
@@ -7070,7 +7083,7 @@ async fn failed_runs_leave_no_files_behind(pool: PgPool) {
             ..Default::default()
         },
     );
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     assert_eq!(snapshot(), before, "keine Reste im Temp-Verzeichnis");
 }
 
@@ -7183,7 +7196,7 @@ async fn changed_source_address_discards_the_key_and_the_mock_never_sees_it(pool
         put(json!({"clear_base_url": true})).await.status,
         StatusCode::NO_CONTENT
     );
-    refresh::refresh_all(&st).await;
+    refresh_all(&st).await;
     let log = mock.lock().unwrap().log.clone();
     let calls: Vec<&String> = log.iter().filter(|l| l.starts_with("nvd ")).collect();
     assert!(!calls.is_empty());

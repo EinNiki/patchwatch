@@ -403,7 +403,7 @@ async fn fund4_text_parameters_never_panic_and_server_keeps_running(pool: PgPool
         uris.push((Method::PUT, format!("/api/v1/feeds/{e}")));
         uris.push((Method::DELETE, format!("/api/v1/feeds/{e}")));
         uris.push((Method::GET, format!("/api/v1/hosts/1/history?limit={e}")));
-        uris.push((Method::GET, format!("/api/v1/feeds/refresh?wait={e}")));
+        uris.push((Method::GET, format!("/api/v1/feeds/refresh?x={e}")));
         uris.push((
             Method::GET,
             format!("/api/v1/auth/oidc/callback?code={e}&state={e}"),

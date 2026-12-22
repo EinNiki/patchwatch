@@ -218,9 +218,8 @@ for (const v of ["a\u0000b", "x".repeat(10000), "\x01\x1f", "\u202E", 5, [], {},
   for (const f of ["label", "base_url", "ecosystem", "secret", "enabled", "clear_secret", "clear_base_url"]) await call(`Feed PUT ${f}`, "PUT", `/api/v1/feeds/${NOEXIST}`, { body: { [f]: v }, write: true });
   await call("Feed run body", "POST", `/api/v1/feeds/${NOEXIST}/run`, { body: { confirm: v }, write: true });
 }
-await call("Feeds refresh", "POST", "/api/v1/feeds/refresh?wait=%00", { write: true });
-await call("Feeds refresh", "POST", "/api/v1/feeds/refresh?wait=abc", { write: true });
-await call("Feeds refresh", "POST", "/api/v1/feeds/refresh?wait=false", { body: { confirm: "x" }, write: true });
+await call("Feeds refresh", "POST", "/api/v1/feeds/refresh?x=%00", { write: true });
+await call("Feeds refresh", "POST", "/api/v1/feeds/refresh", { body: { confirm: "x" }, write: true });
 // Passwort ändern: das Limit liegt bei 5 Versuchen je 10 Minuten, daher nur fünf, mit falschem aktuellem Passwort.
 for (const b of [{ current_password: "a\u0000b", new_password: "x".repeat(10000) }, { current_password: 1, new_password: [] }, { current_password: "", new_password: "" }, { current_password: "falsch", new_password: "😀".repeat(300) }, { current_password: "falsch" }]) {
   await call("Passwort", "POST", "/api/v1/auth/password", { body: b, write: true });
