@@ -340,8 +340,9 @@ fn build_filter(q: &ListQuery, all_releases: bool, affecting_only: bool) -> ApiR
     })
 }
 
-/// Trefferzahl der aktuellen Filter je Umfang: `mine` (Releases auf meinen Hosts) und `all` (alle Releases). Für den
-/// Leer-Zustand ("3 CVEs passen, wenn Releases ohne Host mitzählen"); benutzt dieselbe Filterlogik wie die Liste.
+/// How many CVEs match the current filters, by the same rules as the list: `mine` is the length of the list,
+/// `affecting` counts those that affect a host, and `all` leaves out both limits to the user's own hosts, so it stays
+/// the total even while the list shows only what affects them.
 pub async fn scope_count(
     _: Authed<authz::p::CvesRead>,
     State(st): State<AppState>,
@@ -353,7 +354,7 @@ pub async fn scope_count(
     let releases_all = matches!(q.releases.as_deref(), Some("all"));
     let variants = [
         ("mine", false, affecting_only),
-        ("all", true, affecting_only),
+        ("all", true, false),
         ("affecting", releases_all, true),
     ];
     for (i, (name, all, aff)) in variants.into_iter().enumerate() {

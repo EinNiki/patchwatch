@@ -6149,6 +6149,10 @@ async fn cve_list_puts_cves_affecting_my_hosts_first(pool: PgPool) {
     )
     .await;
     assert_eq!(r.json["affecting"], 4, "{}", r.json);
+    // The total next to it counts the CVEs that affect no host as well, or it would only repeat the first number.
+    let all = list_ids(&app, &h, "affects=all&releases=all").await.len();
+    assert!(all > 4, "{all}");
+    assert_eq!(r.json["all"], all, "{}", r.json);
 }
 
 #[sqlx::test(migrations = "./migrations")]
