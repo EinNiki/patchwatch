@@ -29,6 +29,9 @@ pub struct SoftwareQuery {
     /// "" | "updates" (Kandidat vorhanden) | "security" (Sicherheitsupdate)
     #[serde(default)]
     updates: String,
+    /// Only the item with this id, together with all of its findings.
+    #[serde(default)]
+    id: String,
 }
 
 #[derive(Serialize, FromRow)]
@@ -68,9 +71,15 @@ pub struct SoftwareItem {
     status: &'static str,
     #[sqlx(skip)]
     reason: &'static str,
+    /// The most important ones, all of them if the query names this item.
     #[sqlx(json)]
     findings: Vec<Finding>,
+    #[sqlx(skip)]
+    findings_total: usize,
 }
+
+/// Findings per item in the list. A browser package has thousands, a page with all of them would have megabytes.
+const FIRST_FINDINGS: usize = 4;
 
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Finding {
@@ -117,6 +126,7 @@ const SCOPE: &str = r#"WITH scope AS (
   WHERE ($1::bigint IS NULL OR host_id = $1)
     AND ($2 = '' OR strpos(lower(concat_ws(' ', name, source_name, host_name, context_label, identity, purl)), $2) > 0)
     AND ($3 = '' OR ($3 = 'system' AND inventory_id IS NULL) OR context_kind = $3)
+    AND ($7 = '' OR id = $7)
 )"#;
 
 /// The parameters of `SCOPE`.
@@ -130,10 +140,11 @@ struct Scope<'a> {
     checked_since: DateTime<Utc>,
     /// Hosts whose CVE source is missing or outdated.
     without_source: Vec<i64>,
+    id: &'a str,
 }
 
 impl Scope<'_> {
-    /// `sql` starts with `SCOPE`, its own parameters are `$7` and up.
+    /// `sql` starts with `SCOPE`, its own parameters are `$8` and up.
     fn query<'q, T>(&'q self, sql: &'q str) -> QueryAs<'q, Postgres, T, PgArguments>
     where
         T: for<'r> FromRow<'r, PgRow>,
@@ -147,6 +158,7 @@ impl Scope<'_> {
             .bind(self.reported_since)
             .bind(self.checked_since)
             .bind(&self.without_source)
+            .bind(self.id)
     }
 }
 
@@ -321,6 +333,7 @@ pub async fn list(
         reported_since: now - stale_after,
         checked_since: now - Duration::hours(FRESH_HOURS),
         without_source,
+        id: &q.id,
     };
     let mut groups: Vec<Group> = scope
         .query(&format!("{SCOPE} {GROUPS}"))
@@ -347,14 +360,25 @@ pub async fn list(
         Advisories::new()
     };
     tx.commit().await?;
+    let first = if q.id.is_empty() {
+        FIRST_FINDINGS
+    } else {
+        usize::MAX
+    };
     for g in &groups {
-        let found = findings(g, &known);
+        let mut found = findings(g, &known);
+        let total = found.len();
+        found.truncate(first);
         for i in items.iter_mut().filter(|i| i.facts == g.facts) {
             (i.status, i.reason) = (g.status, g.reason);
             if !security_visible {
                 i.assessed_at = None;
                 i.findings.clear();
-            } else if g.osv.is_none() {
+            } else if g.osv.is_some() {
+                i.findings_total = i.findings.len();
+                i.findings.truncate(first);
+            } else {
+                i.findings_total = total;
                 i.findings.clone_from(&found);
             }
         }
@@ -381,9 +405,9 @@ async fn page(
     offset: i64,
 ) -> sqlx::Result<(Vec<SoftwareItem>, i64)> {
     let sql = format!(
-        "{SCOPE} SELECT * FROM scope WHERE facts = ANY($7) \
-         AND ($8 = '' OR ($8 = 'updates' AND candidate IS NOT NULL) OR ($8 = 'security' AND security_update)) \
-         ORDER BY name, host_name, id LIMIT $9 OFFSET $10"
+        "{SCOPE} SELECT * FROM scope WHERE facts = ANY($8) \
+         AND ($9 = '' OR ($9 = 'updates' AND candidate IS NOT NULL) OR ($9 = 'security' AND security_update)) \
+         ORDER BY name, host_name, id LIMIT $10 OFFSET $11"
     );
     let (mut items, mut total, mut skip) = (Vec::new(), 0, offset);
     for status in BUCKETS {

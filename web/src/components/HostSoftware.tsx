@@ -66,16 +66,16 @@ export function HostSoftware({ hostId, initialUpdates = "" }: { hostId: number; 
             </tr></thead>
             <tbody>{data.items.map((item) => (
               <tr key={item.id}>
-                <td data-label={t("containers.hostSw.colSoftware")}>
+                <td data-label={t("containers.hostSw.colSoftware")} className="cell-primary">
                   <span className="mono font-semibold [overflow-wrap:anywhere]">{item.name}</span>
                   <span className="mt-0.5 block text-xs text-fg3">{item.context_label ?? t("containers.hostSw.systemPackage")}</span>
                 </td>
                 <td data-label={t("containers.hostSw.colVersion")}><span className="mono [overflow-wrap:anywhere]">{item.version ?? t("containers.hostSw.notDetermined")}</span>
                   {item.candidate ? <span className="block text-xs text-fg3">{t("containers.hostSw.update")} <span className="mono">{item.candidate}</span>{item.security_update ? <span className="font-semibold text-crit">{t("containers.hostSw.securityShort")}</span> : null}</span> : null}
                 </td>
-                <td data-label={t("containers.hostSw.colSecurity")}>
+                <td data-label={t("containers.hostSw.colSecurity")} className="stacked:flex-[1_0_100%]">
                   <StatusBadge info={softwareStatus(item.status)} />
-                  <FindingLinks findings={item.findings} />
+                  <FindingLinks findings={item.findings} total={item.findings_total} />
                 </td>
               </tr>
             ))}</tbody>

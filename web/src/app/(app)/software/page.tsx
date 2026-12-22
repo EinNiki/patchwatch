@@ -133,9 +133,9 @@ export default function SoftwarePage() {
               <td data-label={t("containers.sw.colSecurity")} className="stacked:flex-[1_0_100%]">
                 {/* Chip und Knopf in einer Zeile; in schmalen Tabellen (unter 44 rem) einheitlich untereinander statt je nach Knopfbreite
                     mal so, mal so. Die Begründung steht am Chip, die Meldungen im Fenster. */}
-                <div className="flex flex-wrap items-center gap-2 whitespace-nowrap tabular:@max-[44rem]/tbl:flex-col tabular:@max-[44rem]/tbl:items-start" title={item.findings.length ? undefined : item.reason}>
+                <div className="flex flex-wrap items-center gap-2 whitespace-nowrap tabular:@max-[44rem]/tbl:flex-col tabular:@max-[44rem]/tbl:items-start" title={item.findings_total ? undefined : item.reason}>
                   <StatusBadge info={softwareStatus(item.status)} />
-                  {item.findings.length ? <Button size="icon" className="w-auto! min-w-10 px-2!" aria-haspopup="dialog" aria-label={t("containers.sw.showCves", { n: item.findings.length, unit: t(item.findings.length === 1 ? "containers.sec.cveOne" : "containers.sec.cveMany"), name: item.name })} onClick={() => setPopout(item)}>{item.findings.length} {t(item.findings.length === 1 ? "containers.sec.cveOne" : "containers.sec.cveMany")}</Button> : null}
+                  {item.findings_total ? <Button size="icon" className="w-auto! min-w-10 px-2!" aria-haspopup="dialog" aria-label={t("containers.sw.showCves", { n: item.findings_total, unit: t(item.findings_total === 1 ? "containers.sec.cveOne" : "containers.sec.cveMany"), name: item.name })} onClick={() => setPopout(item)}>{item.findings_total} {t(item.findings_total === 1 ? "containers.sec.cveOne" : "containers.sec.cveMany")}</Button> : null}
                 </div>
               </td>
             </tr>)}</tbody>

@@ -60,6 +60,9 @@ nicht zwingend, dass kein Update existiert.
 
 `GET /api/v1/software?host_id=1&q=nginx&limit=50&offset=0` liefert Pakete,
 Gesamtzahl, Seitendaten und Erfassungszeiten der Hosts. `limit` ist auf 200 begrenzt.
+Jeder Eintrag enthält höchstens die vier wichtigsten CVEs in `findings` und ihre
+Gesamtzahl in `findings_total`; mit `id=<id des Eintrags>` kommt genau dieser Eintrag
+mit allen CVEs.
 Das Recht `hosts.read` erlaubt das Inventar; CVE-Informationen werden nur mit
 `cves.read` geliefert. Ein gemeinsamer Datenbank-Snapshot verhindert widersprüchliche
 Zähler während neuer Reports. Es werden keine Befehle vom Server auf dem Host ausgeführt.

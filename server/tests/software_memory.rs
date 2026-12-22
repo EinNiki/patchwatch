@@ -110,7 +110,8 @@ async fn software_page_needs_memory_for_one_page_only(pool: PgPool) {
     for item in items {
         let findings = item["findings"].as_array().unwrap();
         assert_eq!(item["status"], "vulnerable");
-        assert_eq!(findings.len() as i64, ADVISORIES);
+        assert_eq!(item["findings_total"], ADVISORIES);
+        assert_eq!(findings.len(), 4);
         assert_eq!(findings[0]["status"], "vulnerable");
         assert_eq!(findings[1]["status"], "fixed");
     }

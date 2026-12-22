@@ -81,7 +81,7 @@ export function ContainerDialog({ item, onClose, onSbom, onEdit, worker }: { ite
             {/* Gleiche Spalten wie das CVE-Fenster der Software (CVE, Quelle, Bewertung), dazu Komponente und Version. */}
             {item.sbom && item.sbom.findings.length > 0 ? (
               <div className="@container/tbl">
-                <table className="tbl">
+                <table className="tbl stack">
                   <caption>{t("containers.dlg.cvesCaption", { name: item.name })}</caption>
                   <thead>
                     <tr>
@@ -95,11 +95,11 @@ export function ContainerDialog({ item, onClose, onSbom, onEdit, worker }: { ite
                   <tbody>
                     {item.sbom.findings.map((f, i) => (
                       <tr key={`${f.id}-${f.package}-${i}`}>
-                        <td><FindingLink finding={{ id: f.id, url: f.url, source: "osv", status: "vulnerable", fix_version: null, reason: "" }} /></td>
-                        <td><Mono>{f.package}</Mono></td>
-                        <td className="text-fg2"><Mono>{f.version ?? "–"}</Mono></td>
-                        <td className="text-fg2">osv</td>
-                        <td><StatusBadge info={softwareStatus("vulnerable")} /></td>
+                        <td className="cell-primary"><FindingLink finding={{ id: f.id, url: f.url, source: "osv", status: "vulnerable", fix_version: null, reason: "" }} /></td>
+                        <td data-label={t("containers.dlg.colComponent")}><Mono>{f.package}</Mono></td>
+                        <td data-label={t("containers.dlg.colVersion")} className="text-fg2"><Mono>{f.version ?? "–"}</Mono></td>
+                        <td data-label={t("cves.dialog.source")} className="text-fg2">osv</td>
+                        <td className="cell-status"><StatusBadge info={softwareStatus("vulnerable")} /></td>
                       </tr>
                     ))}
                   </tbody>

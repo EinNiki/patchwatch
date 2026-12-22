@@ -614,6 +614,38 @@ async fn pages_continue_across_the_statuses(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn a_component_shows_all_its_findings_on_request_only(pool: PgPool) {
+    let (app, s, h) = setup(&pool, None).await;
+    insert_states(&pool, h).await;
+    sqlx::query(
+        "UPDATE software_components SET findings = (SELECT jsonb_agg(findings -> 0 || jsonb_build_object('id', 'GHSA-' || i)) \
+                                                    FROM generate_series(1, 9) i) \
+         WHERE name = 'a-open'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let ids = |page: &Value| -> Vec<String> {
+        let found = page["items"][0]["findings"].as_array().unwrap().iter();
+        found
+            .map(|f| f["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let listed = items(&app, &s, "").await;
+    assert_eq!(listed["items"][0]["name"], "a-open");
+    assert_eq!(listed["items"][0]["findings_total"], 9);
+    assert_eq!(ids(&listed), ["GHSA-1", "GHSA-2", "GHSA-3", "GHSA-4"]);
+    let filter = format!(
+        "host_id={h}&id={}",
+        listed["items"][0]["id"].as_str().unwrap()
+    );
+    let single = items(&app, &s, &filter).await;
+    assert_eq!(single["total"], 1);
+    assert_eq!(single["items"][0]["findings_total"], 9);
+    assert_eq!(ids(&single).len(), 9);
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn verdicts_on_components_need_the_right_to_read_cves(pool: PgPool) {
     let (app, s, h) = setup(&pool, None).await;
     insert_states(&pool, h).await;
@@ -634,17 +666,22 @@ async fn verdicts_on_components_need_the_right_to_read_cves(pool: PgPool) {
                 row["status"],
                 row["reason"],
                 row["assessed_at"],
-                row["findings"]
+                row["findings"],
+                row["findings_total"]
             ]),
             json!([
                 "unknown",
                 "Für Sicherheitsbewertungen fehlt das Recht cves.read.",
                 null,
-                []
+                [],
+                0
             ]),
             "{}",
             row["name"]
         );
     }
     assert_eq!(items(&app, &s, "status=vulnerable").await["total"], 0);
+    let id = listed["items"][0]["id"].as_str().unwrap();
+    let single = items(&app, &s, &format!("id={id}")).await;
+    assert_eq!(single["items"][0], listed["items"][0]);
 }

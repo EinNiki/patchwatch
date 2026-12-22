@@ -17,13 +17,13 @@ export function FindingLink({ finding }: { finding: SoftwareFinding }) {
 }
 
 /** Die ersten Funde direkt in der Zeile, damit man ohne Aufklappen zur CVE springen kann. */
-export function FindingLinks({ findings, max = 4, showMore = true, className = "mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm" }: { findings: SoftwareFinding[]; max?: number; showMore?: boolean; className?: string }) {
+export function FindingLinks({ findings, total }: { findings: SoftwareFinding[]; total: number }) {
   const t = useT();
   if (findings.length === 0) return null;
   return (
-    <p className={className}>
-      {findings.slice(0, max).map((f) => <FindingLink key={`${f.source}:${f.id}`} finding={f} />)}
-      {showMore && findings.length > max ? <span className="text-xs text-fg3">{t("cves.finding.more", { n: findings.length - max })}</span> : null}
+    <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm">
+      {findings.map((f) => <FindingLink key={`${f.source}:${f.id}`} finding={f} />)}
+      {total > findings.length ? <span className="text-xs text-fg3">{t("cves.finding.more", { n: total - findings.length })}</span> : null}
     </p>
   );
 }

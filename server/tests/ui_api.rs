@@ -103,16 +103,27 @@ async fn software_inventory_prioritizes_findings_for_the_installed_version(pool:
     ] {
         src(&pool, cve, "ubuntu", "noble", "example", status, fix).await;
     }
+    inventory_package(&pool, id, "other", "other", "2.0-1").await;
+    let uri = format!("/api/v1/software?host_id={id}");
+    let (r, _) = call(&app, Method::GET, &uri, Some(&s), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.json);
+    // The list carries the most important ones and their number.
+    let listed = &r.json["items"][0];
+    assert_eq!(listed["findings_total"], 5);
+    let listed = listed["findings"].as_array().unwrap();
+    assert_eq!(listed.len(), 4);
     let (r, _) = call(
         &app,
         Method::GET,
-        &format!("/api/v1/software?host_id={id}"),
+        &format!("{uri}&id=dpkg:{id}:example"),
         Some(&s),
         None,
     )
     .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.json);
+    assert_eq!(r.json["total"], 1, "only the requested package");
     let findings = r.json["items"][0]["findings"].as_array().unwrap();
+    assert_eq!(listed[..], findings[..4]);
     let actual: Vec<_> = findings
         .iter()
         .map(|finding| {

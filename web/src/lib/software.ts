@@ -25,7 +25,9 @@ export interface SoftwareItem {
   security_update: boolean;
   status: string;
   reason: string;
+  /** The most important ones, all of them only if the query names this item (`id`). */
   findings: SoftwareFinding[];
+  findings_total: number;
   inventory_id: number | null;
   context_label: string | null;
   context_kind: string | null;
