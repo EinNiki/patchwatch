@@ -1,7 +1,5 @@
 /** Texte Bereich cves (en). */
 export const cves = {
-  "cves.affecting.one": "1 CVE affects your hosts",
-  "cves.affecting.many": "{n} CVEs affect your hosts",
   "cves.updated.source": "Changed according to source: {t}",
   "cves.updated.unknown": "Change date: unknown (no source provides one)",
   "cves.updated.synced": "Last synced: {t}",

@@ -75,8 +75,6 @@ export function createToastStore(now: () => number = Date.now) {
   };
 }
 
-export type ToastStore = ReturnType<typeof createToastStore>;
-
 /** Sichtbar sind die ersten MAX_VISIBLE; weitere rücken nach, sobald Platz frei wird. */
 export function visible(items: readonly ToastItem[]): readonly ToastItem[] {
   return items.slice(0, MAX_VISIBLE);

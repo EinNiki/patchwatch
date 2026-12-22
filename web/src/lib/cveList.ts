@@ -20,11 +20,6 @@ export function affectedHosts(c: Pick<CveListItem, "hosts_vulnerable" | "hosts_f
   return c.hosts_vulnerable + c.hosts_fix_pending + c.hosts_reboot;
 }
 
-/** „3 CVEs betreffen deine Hosts“ bzw. „1 CVE betrifft deine Hosts“. */
-export function affectingLabel(n: number): string {
-  return n === 1 ? tr("cves.affecting.one") : tr("cves.affecting.many", { n: num(n) });
-}
-
 /** Tooltip der Spalte „Aktualisiert“: Quelldatum und, getrennt davon, der letzte Abgleich (beide Europe/Berlin). */
 export function updatedTitle(updatedAt: string | null, syncedAt: string | null, abs: (iso: string | null) => string): string {
   const src = updatedAt ? tr("cves.updated.source", { t: abs(updatedAt) }) : tr("cves.updated.unknown");

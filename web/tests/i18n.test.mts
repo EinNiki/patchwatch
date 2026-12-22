@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { de } from "../src/i18n/de.ts";
 import { en } from "../src/i18n/en.ts";
 
@@ -11,6 +12,18 @@ test("de und en haben dieselben Schlüssel, keine leeren Texte", () => {
 test("Platzhalter stimmen in beiden Sprachen überein", () => {
   const ph = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join();
   for (const k of Object.keys(de) as (keyof typeof de)[]) assert.equal(ph(en[k]), ph(de[k]), k);
+});
+
+test("Jeder Text wird im Code verwendet", () => {
+  const src = new URL("../src/", import.meta.url);
+  const code = (readdirSync(src, { recursive: true }) as string[])
+    .filter((f) => /\.tsx?$/.test(f) && !f.startsWith("i18n/locales/"))
+    .map((f) => readFileSync(new URL(f, src), "utf8"))
+    .join("\n");
+  const named = new Set(code.match(/(?<=["'`])\w+(\.\w+)+(?=["'`])/g));
+  // Zusammengesetzte Schlüssel: `bereich.art.${name}`.
+  const prefixes = [...code.matchAll(/`(\w+\.[\w.]*)\$\{/g)].map((m) => m[1]!);
+  assert.deepEqual(Object.keys(de).filter((k) => !named.has(k) && !prefixes.some((p) => k.startsWith(p))), []);
 });
 
 import { format, fromAcceptLanguage, parseLang } from "../src/i18n/lang.ts";

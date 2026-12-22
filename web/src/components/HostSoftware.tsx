@@ -10,9 +10,12 @@ import { FilterGroup } from "@/components/FilterGroup";
 import { SectionHeader } from "@/components/PageHeader";
 import { Paged } from "@/components/Paged";
 import { Empty, ErrorNote, Loading } from "@/components/States";
+import { Icon } from "@/components/Icons";
 import { StatusBadge } from "@/components/StatusBadge";
 import { FindingLinks } from "@/components/FindingLinks";
 import { softwareStatus, type SoftwareResponse } from "@/lib/software";
+import { listNotices } from "@/lib/packages";
+import type { PackagesResponse } from "@/lib/types";
 import { useT } from "@/i18n";
 
 const PAGE = 50;
@@ -29,6 +32,8 @@ export function HostSoftware({ hostId, initialUpdates = "" }: { hostId: number; 
   const [offset, setOffset] = useOffset(filters);
   const list = useApi<SoftwareResponse>(`/software?${filters}&offset=${offset}`, 60_000, LIVE, undefined, { keepPrevious: true });
   const data = list.data;
+  const packages = useApi<PackagesResponse>(`/hosts/${hostId}/packages?limit=1`, 0, ["report_received"], undefined, { keepPrevious: true });
+  const notices = packages.data ? listNotices(packages.data.host) : [];
 
   return (
     <section aria-labelledby="sw-h">
@@ -37,6 +42,12 @@ export function HostSoftware({ hostId, initialUpdates = "" }: { hostId: number; 
         title={data ? t("containers.hostSw.titleCount", { n: data.total }) : t("containers.hostSw.title")}
         actions={<Link href={`/software?host_id=${hostId}`} className="inline-flex min-h-8 items-center max-md:min-h-11">{t("containers.hostSw.open")}</Link>}
       />
+      {notices.map((text) => (
+        <p key={text} role="note" className="mb-3 flex max-w-prose items-start gap-2 text-sm text-fg2">
+          <span className="mt-0.5 text-warn"><Icon name="warn" size={14} /></span>
+          {text}
+        </p>
+      ))}
       <label className="mb-3 flex max-w-sm flex-col gap-1 text-sm font-semibold">
         {t("containers.hostSw.search")}
         <TextInput type="search" maxLength={200} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("containers.hostSw.searchPlaceholder")} />

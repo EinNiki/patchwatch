@@ -3,7 +3,7 @@ import type { StatusInfo } from "./status.ts";
 import { tr } from "@/i18n/dict";
 import type { Key } from "@/i18n/de";
 import { translateServer } from "@/i18n/serverMessages";
-import type { ContainerItem, ContainerSbom, ContainerVerdict, HostContainersResponse, SbomJob } from "./types.ts";
+import type { ContainerSbom, ContainerVerdict, HostContainersResponse, SbomJob } from "./types.ts";
 
 /** Gruppen für den Filter: was der Nutzer unterscheiden will (aktuell, neues Image, neue Version, gepinnt, nicht prüfbar, Fehler). */
 export type VerdictGroup = "current" | "image" | "version" | "pinned" | "unchecked" | "error";
@@ -123,10 +123,6 @@ export function dockerNotice(d: HostContainersResponse["docker"]): { title: stri
     bad_response: "containers.docker.why.bad_response",
   };
   return { title: tr("containers.docker.downTitle"), text: d.reason && why[d.reason] ? tr(why[d.reason]) : tr("containers.docker.downFallback") };
-}
-
-export function countOutdated(items: ContainerItem[]): number {
-  return items.filter((c) => matchesFilter(c.verdict, "updates")).length;
 }
 
 const STATE_LABEL: Record<string, Key> = {

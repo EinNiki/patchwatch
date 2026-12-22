@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { countOutdated, dockerNotice, matchesFilter, securityView, sbomSteps, verdictGroup, verdictView } from "../src/lib/containers.ts";
-import type { ContainerItem, ContainerVerdict } from "../src/lib/types.ts";
+import { dockerNotice, matchesFilter, securityView, sbomSteps, verdictGroup, verdictView } from "../src/lib/containers.ts";
+import type { ContainerVerdict } from "../src/lib/types.ts";
 import { setActiveLang } from "../src/i18n/dict.ts";
 
 const kinds: ContainerVerdict[] = [
@@ -62,11 +62,6 @@ test("Hinweise zu Docker: aus, nicht erreichbar mit Grund, ok ohne Hinweis", () 
   assert.equal(dockerNotice({ state: "ok", reason: null, checked_at: null }), null);
   assert.match(dockerNotice({ state: "unavailable", reason: "no_permission", checked_at: null })!.text, /Socket-Proxy/);
   assert.match(dockerNotice({ state: "unavailable", reason: "unbekannt", checked_at: null })!.text, /nicht lesen/);
-});
-
-test("Zähler der veralteten Container", () => {
-  const c = (verdict: ContainerVerdict) => ({ verdict }) as ContainerItem;
-  assert.equal(countOutdated([c(kinds[0]!), c(kinds[1]!), c(kinds[2]!), c(kinds[3]!)]), 2);
 });
 
 test("Sicherheitslage: ohne SBOM oder ohne bewertbare Komponenten nie „sauber“", () => {

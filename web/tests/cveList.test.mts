@@ -1,7 +1,7 @@
 // CVE-Liste: URL-Parameter und Zähler. Muss ohne src/lib/cveList.ts fehlschlagen.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { affectedHosts, affectingLabel, affectingShort, filterDeviations, statParts, hostChips, hostState, listStats, parseAffectsAll, parseSort } from "../src/lib/cveList.ts";
+import { affectedHosts, affectingShort, filterDeviations, statParts, hostChips, hostState, listStats, parseAffectsAll, parseSort } from "../src/lib/cveList.ts";
 import type { CveListItem } from "../src/lib/types.ts";
 
 test("Standard ist „betroffene Hosts zuerst“, Unsinn fällt darauf zurück", () => {
@@ -18,11 +18,6 @@ test("Filter „Betrifft“: Standard Meine Hosts, nur all schaltet um", () => {
 test("betroffene Hosts: verwundbar, Fix angekündigt und Neustart zählen, unbekannt nicht", () => {
   assert.equal(affectedHosts({ hosts_vulnerable: 1, hosts_fix_pending: 2, hosts_reboot: 3 }), 6);
   assert.equal(affectedHosts({ hosts_vulnerable: 0, hosts_fix_pending: 0, hosts_reboot: 0 }), 0);
-});
-test("Zeile über der Liste", () => {
-  assert.equal(affectingLabel(1), "1 CVE betrifft deine Hosts");
-  assert.equal(affectingLabel(0), "0 CVEs betreffen deine Hosts");
-  assert.equal(affectingLabel(1204), "1.204 CVEs betreffen deine Hosts");
 });
 test("Tooltip „Aktualisiert“: Quelldatum und Abgleich getrennt, ohne Datum „unbekannt“", async () => {
   const { updatedTitle } = await import("../src/lib/cveList.ts");
