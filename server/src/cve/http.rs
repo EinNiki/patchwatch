@@ -133,11 +133,7 @@ pub async fn open(req: RequestBuilder, lim: Limits) -> Result<Answer, FeedError>
         }
         return Err(FeedError::Http(code));
     }
-    if resp.content_length().is_some_and(|n| n > lim.max_bytes) {
-        return Err(FeedError::TooLarge(lim.max_bytes));
-    }
-    runs::report_phase(Phase::Download);
-    Ok(Answer::Data(Body {
+    let body = Body {
         resp,
         started,
         max_bytes: lim.max_bytes,
@@ -145,7 +141,16 @@ pub async fn open(req: RequestBuilder, lim: Limits) -> Result<Answer, FeedError>
         got: 0,
         status: code,
         raw: false,
-    }))
+    };
+    if body
+        .resp
+        .content_length()
+        .is_some_and(|n| n > lim.max_bytes)
+    {
+        return Err(FeedError::TooLarge(lim.max_bytes));
+    }
+    runs::report_phase(Phase::Download);
+    Ok(Answer::Data(body))
 }
 
 impl Body {

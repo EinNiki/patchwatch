@@ -899,6 +899,37 @@ mod tests {
         .await;
     }
 
+    /// The log of the run has to show what the source answered, even if nothing of it was read.
+    #[tokio::test]
+    async fn an_answer_that_announces_too_much_counts_as_a_request() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let _ = sock.read(&mut [0u8; 4096]);
+            let _ = sock.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 1000\r\n\r\n");
+        });
+        let lim = super::super::http::Limits {
+            max_bytes: 999,
+            timeout: Duration::from_secs(5),
+            attempts: 1,
+            base_delay: Duration::ZERO,
+            retry_after_cap: Duration::ZERO,
+        };
+        let sink = Arc::new(Sink::default());
+        let client = reqwest::Client::new();
+        let res = SINK
+            .scope(
+                sink.clone(),
+                super::super::http::get(&client, &url, &[], lim),
+            )
+            .await;
+        assert!(matches!(res, Err(super::super::FeedError::TooLarge(999))));
+        let seen = sink.0.lock().unwrap();
+        assert_eq!((seen.requests, seen.statuses.get(&200)), (1, Some(&1)));
+    }
+
     #[test]
     fn report_outside_a_run_is_a_noop() {
         report_phase(Phase::Store);

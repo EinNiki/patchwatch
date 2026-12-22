@@ -7048,13 +7048,11 @@ fn server_sources_never_write_files_for_feed_downloads() {
                 .filter(|l| !l.trim_start().starts_with("//") && l.contains(n))
                 .collect();
             // The SBOM worker is a separate process and no feed download: it hands registry credentials to syft in a private
-            // file and removes it again (test `credentials_are_written_privately_and_removed`).
-            let worker_credentials = f.ends_with("sbom_worker.rs") && n == "OpenOptions";
+            // file and removes it again (test `credentials_are_written_privately_and_removed`). syft unpacks images into the
+            // folder for temporary files, which the worker empties.
+            let worker = f.ends_with("sbom_worker.rs") && ["OpenOptions", "temp_dir"].contains(&n);
             assert!(
-                hits.is_empty()
-                    || worker_credentials
-                    || f.ends_with("config.rs")
-                    || f.ends_with("main.rs"),
+                hits.is_empty() || worker || f.ends_with("config.rs") || f.ends_with("main.rs"),
                 "{} nutzt {n}: {hits:?} – Feed-Downloads müssen gestreamt bleiben",
                 f.display()
             );

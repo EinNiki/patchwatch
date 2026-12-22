@@ -9,6 +9,7 @@ use super::{
 };
 use crate::state::AppState;
 use anyhow::Result;
+use sqlx::types::Json;
 use sqlx::Connection;
 use std::time::Duration;
 
@@ -381,28 +382,13 @@ async fn refresh_inner(
             error,
         }) => {
             // Einzelheiten (Fehler je Release, Seitengröße, geparkter Abbau) bleiben erhalten, Daten ändern sich nicht.
-            let bulk = new_state
-                .bulk
-                .as_ref()
-                .map(serde_json::to_value)
-                .transpose()?;
-            let parked = new_state
-                .parked
-                .as_ref()
-                .map(serde_json::to_value)
-                .transpose()?;
-            let backfill = new_state
-                .backfill
-                .as_ref()
-                .map(serde_json::to_value)
-                .transpose()?;
             sqlx::query(
                 "UPDATE feed_state SET bulk = $2, backfill_parked = $3, backfill = $4, cursor = $5 WHERE source = $1",
             )
             .bind(name)
-            .bind(&bulk)
-            .bind(&parked)
-            .bind(&backfill)
+            .bind(new_state.bulk.as_ref().map(Json))
+            .bind(new_state.parked.as_ref().map(Json))
+            .bind(new_state.backfill.as_ref().map(Json))
             .bind(&new_state.cursor)
             .execute(&state.pool)
             .await?;
@@ -434,8 +420,8 @@ async fn store_failed(state: &AppState, name: &str, msg: String) -> Result<Outco
 }
 
 /// Speichert die Records eines Abrufs (aus der Zwischenablage und aus `records`) zusammen mit dem Feed-Zustand in einer
-/// Transaktion: schlägt das Speichern fehl, bleibt der alte Stand. `partial` ist `None` bei einem vollständigen Abruf; bei einem Teilabruf
-/// (`Some`) bleibt der bestätigte Cursor unverändert, der Fortschritt wird gespeichert, `last_success_at` rückt
+/// Transaktion: schlägt das Speichern fehl, bleibt der alte Stand. `partial` ist `None` bei einem vollständigen Abruf;
+/// bei einem Teilabruf (`Some`) bleibt der bestätigte Cursor unverändert, der Fortschritt wird gespeichert, `last_success_at` rückt
 /// nicht vor und der Feed bleibt unvollständig (nie "ok"). `Some(Some(fehler))` heißt: der Lauf brach mittendrin ab.
 async fn store(
     state: &AppState,
@@ -478,21 +464,6 @@ async fn store(
             return store_failed(state, name, format!("Speichern fehlgeschlagen: {e}")).await;
         }
     };
-    let backfill = new_state
-        .backfill
-        .as_ref()
-        .map(serde_json::to_value)
-        .transpose()?;
-    let bulk = new_state
-        .bulk
-        .as_ref()
-        .map(serde_json::to_value)
-        .transpose()?;
-    let parked = new_state
-        .parked
-        .as_ref()
-        .map(serde_json::to_value)
-        .transpose()?;
     match &partial {
         None => {
             let until = match new_state.usable_until {
@@ -513,11 +484,11 @@ async fn store(
             .bind(&new_state.etag)
             .bind(&new_state.last_modified)
             .bind(&new_state.cursor)
-            .bind(&backfill)
+            .bind(new_state.backfill.as_ref().map(Json))
             .bind(until)
             .bind(covered)
-            .bind(&bulk)
-            .bind(&parked)
+            .bind(new_state.bulk.as_ref().map(Json))
+            .bind(new_state.parked.as_ref().map(Json))
             .execute(&mut *tx)
             .await?;
         }
@@ -532,10 +503,10 @@ async fn store(
             .bind(&new_state.etag)
             .bind(&new_state.last_modified)
             .bind(&new_state.cursor)
-            .bind(&backfill)
+            .bind(new_state.backfill.as_ref().map(Json))
             .bind(interrupted.as_deref().map(|m| format!("Lauf unterbrochen: {m}")))
-            .bind(&bulk)
-            .bind(&parked)
+            .bind(new_state.bulk.as_ref().map(Json))
+            .bind(new_state.parked.as_ref().map(Json))
             .execute(&mut *tx)
             .await?;
             if interrupted.is_some() {
