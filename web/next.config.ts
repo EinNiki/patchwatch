@@ -29,6 +29,11 @@ const config: NextConfig = {
   // und den HMR-WebSocket). Weitere Hostnamen/IPs: PATCHWATCH_DEV_ORIGINS="10.0.4.90,dev.lan".
   allowedDevOrigins: ["127.0.0.1", ...(process.env.PATCHWATCH_DEV_ORIGINS?.split(",").map((o) => o.trim()).filter(Boolean) ?? [])],
   poweredByHeader: false,
+  // The UI has no images for Next.js to scale. Without its image service there is no public address that makes the server
+  // compute, and the image library (47 MB) stays out of the container.
+  images: { unoptimized: true },
+  // "next-server" is the name under which Next.js looks up the files of its own server ("/*" only covers the pages).
+  outputFileTracingExcludes: { "next-server": ["**/node_modules/sharp/**", "**/node_modules/@img/**"] },
   async rewrites() {
     return process.env.NODE_ENV === "development"
       ? [{ source: "/api/:path*", destination: `${apiUrl}/api/:path*` }]
