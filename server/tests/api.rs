@@ -1416,37 +1416,34 @@ async fn a_report_needs_only_one_connection(options: PgPoolOptions, connect: PgC
     assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.json);
 }
 
-/// Unbekannte Felder landen in `reports.raw` (jsonb): NUL darin ergab einen Datenbankfehler (500). Muss 400 sein, und es
-/// darf nichts gespeichert werden. Vom Fuzz-Skript nicht erreichbar (braucht ein gültiges Host-Token).
+/// A newer agent may send fields that this server does not know. They are ignored: in the history they would be a way to
+/// store any amount of data, and NUL in them an error of the database (jsonb).
 #[sqlx::test(migrations = "./migrations")]
-async fn nul_and_oversize_unknown_report_fields_are_400(pool: PgPool) {
+async fn unknown_report_fields_are_ignored(pool: PgPool) {
     let app = router(state(pool.clone(), &[]));
-    let host = add_host(&pool, "nul-host", TOKEN).await;
+    let host = add_host(&pool, "web1", TOKEN).await;
     let auth = bearer(TOKEN);
     let h = [("authorization", auth.as_str())];
-    for (name, mutate) in [
-        ("Zusatzfeld", json!({"x": "a\u{0}b"})),
-        ("verschachtelt", json!({"x": {"y": ["a\u{0}"]}})),
-        ("Schlüssel", json!({"k\u{0}": 1})),
-    ] {
-        let mut rep = report("nul-host", "6.8.0-31.31", "6.8.0-35.35", 0, 0);
-        for (k, v) in mutate.as_object().unwrap() {
-            rep[k] = v.clone();
-        }
+    let known = report("web1", "6.8.0-31.31", "6.8.0-35.35", 1, 3);
+    let mut more = known.clone();
+    more["x"] = json!({"y": ["a\u{0}"]});
+    more["k\u{0}"] = json!(1);
+    more["os"]["x"] = json!("a\u{0}b");
+    more["big"] = json!("y".repeat(100_000));
+    for rep in [known, more] {
         let r = call(&app, Method::POST, "/api/v1/report", &h, Some(rep)).await;
-        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{name}");
+        assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.json);
     }
-    // Beliebig große Zusatzfelder (hier 100 KB; das Body-Limit liegt bei 4 MiB) werden nicht in die Historie geschrieben.
-    let mut big = report("nul-host", "6.8.0-31.31", "6.8.0-35.35", 0, 0);
-    big["x"] = json!("y".repeat(100_000));
-    let r = call(&app, Method::POST, "/api/v1/report", &h, Some(big)).await;
-    assert_eq!(r.status, StatusCode::BAD_REQUEST, "großes Zusatzfeld");
-    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM reports WHERE host_id = $1")
+    let raw: Vec<Value> = sqlx::query_scalar("SELECT raw FROM reports WHERE host_id = $1")
         .bind(host)
-        .fetch_one(&pool)
+        .fetch_all(&pool)
         .await
         .unwrap();
-    assert_eq!(n, 0, "abgelehnte Reports werden nicht gespeichert");
+    assert_eq!(raw.len(), 2);
+    assert_eq!(raw[0], raw[1]);
+    assert_eq!(raw[0]["collected_at_unix"], 1);
+    assert_eq!(raw[0]["kernel"]["running_release"], "6.8.0-31-generic");
+    assert_eq!(raw[0]["updates"]["pending"], 3);
 }
 
 /// Datenbank nicht erreichbar (Pool gegen einen geschlossenen Port): 503 mit deutschem Text, `Retry-After` und

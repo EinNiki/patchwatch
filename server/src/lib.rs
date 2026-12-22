@@ -10,6 +10,7 @@ pub mod error;
 pub mod extract;
 pub mod hostops;
 pub mod jobs;
+pub mod json;
 pub mod live;
 pub mod monitoring;
 pub mod notify;

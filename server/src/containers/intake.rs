@@ -1,6 +1,7 @@
 //! Annahme und Speicherung des Docker-Blocks eines Reports. Der Block kommt von einem Agent und wird wie jede Eingabe
 //! behandelt: feste Zeichensätze und Längen, fremde Felder werden beim Einlesen verworfen (kein `flatten`).
 use crate::error::{ApiError, ApiResult};
+use crate::json::AtMost;
 use chrono::{DateTime, TimeZone, Utc};
 use serde::Deserialize;
 
@@ -24,7 +25,7 @@ pub struct DockerIn {
     state: String,
     reason: Option<String>,
     #[serde(default)]
-    containers: Vec<ContainerIn>,
+    containers: AtMost<ContainerIn, MAX_CONTAINERS>,
 }
 
 #[derive(Deserialize)]
@@ -41,7 +42,7 @@ struct ContainerIn {
     #[serde(default)]
     image_id: String,
     #[serde(default)]
-    repo_digests: Vec<String>,
+    repo_digests: AtMost<String, MAX_DIGESTS>,
     os: Option<String>,
     arch: Option<String>,
     variant: Option<String>,
@@ -79,7 +80,7 @@ pub fn validate(d: &DockerIn) -> ApiResult<()> {
     if d.containers.len() > MAX_CONTAINERS {
         return Err(bad("containers"));
     }
-    for c in &d.containers {
+    for c in d.containers.iter() {
         let hex12 =
             c.id.len() == 12 && c.id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
         if !hex12 {
@@ -174,11 +175,7 @@ pub async fn store(
         .iter()
         .filter(|c| seen.insert(c.id.as_str()))
         .collect();
-    let col = |f: fn(&ContainerIn) -> Option<&str>| {
-        list.iter()
-            .map(|c| f(c).map(str::to_owned))
-            .collect::<Vec<_>>()
-    };
+    let col = |f: fn(&ContainerIn) -> Option<&str>| list.iter().map(|c| f(c)).collect::<Vec<_>>();
     sqlx::query(
         "INSERT INTO host_containers (host_id, container_id, name, state, created_at, status_text, image_ref, image_id, \
                 repo_digests, os, arch, variant, compose_project, compose_service, first_seen, last_seen) \
@@ -193,13 +190,13 @@ pub async fn store(
               compose_service = EXCLUDED.compose_service, last_seen = EXCLUDED.last_seen",
     )
     .bind(host_id)
-    .bind(list.iter().map(|c| c.id.clone()).collect::<Vec<_>>())
-    .bind(list.iter().map(|c| c.name.clone()).collect::<Vec<_>>())
-    .bind(list.iter().map(|c| c.state.clone()).collect::<Vec<_>>())
+    .bind(col(|c| Some(&c.id)))
+    .bind(col(|c| Some(&c.name)))
+    .bind(col(|c| Some(&c.state)))
     .bind(list.iter().map(|c| at(c.created_unix)).collect::<Vec<_>>())
-    .bind(list.iter().map(|c| c.status_text.clone()).collect::<Vec<_>>())
-    .bind(list.iter().map(|c| c.image.clone()).collect::<Vec<_>>())
-    .bind(list.iter().map(|c| c.image_id.clone()).collect::<Vec<_>>())
+    .bind(col(|c| Some(&c.status_text)))
+    .bind(col(|c| Some(&c.image)))
+    .bind(col(|c| Some(&c.image_id)))
     // Digests als ein Text je Container (durch Leerzeichen getrennt; Digest-Zeichen enthalten keine), unten wieder geteilt.
     .bind(list.iter().map(|c| c.repo_digests.join(" ")).collect::<Vec<_>>())
     .bind(col(|c| c.os.as_deref()))

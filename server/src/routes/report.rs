@@ -2,6 +2,7 @@ use super::agent::AgentHost;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{AuthFirst, ClientIp};
 use crate::hostops;
+use crate::json::AtMost;
 use crate::state::AppState;
 use axum::body::Bytes;
 use axum::extract::State;
@@ -9,18 +10,22 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::Utc;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// 20.000 Pakete mit langen Versionen passen unter 8 MiB (typisch ca. 135 Byte je Paket).
 pub const MAX_BODY: usize = 8 * 1024 * 1024;
 const MAX_PACKAGES: usize = 30_000;
 const MAX_UPDATE_ITEMS: usize = 1000;
 
-#[derive(Deserialize)]
+/// What the server knows of a report, and therefore also what the history keeps of it (`reports.raw`): unknown fields are
+/// ignored, and the lists have tables of their own.
+#[derive(Deserialize, Serialize)]
 struct ReportIn {
     schema_version: u32,
     agent_version: Option<String>,
     hostname: String,
+    /// The agent's clock, only for the history.
+    collected_at_unix: Option<i64>,
     os: OsIn,
     kernel: KernelIn,
     #[serde(default)]
@@ -28,7 +33,8 @@ struct ReportIn {
     updates: Option<UpdatesIn>,
     uptime_seconds: Option<i64>,
     proxmox: Option<ProxmoxIn>,
-    packages: Option<Vec<PackageIn>>,
+    #[serde(skip_serializing)]
+    packages: Option<AtMost<PackageIn, MAX_PACKAGES>>,
     /// Schema 2: Hash der Paketliste des Agents (die Liste selbst fehlt, wenn sie unverändert ist).
     packages_hash: Option<String>,
     packages_count: Option<i32>,
@@ -37,10 +43,11 @@ struct ReportIn {
     /// Schema 2: Unix-Sekunden der jüngsten apt-Paketliste des Hosts.
     apt_lists_updated_unix: Option<i64>,
     /// Nur bei eingeschaltetem Docker (Opt-in im Agent); fehlt der Block, ist Docker aus.
+    #[serde(skip_serializing)]
     docker: Option<crate::containers::intake::DockerIn>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct OsIn {
     id: String,
     version_id: Option<String>,
@@ -48,7 +55,7 @@ struct OsIn {
     pretty_name: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct PkgInfoIn {
     name: String,
     version: String,
@@ -56,7 +63,7 @@ struct PkgInfoIn {
     source_version: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct KernelIn {
     running_release: String,
     running_package: Option<PkgInfoIn>,
@@ -65,14 +72,15 @@ struct KernelIn {
     reboot_needed_kernel: Option<bool>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct UpdatesIn {
     pending: i32,
     security: i32,
     /// Schema 2: Pakete, die die Simulation entfernen würde.
     remove: Option<i32>,
     /// Offene Updates im Einzelnen (neuere Agents); fehlt bei älteren.
-    items: Option<Vec<UpdateItemIn>>,
+    #[serde(skip_serializing)]
+    items: Option<AtMost<UpdateItemIn, MAX_UPDATE_ITEMS>>,
 }
 
 #[derive(Deserialize)]
@@ -97,7 +105,7 @@ impl UpdateItemIn {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct ProxmoxIn {
     version: String,
 }
@@ -210,7 +218,7 @@ fn validate(r: &ReportIn) -> ApiResult<()> {
         if items.len() > MAX_UPDATE_ITEMS {
             return Err(bad("zu viele Update-Einträge"));
         }
-        for i in items {
+        for i in items.iter() {
             check(&i.name, 128, NAME_CHARS, "Update-Paketname")?;
             check_opt(&i.from, 128, VERSION_CHARS, "Update-Version")?;
             check_opt(&i.to, 128, VERSION_CHARS, "Update-Version")?;
@@ -238,7 +246,7 @@ fn validate(r: &ReportIn) -> ApiResult<()> {
         if pkgs.len() > MAX_PACKAGES {
             return Err(bad("zu viele Pakete"));
         }
-        for p in pkgs {
+        for p in pkgs.iter() {
             check(&p.name, 128, NAME_CHARS, "Paketname")?;
             check(&p.version, 128, VERSION_CHARS, "Paketversion")?;
             check_opt(&p.arch, 32, "-_", "Architektur")?;
@@ -247,19 +255,6 @@ fn validate(r: &ReportIn) -> ApiResult<()> {
         }
     }
     Ok(())
-}
-
-/// Höchstgröße des Report-Rests ohne Paketliste (gespeichert in `reports.raw`).
-const MAX_RAW_BYTES: usize = 64 * 1024;
-
-/// Enthält ein Text oder ein Schlüssel im JSON-Wert ein NUL-Zeichen?
-fn json_has_nul(v: &serde_json::Value) -> bool {
-    match v {
-        serde_json::Value::String(s) => super::has_nul(s),
-        serde_json::Value::Array(a) => a.iter().any(json_has_nul),
-        serde_json::Value::Object(o) => o.iter().any(|(k, v)| super::has_nul(k) || json_has_nul(v)),
-        _ => false,
-    }
 }
 
 /// Ordering key that makes ties deterministic and independent of the order in the report.
@@ -320,28 +315,16 @@ pub async fn post_report(
     ClientIp(ip): ClientIp,
     AuthFirst(AgentHost(host_id), body): AuthFirst<AgentHost<300>, Bytes>,
 ) -> ApiResult<Response> {
-    let mut raw: serde_json::Value =
-        serde_json::from_slice(&body).map_err(|_| bad("kein gültiges JSON"))?;
-    let rep: ReportIn = serde_json::from_value(raw.clone())
-        .map_err(|e| ApiError::BadRequest(format!("ungültiger Report: {e}")))?;
-    validate(&rep)?;
-    // Die Paketliste gehört nicht in die Historie.
-    if let Some(o) = raw.as_object_mut() {
-        o.remove("packages");
-        // Container gehören in eigene Tabellen, nicht in die Historie.
-        o.remove("docker");
-        if let Some(u) = o.get_mut("updates").and_then(|u| u.as_object_mut()) {
-            u.remove("items");
+    // Straight from the text: a general tree of values would take many times its size.
+    let rep: ReportIn = serde_json::from_slice(&body).map_err(|e| {
+        if e.is_data() {
+            ApiError::BadRequest(format!("ungültiger Report: {e}"))
+        } else {
+            bad("kein gültiges JSON")
         }
-    }
-    // Der Rest (auch unbekannte Felder) landet als jsonb in `reports.raw`: NUL würde dort einen Datenbankfehler (500)
-    // auslösen, und beliebig große Zusatzfelder blähen die Historie auf.
-    if json_has_nul(&raw) {
-        return Err(bad("ungültige Zeichen im Report"));
-    }
-    if raw.to_string().len() > MAX_RAW_BYTES {
-        return Err(bad("Report enthält zu viele Zusatzdaten"));
-    }
+    })?;
+    drop(body);
+    validate(&rep)?;
     let now = Utc::now();
     let k = &rep.kernel;
     let (pkg, newest) = (
@@ -424,11 +407,7 @@ pub async fn post_report(
         // ON CONFLICT cannot touch a row twice (SQLSTATE 21000), so exactly one entry per name is kept; the rule
         // never lets a vulnerable version disappear (see `merge_duplicate_packages`).
         let pkgs = merge_duplicate_packages(all_pkgs);
-        let col = |f: fn(&PackageIn) -> Option<&str>| {
-            pkgs.iter()
-                .map(|p| f(p).map(str::to_owned))
-                .collect::<Vec<_>>()
-        };
+        let col = |f: fn(&PackageIn) -> Option<&str>| pkgs.iter().map(|p| f(p)).collect::<Vec<_>>();
         sqlx::query(
             "INSERT INTO host_packages (host_id, name, version, arch, source_name, source_version, first_seen, last_seen) \
              SELECT $1, n, v, a, s, sv, $7, $7 FROM UNNEST($2::text[], $3::text[], $4::text[], $5::text[], $6::text[]) \
@@ -438,8 +417,8 @@ pub async fn post_report(
                first_seen = COALESCE(host_packages.first_seen, EXCLUDED.first_seen), last_seen = EXCLUDED.last_seen",
         )
         .bind(host_id)
-        .bind(pkgs.iter().map(|p| p.name.clone()).collect::<Vec<_>>())
-        .bind(pkgs.iter().map(|p| p.version.clone()).collect::<Vec<_>>())
+        .bind(col(|p| Some(&p.name)))
+        .bind(col(|p| Some(&p.version)))
         .bind(col(|p| p.arch.as_deref()))
         .bind(col(|p| p.source.as_deref()))
         .bind(col(|p| p.source_version.as_deref()))
@@ -503,7 +482,7 @@ pub async fn post_report(
     .bind(rep.updates.as_ref().map(|u| u.security))
     .bind(reboot_needed)
     .bind(status.as_str())
-    .bind(&raw)
+    .bind(sqlx::types::Json(&rep))
     .execute(&mut *tx)
     .await?;
     crate::live::notify(&mut tx, "report_received", Some(host_id), None).await;
@@ -554,6 +533,7 @@ async fn store_updates(
         .filter(|i| i.security && i.kind() != "remove" && !known_security.contains(&i.name))
         .map(|i| i.name.as_str())
         .collect();
+    let col = |f: fn(&UpdateItemIn) -> Option<&str>| items.iter().map(|i| f(i)).collect::<Vec<_>>();
     sqlx::query(
         "INSERT INTO host_updates (host_id, name, kind, installed, candidate, origin, security, first_seen, last_seen) \
          SELECT $1, n, k, i, c, o, s, $8, $8 \
@@ -563,11 +543,11 @@ async fn store_updates(
            last_seen = EXCLUDED.last_seen",
     )
     .bind(host_id)
-    .bind(items.iter().map(|i| i.name.clone()).collect::<Vec<_>>())
-    .bind(items.iter().map(|i| i.kind().to_owned()).collect::<Vec<_>>())
-    .bind(items.iter().map(|i| i.from.clone()).collect::<Vec<_>>())
-    .bind(items.iter().map(|i| i.to.clone()).collect::<Vec<_>>())
-    .bind(items.iter().map(|i| i.origin.clone()).collect::<Vec<_>>())
+    .bind(col(|i| Some(&i.name)))
+    .bind(col(|i| Some(i.kind())))
+    .bind(col(|i| i.from.as_deref()))
+    .bind(col(|i| i.to.as_deref()))
+    .bind(col(|i| Some(&i.origin)))
     .bind(items.iter().map(|i| i.security).collect::<Vec<_>>())
     .bind(now)
     .execute(&mut *tx)

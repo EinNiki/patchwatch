@@ -6,6 +6,7 @@
 //! ausführen könnte.
 use super::settings::Settings;
 use super::store::{self, Incoming, Source};
+use crate::json::AtMost;
 use chrono::{DateTime, Duration, Utc};
 use nagios_plugin::State;
 use serde::Deserialize;
@@ -55,8 +56,8 @@ pub struct AgentResult {
 #[derive(Debug, Deserialize)]
 pub struct AgentPayload {
     pub schema_version: u32,
-    pub defined: Vec<Defined>,
-    pub results: Vec<AgentResult>,
+    pub defined: AtMost<Defined, MAX_DEFINED>,
+    pub results: AtMost<AgentResult, MAX_DEFINED>,
 }
 
 /// Prüft die Nutzlast des Agents; Meldung auf Deutsch, ohne Inhalte zu wiederholen.
@@ -68,7 +69,7 @@ pub fn validate(p: &AgentPayload) -> Result<(), String> {
         return Err(format!("höchstens {MAX_DEFINED} Checks"));
     }
     let mut names = HashSet::new();
-    for d in &p.defined {
+    for d in p.defined.iter() {
         if !valid_name(&d.name) || !names.insert(d.name.as_str()) {
             return Err("defined: ungültiger oder doppelter Name".into());
         }
@@ -83,7 +84,7 @@ pub fn validate(p: &AgentPayload) -> Result<(), String> {
         }
     }
     let mut seen = HashSet::new();
-    for r in &p.results {
+    for r in p.results.iter() {
         if !names.contains(r.name.as_str()) || !seen.insert(r.name.as_str()) {
             return Err("results: Name fehlt in defined oder ist doppelt".into());
         }
@@ -140,7 +141,7 @@ pub async fn accept_agent(
     let set = Settings::load(pool).await;
     let mut tx = pool.begin().await?;
     let names: Vec<&str> = p.defined.iter().map(|d| d.name.as_str()).collect();
-    for d in &p.defined {
+    for d in p.defined.iter() {
         // Die lokale Definition bestimmt Intervall, Kategorie und (falls angegeben) die Fehlversuche.
         sqlx::query(
             "INSERT INTO monitor_services (kind, host_id, name, category, interval_secs, max_attempts) \
@@ -167,7 +168,7 @@ pub async fn accept_agent(
     .bind(now)
     .execute(&mut *tx)
     .await?;
-    for r in &p.results {
+    for r in p.results.iter() {
         let id: i64 = sqlx::query_scalar(
             "SELECT id FROM monitor_services WHERE kind = 'agent' AND host_id = $1 AND name = $2",
         )
@@ -212,30 +213,26 @@ mod tests {
     use super::*;
 
     fn payload(defined: &[&str], results: &[&str]) -> AgentPayload {
+        let defined = defined.iter().map(|n| Defined {
+            name: (*n).into(),
+            interval_secs: 60,
+            category: "system".into(),
+            max_check_attempts: None,
+        });
+        let results = results.iter().map(|n| AgentResult {
+            name: (*n).into(),
+            exit_code: Some(0),
+            output: "OK".into(),
+            truncated: false,
+            timed_out: false,
+            duration_ms: 5,
+            started_at: 0,
+            error: None,
+        });
         AgentPayload {
             schema_version: 1,
-            defined: defined
-                .iter()
-                .map(|n| Defined {
-                    name: (*n).into(),
-                    interval_secs: 60,
-                    category: "system".into(),
-                    max_check_attempts: None,
-                })
-                .collect(),
-            results: results
-                .iter()
-                .map(|n| AgentResult {
-                    name: (*n).into(),
-                    exit_code: Some(0),
-                    output: "OK".into(),
-                    truncated: false,
-                    timed_out: false,
-                    duration_ms: 5,
-                    started_at: 0,
-                    error: None,
-                })
-                .collect(),
+            defined: AtMost(defined.collect()),
+            results: AtMost(results.collect()),
         }
     }
 
@@ -250,10 +247,10 @@ mod tests {
         let refs: Vec<&str> = many.iter().map(String::as_str).collect();
         assert!(validate(&payload(&refs, &[])).is_err());
         let mut p = payload(&["a"], &["a"]);
-        p.results[0].output = "x".repeat(MAX_OUTPUT_BYTES + 1);
+        p.results.0[0].output = "x".repeat(MAX_OUTPUT_BYTES + 1);
         assert!(validate(&p).is_err());
         let mut p = payload(&["a"], &[]);
-        p.defined[0].category = "root".into();
+        p.defined.0[0].category = "root".into();
         assert!(validate(&p).is_err());
         let mut p = payload(&["a"], &[]);
         p.schema_version = 2;
@@ -264,7 +261,7 @@ mod tests {
     fn agent_results_map_to_states_and_texts() {
         let now = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
         let mut p = payload(&["a"], &["a"]);
-        let r = &mut p.results[0];
+        let r = &mut p.results.0[0];
         r.output = "DISK WARNING - 85 % | '/'=85%;80;90".into();
         r.exit_code = Some(1);
         r.started_at = 1_800_000_000 - 30;
