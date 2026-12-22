@@ -13,6 +13,10 @@ RUN cargo build --release --locked -p patchwatch-server
 FROM debian:trixie-slim AS runtime
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin patchwatch
 COPY --from=build /src/target/release/patchwatch-server /usr/local/bin/patchwatch-server
+# glibc keeps freed memory per thread and, after the first large block, stops returning such blocks to the system. Two
+# arenas and a fixed limit for separate blocks cut what the server holds after work to less than half, at the same response
+# times. The trailing underscore belongs to the name.
+ENV MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072
 USER 10001
 
 # SBOM-Worker (docker build --target sbom-worker): nur hier steckt syft, fest auf eine Version und Prüfsumme gepinnt.
