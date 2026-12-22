@@ -357,7 +357,8 @@ Drosselung; Aussagen zu deren Grenzen werden nicht gemacht.
   Einrichtung: `PATCHWATCH_SBOM_WORKER_TOKEN` (mind. 32 Zeichen, `openssl rand -hex 32`) in der `.env` setzen, dann
   `docker compose --profile sbom up -d`. Ohne Token ist die Funktion aus. Rechte: `containers.check` **und** `hosts.write`; höchstens
   30 Aufträge je Stunde und 20 wartende, einer zur Zeit. Der Worker ist ein eigener Container ohne Datenbank, ohne `.env`, ohne
-  Schreibrechte (nur `/tmp`), er bekommt nur die Server-Adresse und das Token.
+  Schreibrechte am eigenen System (nur `/tmp` und ein Arbeitsordner auf der Platte, in den syft das Image entpackt; er wird nach
+  jedem Auftrag geleert, höchstens 10 GiB), er bekommt nur die Server-Adresse und das Token.
 - **Ereignis „Neues Image verfügbar“:** einmal je Image und neuem Stand, **standardmäßig aus**.
 - **Bewertungsregeln:** Container-Aussagen sind Hinweise und ändern **keinen** Host-Status und keine CVE-Bewertung. Docker-Daten
   sind sichtbar, solange der Host sie in den letzten 7 Tagen gemeldet hat; nichts wird gelöscht (Migration 0028 ist additiv).

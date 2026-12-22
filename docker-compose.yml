@@ -21,6 +21,9 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
+    # Nur, was das Image beim Start braucht: Ordner übernehmen und auf den Benutzer postgres wechseln.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     security_opt: ["no-new-privileges:true"]
 
   server:
@@ -36,6 +39,8 @@ services:
       # Host-Port:Container-Port. Ohne IP davor ist der Port auf allen Netzwerkkarten offen
       # (nur im Heimnetz oder hinter einer Firewall). Nur LAN: "192.168.1.10:8080:8080".
       - "8080:8080"
+    # Obergrenzen als Sicherheitsnetz. Üblich sind beim Server unter 60 MB, auch beim Laden der CVE-Daten.
+    mem_limit: 512m
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -51,8 +56,11 @@ services:
     environment:
       PATCHWATCH_SBOM_SERVER_URL: http://server:8080
       PATCHWATCH_SBOM_WORKER_TOKEN: ${PATCHWATCH_SBOM_WORKER_TOKEN:-}
+    # syft entpackt das Image auf die Platte (Volume im Container-Image, wird nach jedem Auftrag geleert).
+    # Kein tmpfs dafür verwenden: Das läge im Arbeitsspeicher und wäre so groß wie das Image.
+    mem_limit: 1g
     read_only: true
-    tmpfs: [/tmp]
+    tmpfs: ["/tmp:size=64m"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
@@ -65,8 +73,9 @@ services:
     ports:
       # Wie beim Server: Host-Port:Container-Port
       - "3000:3000"
+    mem_limit: 512m
     read_only: true
-    tmpfs: [/tmp, /app/.next/cache]
+    tmpfs: ["/tmp:size=64m", "/app/.next/cache:size=64m"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 

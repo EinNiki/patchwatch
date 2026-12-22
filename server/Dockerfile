@@ -33,7 +33,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     curl -fsSL -o /tmp/syft.tgz "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/syft_${SYFT_VERSION}_linux_${TARGETARCH:-amd64}.tar.gz" && \
     echo "$sum  /tmp/syft.tgz" | sha256sum -c - && \
     tar -xzf /tmp/syft.tgz -C /usr/local/bin syft && rm /tmp/syft.tgz && \
-    apt-get purge -y curl && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
+    apt-get purge -y curl && apt-get autoremove -y && rm -rf /var/lib/apt/lists/* && \
+    install -d -o 10001 -m 0700 /var/lib/patchwatch-sbom
+# syft unpacks a whole image before it reads it. As a volume this happens on the disk, also with a read-only root file
+# system; in a tmpfs it would take up as much memory as the image is large.
+ENV PATCHWATCH_SBOM_SCRATCH=/var/lib/patchwatch-sbom
+VOLUME /var/lib/patchwatch-sbom
 USER 10001
 ENTRYPOINT ["patchwatch-server"]
 CMD ["sbom-worker"]
