@@ -479,5 +479,5 @@ export default function HostsPage() {
   );
 }
 
-/** Host-Detail lädt drei Abrufe; Hover/Fokus wärmt sie vor, damit die Seite ohne Skeleton erscheint. */
-const prefetchHost = (id: number) => prefetchApi(`/hosts/${id}`, `/hosts/${id}/cves?group=open&limit=200`, `/hosts/${id}/cves?group=fixed&limit=200`, `/hosts/${id}/history?limit=30`);
+/** Hover/Fokus lädt vor, was die Host-Seite als Erstes zeigt, damit sie ohne Skeleton erscheint. */
+const prefetchHost = (id: number) => prefetchApi(`/hosts/${id}`, `/hosts/${id}/cves?limit=1`, `/hosts/${id}/history?limit=30`);

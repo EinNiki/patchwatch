@@ -142,8 +142,7 @@ export function useApi<T>(
 export function prefetchApi(...paths: string[]) {
   for (const path of paths) {
     if (cacheGet(path) === undefined) {
-      const gen = cacheGeneration();
-      void api.get<unknown>(path).then((d) => cacheSetIfCurrent(path, d, gen), () => undefined);
+      void fetchResult(path).then((r) => "data" in r && cacheSetIfCurrent(path, r.data, r.gen));
     }
   }
 }

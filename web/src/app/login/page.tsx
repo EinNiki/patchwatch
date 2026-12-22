@@ -663,7 +663,7 @@ export default function LoginPage() {
                 <Tw text={recovery ? t("auth.login.useAuthenticator") : t("auth.login.useRecovery")} at={650} />
               </Button>
               <Button onClick={() => void swapCard(() => { setError(null); setMfa(null); })} className="h-12! w-full rounded-xl! border-line! text-base! text-fg2!">
-                <Tw text={t("auth.audit.prev")} at={740} />
+                <Tw text={t("auth.login.back")} at={740} />
               </Button>
             </div>
           </form>

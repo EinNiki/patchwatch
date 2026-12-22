@@ -290,7 +290,6 @@ export const hosts = {
   "hosts.cves.shown": "Angezeigt",
   "hosts.cves.loading": "Lädt …",
   "hosts.cves.listLabel": "{title}, Liste",
-  "hosts.cves.showMore": "{n} weitere anzeigen",
   "hosts.cves.fixedIn": "Behoben in",
   "hosts.cves.noFixVersion": "Ohne Fix-Version",
   "hosts.cves.reviewed": "Manuell geprüft",

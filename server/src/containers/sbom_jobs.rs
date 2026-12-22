@@ -146,6 +146,13 @@ pub async fn worker_state(pool: &PgPool, configured: bool) -> sqlx::Result<Worke
     Ok(WorkerState { configured, online })
 }
 
+/// How many jobs are waiting or running, over all containers.
+pub async fn active(pool: &PgPool) -> sqlx::Result<i64> {
+    sqlx::query_scalar("SELECT count(*) FROM sbom_jobs WHERE status IN ('queued', 'running')")
+        .fetch_one(pool)
+        .await
+}
+
 /// Der jüngste Auftrag je (Host, Container), für die Listen.
 pub async fn latest_jobs(
     pool: &PgPool,

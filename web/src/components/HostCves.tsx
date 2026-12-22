@@ -5,7 +5,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@/components/Link";
 import { api } from "@/lib/api";
 import { useDebounced } from "@/lib/useDebounced";
+import { useOffset } from "@/lib/useOffset";
 import { FilterGroup } from "@/components/FilterGroup";
+import { Paged } from "@/components/Paged";
 import { prefetchApi, useApi } from "@/lib/useApi";
 import { absTime } from "@/lib/format";
 import { CVE_STATUS, type IconName } from "@/lib/status";
@@ -31,7 +33,6 @@ const ROW_H = 32; // dichte Zeilen (DESIGN.md): 32 px bei 16 px Schrift
 const ROW_H_TOUCH = 64; // schmal (unter 768 px oder Liste unter 40 rem): zweizeilig
 const NARROW_REM = 40; // dieselbe Grenze wie die gestapelten Tabellen (globals.css, Variante stacked)
 const PAGE = 200;
-const GROUP_PAGE = 1000; // Obergrenze der API je Anfrage
 const VIRTUAL_FROM = 60; // ab dieser Zeilenzahl wird nur der sichtbare Ausschnitt gerendert
 /** Weg zum Fix (nur Anzeige, es wird nichts ausgeführt). */
 const UPDATE_CMD = "sudo apt update && sudo apt upgrade";
@@ -117,7 +118,6 @@ export function HostCves({ host, initialFilter, notice, details }: { host: Host;
   const [text, setText] = useState("");
   const q = useDebounced(text.trim(), 250);
   const [levelMin, setLevelMin] = useState(0);
-  const [limit, setLimit] = useState(PAGE);
   const [showAllFixed, setShowAllFixed] = useState(false);
   const [detail, setDetail] = useState<HostCve | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -139,7 +139,9 @@ export function HostCves({ host, initialFilter, notice, details }: { host: Host;
   const base = `/hosts/${host.id}/cves`;
   // Zähler, Host und Hinweis kommen aus einer eigenen kleinen Anfrage und bleiben beim Kachelwechsel stehen.
   const head = useApi<HostCvesResponse>(`${base}?limit=1`, 60_000, LIVE, undefined, { keepPrevious: true });
-  const listPath = grouped ? null : `${base}?status=${TILE_STATUS[tile]}${tile === "open" ? "&sort=level&dir=desc" : ""}&limit=${limit}${qs}${lvl}`;
+  const listFilters = `status=${TILE_STATUS[tile]}${tile === "open" ? "&sort=level&dir=desc" : ""}&limit=${PAGE}${qs}${lvl}`;
+  const [offset, setOffset] = useOffset(listFilters);
+  const listPath = grouped ? null : `${base}?${listFilters}&offset=${offset}`;
   const groupsPath = grouped ? `${base}/groups?kind=${tile}${qs}${lvl}` : null;
   const list = useApi<HostCvesResponse>(listPath, 60_000, LIVE, undefined, { keepPrevious: true });
   const groups = useApi<HostCveGroupsResponse>(groupsPath, 60_000, LIVE, undefined, { keepPrevious: true });
@@ -175,7 +177,6 @@ export function HostCves({ host, initialFilter, notice, details }: { host: Host;
 
   function pick(tl: Tile) {
     setTile(tl);
-    setLimit(PAGE);
     setShowAllFixed(false);
   }
 
@@ -303,7 +304,7 @@ export function HostCves({ host, initialFilter, notice, details }: { host: Host;
         ) : null}
       </div>
 
-      <div key={tile} className="tab-fade">
+      <div key={tile} className="tab-fade [--list-bar-h:6.5rem] md:[--list-bar-h:2.25rem]">
         {grouped ? (
           <>
             {tile === "reboot" ? (
@@ -333,7 +334,8 @@ export function HostCves({ host, initialFilter, notice, details }: { host: Host;
             proxmox={host.is_proxmox}
             variant={tile === "open" ? "open" : "plain"}
             onOpen={setDetail}
-            onMore={() => setLimit((l) => l + PAGE)}
+            offset={offset}
+            onOffset={setOffset}
             expected={sc ? numbers[tile] : null}
             empty={tile === "open" ? (notice.restricted ? t("hosts.sum.noneRestricted") : t("hosts.cves.emptyOpen")) : host.is_proxmox ? t("hosts.cves.emptyProxmox") : t("hosts.cves.emptySel")}
           />
@@ -450,13 +452,12 @@ function ListHead({ variant }: { variant: "open" | "plain" | "group" }) {
 
 const LIST_MAX = "clamp(12rem, calc(100dvh - 22rem), 56rem)";
 
-function CveList({ title, state, proxmox, variant, onOpen, onMore, empty, expected }: { expected: number | null; title: string; state: ReturnType<typeof useApi<HostCvesResponse>>; proxmox: boolean; variant: "open" | "plain"; onOpen: (c: HostCve) => void; onMore: () => void; empty: string }) {
+function CveList({ title, state, proxmox, variant, onOpen, offset, onOffset, empty, expected }: { expected: number | null; title: string; state: ReturnType<typeof useApi<HostCvesResponse>>; proxmox: boolean; variant: "open" | "plain"; onOpen: (c: HostCve) => void; offset: number; onOffset: (offset: number) => void; empty: string }) {
   const t = useT();
   const items = useMemo(() => state.data?.items ?? [], [state.data]);
   const total = state.data?.total ?? 0;
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const { narrow, rowH } = useRows(box);
-  const rest = total - items.length;
   const loading = !state.data;
   return (
     <div ref={setBox} className="min-w-0">
@@ -468,21 +469,21 @@ function CveList({ title, state, proxmox, variant, onOpen, onMore, empty, expect
         <div className="rounded-xs border border-line bg-surface p-3 text-xs text-fg3" style={{ height: expected === null ? "8rem" : `min(${Math.max(expected, 1) * rowH + 4}px, ${LIST_MAX})` }}>
           {t("hosts.cves.loading")}
         </div>
-      ) : items.length === 0 ? (
-        <p className="rounded-xs border border-line bg-surface p-3 text-sm text-fg2">{empty}</p>
       ) : (
-        <VirtualRows
-          items={items}
-          rowH={rowH}
-          label={t("hosts.cves.listLabel", { title })}
-          render={(c, style) => <Row key={c.cve_id} c={c} h={rowH} narrow={narrow} variant={variant} proxmox={proxmox} onOpen={onOpen} style={style} />}
-        />
+        <Paged what={title} offset={offset} size={PAGE} total={total} updating={state.stale} onChange={onOffset}>
+          {items.length === 0 ? (
+            <p className="rounded-xs border border-line bg-surface p-3 text-sm text-fg2">{empty}</p>
+          ) : (
+            <VirtualRows
+              key={offset}
+              items={items}
+              rowH={rowH}
+              label={t("hosts.cves.listLabel", { title })}
+              render={(c, style) => <Row key={c.cve_id} c={c} h={rowH} narrow={narrow} variant={variant} proxmox={proxmox} onOpen={onOpen} style={style} />}
+            />
+          )}
+        </Paged>
       )}
-      {rest > 0 ? (
-        <button type="button" className="mt-1 text-xs underline max-md:min-h-11 max-md:min-w-11" onClick={onMore}>
-          {t("hosts.cves.showMore", { n: rest })}
-        </button>
-      ) : null}
     </div>
   );
 }
@@ -526,7 +527,7 @@ function GroupedList({ kind, hostId, state, q, lvl, expandAll, proxmox, onOpen, 
               </button>
             </h3>
             <div id={id} hidden={!o}>
-              {o ? <GroupItems hostId={hostId} kind={kind} fix={g.fix_version} count={g.count} q={q} lvl={lvl} proxmox={proxmox} onOpen={onOpen} /> : null}
+              {o ? <GroupItems hostId={hostId} kind={kind} fix={g.fix_version} q={q} lvl={lvl} proxmox={proxmox} onOpen={onOpen} /> : null}
             </div>
           </div>
         );
@@ -535,34 +536,31 @@ function GroupedList({ kind, hostId, state, q, lvl, expandAll, proxmox, onOpen, 
   );
 }
 
-function GroupItems({ hostId, kind, fix, count, q, lvl, proxmox, onOpen }: { hostId: number; kind: "reboot" | "fixed"; fix: string | null; count: number; q: string; lvl: string; proxmox: boolean; onOpen: (c: HostCve) => void }) {
+function GroupItems({ hostId, kind, fix, q, lvl, proxmox, onOpen }: { hostId: number; kind: "reboot" | "fixed"; fix: string | null; q: string; lvl: string; proxmox: boolean; onOpen: (c: HostCve) => void }) {
   const t = useT();
-  const [limit, setLimit] = useState(GROUP_PAGE);
-  // Einträge ohne Fix-Version haben keinen Gruppenfilter; sie stehen in der Statusliste.
-  const fv = fix ? `&fix_version=${encodeURIComponent(fix)}` : "";
-  const path = `/hosts/${hostId}/cves?status=${TILE_STATUS[kind]}${fv}&sort=level&dir=desc&limit=${limit}${q ? `&q=${encodeURIComponent(q)}` : ""}${lvl}`;
-  const s = useApi<HostCvesResponse>(path, 60_000, LIVE, undefined, { keepPrevious: true });
+  // Leere Fix-Version: die Einträge, zu denen keine bekannt ist.
+  const filters = `status=${TILE_STATUS[kind]}&fix_version=${encodeURIComponent(fix ?? "")}&sort=level&dir=desc&limit=${PAGE}${q ? `&q=${encodeURIComponent(q)}` : ""}${lvl}`;
+  const [offset, setOffset] = useOffset(filters);
+  const s = useApi<HostCvesResponse>(`/hosts/${hostId}/cves?${filters}&offset=${offset}`, 60_000, LIVE, undefined, { keepPrevious: true });
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const { narrow, rowH } = useRows(box);
   const items = s.data?.items ?? [];
-  const rest = (s.data?.total ?? count) - items.length;
   if (!s.data) return <div className="border-t border-line p-2 text-xs text-fg3">{t("hosts.cves.loading")}</div>;
   const h = `${Math.min(Math.max(items.length, 1), 12) * rowH + 4}px`;
+  const title = fix ?? t("hosts.cves.noFixVersion");
   return (
     <div ref={setBox} className="border-t border-line p-1">
       {narrow ? null : <ListHead variant="group" />}
-      <VirtualRows
-        items={items}
-        rowH={rowH}
-        height={h}
-        label={t("hosts.cves.listLabel", { title: fix ?? t("hosts.cves.noFixVersion") })}
-        render={(c, style) => <Row key={c.cve_id} c={c} h={rowH} narrow={narrow} variant="group" proxmox={proxmox} onOpen={onOpen} style={style} />}
-      />
-      {rest > 0 ? (
-        <button type="button" className="mt-1 text-xs underline max-md:min-h-11 max-md:min-w-11" onClick={() => setLimit((l) => l + GROUP_PAGE)}>
-          {t("hosts.cves.showMore", { n: rest })}
-        </button>
-      ) : null}
+      <Paged what={title} offset={offset} size={PAGE} total={s.data.total} updating={s.stale} onChange={setOffset}>
+        <VirtualRows
+          key={offset}
+          items={items}
+          rowH={rowH}
+          height={h}
+          label={t("hosts.cves.listLabel", { title })}
+          render={(c, style) => <Row key={c.cve_id} c={c} h={rowH} narrow={narrow} variant="group" proxmox={proxmox} onOpen={onOpen} style={style} />}
+        />
+      </Paged>
     </div>
   );
 }

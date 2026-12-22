@@ -570,4 +570,6 @@ export interface ContainersOverview {
   total: number;
   counts: { all: number; running: number; updates: number; vulnerable: number; without_sbom: number; hosts: number };
   sbom_worker: SbomWorker;
+  /** Waiting and running SBOM jobs of all containers. */
+  active_jobs: number;
 }

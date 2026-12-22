@@ -5588,6 +5588,22 @@ async fn host_cve_groups_match_rows_and_filters(pool: PgPool) {
         .map(|x| x["fix_version"].as_str().unwrap())
         .collect();
     assert_eq!(fv, ["6.8.0-30.30", "6.8.0-9.9"]);
+    // A group without a version lists its own entries only, not all fixed ones.
+    sqlx::query("UPDATE host_cve_status SET sources = '[]' WHERE host_id = $1 AND cve_id = 'CVE-2026-30006'")
+        .bind(hid)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let uri = format!("{url}/groups?kind=fixed");
+    let groups = call(&app, Method::GET, &uri, &h, None).await.json;
+    assert_eq!(
+        groups["groups"][1],
+        json!({ "fix_version": null, "count": 1 })
+    );
+    let uri = format!("{url}?status=fixed&fix_version=");
+    let list = call(&app, Method::GET, &uri, &h, None).await.json;
+    assert_eq!(list["total"], 1);
+    assert_eq!(list["items"][0]["cve_id"], "CVE-2026-30006");
     // Offen ohne Fix: nie als Fix installiert gezählt, open_with_fix = 0.
     assert_eq!(all.json["open_with_fix"], 0);
     assert!(all.json["items"]

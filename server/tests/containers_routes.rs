@@ -310,6 +310,50 @@ async fn host_and_overview_show_verdicts(pool: PgPool) {
     assert_eq!(q.json["items"][0]["verdict"]["status"], "unsupported");
 }
 
+/// The number of SBOM jobs belongs to the window behind the button, which shows all of them: neither the page nor the
+/// search changes it.
+#[sqlx::test]
+async fn unfinished_sbom_jobs_are_counted_for_every_page_and_search(pool: PgPool) {
+    let app = router(state(pool.clone()));
+    let s = login(&app, &pool, "viewer1", "viewer", "10.0.0.1").await;
+    let h = host(&pool, "web1", Some("ok")).await;
+    for (name, status) in [
+        ("a", "queued"),
+        ("b", "running"),
+        ("c", "done"),
+        ("d", "failed"),
+    ] {
+        container(&pool, h, name, "app:latest", None).await;
+        sqlx::query(
+            "INSERT INTO sbom_jobs (host_id, container_name, image_ref, target, platform, status, requested_by) \
+             VALUES ($1, $2, 'app:latest', 'example.org/app@sha256:0', 'linux/amd64', $3, 'op1')",
+        )
+        .bind(h)
+        .bind(name)
+        .bind(status)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    for (query, rows) in [
+        ("", 4),
+        ("?limit=1", 1),
+        ("?limit=1&offset=3", 1),
+        ("?q=nothing", 0),
+    ] {
+        let r = call(
+            &app,
+            Method::GET,
+            &format!("/api/v1/containers{query}"),
+            &s.h(),
+            None,
+        )
+        .await;
+        assert_eq!(r.json["items"].as_array().unwrap().len(), rows, "{query}");
+        assert_eq!(r.json["active_jobs"], 2, "{query}");
+    }
+}
+
 /// Anstoß: nur mit Recht und CSRF, Mindestabstand je Referenz, Begrenzung je Konto.
 #[sqlx::test]
 async fn check_needs_right_respects_spacing_and_rate_limit(pool: PgPool) {

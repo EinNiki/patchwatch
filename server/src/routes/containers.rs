@@ -126,9 +126,14 @@ pub async fn overview(
     let worker =
         crate::containers::sbom_jobs::worker_state(&st.pool, st.cfg.sbom_worker_token.is_some())
             .await?;
-    Ok(Json(
-        json!({ "items": items, "total": total, "counts": counts, "sbom_worker": worker }),
-    ))
+    let active_jobs = crate::containers::sbom_jobs::active(&st.pool).await?;
+    Ok(Json(json!({
+        "items": items,
+        "total": total,
+        "counts": counts,
+        "sbom_worker": worker,
+        "active_jobs": active_jobs,
+    })))
 }
 
 #[derive(Deserialize)]

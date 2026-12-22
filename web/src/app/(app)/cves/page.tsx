@@ -5,12 +5,15 @@ import { Link } from "@/components/Link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { prefetchApi, useApi } from "@/lib/useApi";
+import { useDebounced } from "@/lib/useDebounced";
+import { useOffset } from "@/lib/useOffset";
 import { cacheGet, cacheSet } from "@/lib/apiCache";
 import type { CveDetail, CveListItem, Host } from "@/lib/types";
 import { Empty, ErrorNote } from "@/components/States";
 import { TableSkeleton } from "@/components/Skeleton";
 import { Icon, NavIcon } from "@/components/Icons";
 import { PageHeader } from "@/components/PageHeader";
+import { Paged } from "@/components/Paged";
 import { affectedHosts, affectingShort, filterDeviations, hostChips, hostState, statParts, listStats, parseAffectsAll, parseSort, updatedTitle } from "@/lib/cveList";
 import { absTime, relTime } from "@/lib/format";
 import { useRowLink } from "@/lib/rowLink";
@@ -41,15 +44,6 @@ const LEGACY_SPLIT: Record<string, { debian: string; ubuntu: string }> = {
   ubuntu_fixed_debian_open: { debian: "open", ubuntu: "fixed" },
 };
 const fixParam = (v: string | null) => (v === "fixed" || v === "open" ? v : "");
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setV(value), ms);
-    return () => clearTimeout(timer);
-  }, [value, ms]);
-  return v;
-}
 
 function CveView() {
   const t = useT();
@@ -124,7 +118,6 @@ function CveView() {
       /* Speicher gesperrt: Filter gelten dann nur bis zum Verlassen der Seite */
     }
   }, [params, pathname, router]);
-  const [limit, setLimit] = useState(PAGE);
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
   const [watching, setWatching] = useState(false);
   const [watchKey, setWatchKey] = useState(0);
@@ -133,7 +126,7 @@ function CveView() {
   // Query der Liste; `all` schaltet nur „betrifft alle Hosts“ um (Reihenfolge der Parameter bleibt gleich, damit der
   // Cache-Schlüssel der vorgeladenen Liste exakt dem späteren Abruf entspricht).
   const buildQs = (all: boolean) => {
-    const o = new URLSearchParams({ limit: String(limit) });
+    const o = new URLSearchParams({ limit: String(PAGE) });
     if (onlyWatch) o.set("watchlist", "true");
     if (q.trim()) o.set("q", q.trim());
     if (sort !== "hosts") o.set("sort", sort);
@@ -145,7 +138,8 @@ function CveView() {
     return o;
   };
   const qs = buildQs(affectsAll);
-  const listPath = `/cves?${qs}`;
+  const [offset, setOffset] = useOffset(qs.toString());
+  const listPath = `/cves?${qs}${offset ? `&offset=${offset}` : ""}`;
   // „Alle CVEs anzeigen“: die Liste aller Hosts wird schon im Hintergrund geladen, sobald die aktuelle da ist; der Klick
   // zeigt sie dann sofort aus dem Cache (statt erst nach der Serverabfrage ein Skeleton).
   const allPath = affectsAll ? null : `/cves?${buildQs(true)}`;
@@ -175,13 +169,13 @@ function CveView() {
     const sign = dir === "asc" ? 1 : -1;
     return [...rows].sort((a, b) => Number(b.watched) - Number(a.watched) || sign * (val(a) - val(b)) || (sort === "hosts" ? b.level - a.level : 0) || b.id.localeCompare(a.id));
   })();
-  const total = cves.data?.length ?? 0;
+  const loaded = cves.data?.length ?? 0;
   const [rendered, setRendered] = useState(30);
   useEffect(() => {
-    if (rendered >= total) return;
+    if (rendered >= loaded) return;
     const timer = setTimeout(() => setRendered((n) => n + 35), 0);
     return () => clearTimeout(timer);
-  }, [rendered, total]);
+  }, [rendered, loaded]);
 
   // Zeilen, die in der Watchlist-Ansicht gerade entfernt wurden: "wait" = Hinweis sichtbar, "fade" = blendet aus.
   // Je Zeile ein eigener Timer; der Server speichert sofort, nur das Ausblenden ist verzögert.
@@ -342,7 +336,9 @@ function CveView() {
   }, []);
 
   const stats = cves.data ? listStats(cves.data) : null;
-  const truncated = (cves.data?.length ?? 0) >= limit && (scopeCount.data?.affecting ?? 0) > (stats?.affecting ?? 0);
+  // Anzahl aller Treffer: die Liste selbst liefert nur ihre Seite.
+  const total = scopeCount.data?.mine;
+  const truncated = (total ?? 0) > PAGE && (scopeCount.data?.affecting ?? 0) > (stats?.affecting ?? 0);
   const chips: { key: string; label: string; remove: () => void }[] = [];
   // Leerer Standard („Meine Hosts“ ohne weitere Filter): freundlicher Hinweis statt „Keine passenden CVEs“.
   const noOtherFilter = !onlyWatch && q.trim() === "" && !distro && !debianFix && !ubuntuFix;
@@ -385,7 +381,7 @@ function CveView() {
           parts.length > 0 ? (
             <p className="m-0" aria-live="polite" data-testid="cve-stats">
               {parts.join(" · ")}
-              {truncated ? <span className="text-fg3"> {t("cves.list.firstN", { n: cves.data?.length ?? 0 })}</span> : null}
+              {truncated ? <span className="text-fg3"> {t("cves.list.onPage")}</span> : null}
             </p>
           ) : (
             <span data-testid="cve-stats" className="hidden" />
@@ -492,75 +488,72 @@ function CveView() {
 
         <WatchDialog key={watchKey} open={watching} onClose={() => setWatching(false)} onWatch={watchId} />
 
-        {cves.error && !cves.data ? <ErrorNote message={cves.error} /> : null}
+        {cves.error && (cves.stale || !cves.data) ? <ErrorNote message={cves.error} /> : null}
         {!cves.data || (cves.stale && cves.data.length === 0) ? (
           <TableSkeleton what="CVEs" />
-        ) : cves.data.length === 0 ? (
-          <Empty title={onlyMineEmpty ? t("cves.list.emptyMine") : noDataAtAll ? t("cves.list.emptyNoData") : filtered ? t("cves.list.emptyNoMatch") : t("cves.list.emptyNoData")}>
-            {onlyMineEmpty ? (
-              <>
-                <span className="block">{t("cves.list.emptyMineText")}</span>
-                <span className="mt-2 flex flex-wrap justify-center gap-3">
-                  <button type="button" onClick={() => setParam("affects", "all")} onPointerEnter={() => allPath && prefetchApi(allPath)} onFocus={() => allPath && prefetchApi(allPath)} className="text-accent underline max-md:min-h-11">
-                    {t("cves.list.showAll")}
-                  </button>
-                </span>
-              </>
-            ) : filtered && !noDataAtAll ? (
-              <>
-                <span className="block">
-                  {t("cves.list.activeList", { list: chips.length > 0 ? chips.map((c) => c.label).join(", ") : t("cves.list.none") })}
-                </span>
-                <span className="mt-2 flex flex-wrap justify-center gap-3">
-                  <button type="button" onClick={resetAll} className="text-accent underline max-md:min-h-11">
-                    {t("cves.list.resetFilter")}
-                  </button>
-                </span>
-              </>
-            ) : (
-              <>
-                {t("cves.list.noDataText")}
-              </>
-            )}
-          </Empty>
         ) : (
-          <>
-            <div className="updatable @container/tbl max-xl:overflow-x-auto" data-updating={updating ? "" : undefined} aria-busy={updating || undefined}>
-              {/* 768–1023 px (Tablet): kleinere Mindestbreiten für Beschreibung und Hosts, damit nichts rechts abgeschnitten wird. */}
-              <table className="tbl stack dist md:[--tbl-min:44.5rem] md:max-lg:[--tbl-min:39.5rem] xl:[--tbl-min:52.5rem] wide:[--tbl-min:63.5rem]">
-                <caption>{t("cves.list.caption")}</caption>
-                <thead>
-                  <tr>
-                    <th scope="col" className="w-[3%] min-w-10"><span className="th-pad"><span className="sr-only">{t("cves.list.watchSr")}</span></span></th>
-                    <SortTh className="w-[10%] min-w-36" label="CVE" hint={sort === "latest" ? (dir === "desc" ? t("cves.list.newestFirst") : t("cves.list.oldestFirst")) : t("cves.list.sortDate")} active={sort === "latest"} dir={dir} onClick={() => sortBy("latest")} />
-                    <th scope="col" className="w-[24%] min-w-40 md:max-lg:min-w-32"><span className="th-pad">{t("cves.list.colDesc")}</span></th>
-                    <th scope="col" className="w-[22%] min-w-40"><span className="th-pad">{t("cves.list.colDistros")}</span></th>
-                    <SortTh className="w-[15%] min-w-52 md:max-lg:min-w-40" label={t("cves.list.colHosts")} hint={t("cves.list.sortHosts")} active={sort === "hosts"} dir={dir} onClick={() => sortBy("hosts")} />
-                    <th scope="col" className="w-[8%] min-w-24 max-wide:hidden"><span className="th-pad">{t("cves.list.colPackages")}</span></th>
-                    <SortTh label={t("cves.list.colLevel")} className="w-[6%] min-w-20 max-wide:hidden" active={sort === "level"} dir={dir} onClick={() => sortBy("level")} />
-                    <SortTh label={t("cves.list.colUpdated")} className="w-[12%] min-w-28 md:max-xl:hidden" active={sort === "updated"} dir={dir} onClick={() => sortBy("updated")} />
-                  </tr>
-                </thead>
-                <tbody>
-                  {sortedRows.slice(0, rendered).map((c) => (
-                    <CveRow
-                      key={c.id}
-                      c={c}
-                      flash={flashed.has(c.id)}
-                      hide={hiding.get(c.id)}
-                      hostIds={hostIds}
-                      onToggle={onToggle}
-                    />
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {cves.data.length >= limit ? (
-              <p className="mt-2">
-                <Button onClick={() => setLimit(limit + PAGE)}>{t("cves.list.loadMore")}</Button>
-              </p>
-            ) : null}
-          </>
+          <Paged what={t("cves.list.title")} offset={offset} size={PAGE} total={total} updating={updating || scopeCount.stale} onChange={setOffset}>
+              {cves.data.length === 0 ? (
+              <Empty title={onlyMineEmpty ? t("cves.list.emptyMine") : noDataAtAll ? t("cves.list.emptyNoData") : filtered ? t("cves.list.emptyNoMatch") : t("cves.list.emptyNoData")}>
+                {onlyMineEmpty ? (
+                  <>
+                    <span className="block">{t("cves.list.emptyMineText")}</span>
+                    <span className="mt-2 flex flex-wrap justify-center gap-3">
+                      <button type="button" onClick={() => setParam("affects", "all")} onPointerEnter={() => allPath && prefetchApi(allPath)} onFocus={() => allPath && prefetchApi(allPath)} className="text-accent underline max-md:min-h-11">
+                        {t("cves.list.showAll")}
+                      </button>
+                    </span>
+                  </>
+                ) : filtered && !noDataAtAll ? (
+                  <>
+                    <span className="block">
+                      {t("cves.list.activeList", { list: chips.length > 0 ? chips.map((c) => c.label).join(", ") : t("cves.list.none") })}
+                    </span>
+                    <span className="mt-2 flex flex-wrap justify-center gap-3">
+                      <button type="button" onClick={resetAll} className="text-accent underline max-md:min-h-11">
+                        {t("cves.list.resetFilter")}
+                      </button>
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    {t("cves.list.noDataText")}
+                  </>
+                )}
+              </Empty>
+            ) : (
+                <div className="@container/tbl max-xl:overflow-x-auto">
+                  {/* 768–1023 px (Tablet): kleinere Mindestbreiten für Beschreibung und Hosts, damit nichts rechts abgeschnitten wird. */}
+                  <table className="tbl stack dist md:[--tbl-min:44.5rem] md:max-lg:[--tbl-min:39.5rem] xl:[--tbl-min:52.5rem] wide:[--tbl-min:63.5rem]">
+                    <caption>{t("cves.list.caption")}</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col" className="w-[3%] min-w-10"><span className="th-pad"><span className="sr-only">{t("cves.list.watchSr")}</span></span></th>
+                        <SortTh className="w-[10%] min-w-36" label="CVE" hint={sort === "latest" ? (dir === "desc" ? t("cves.list.newestFirst") : t("cves.list.oldestFirst")) : t("cves.list.sortDate")} active={sort === "latest"} dir={dir} onClick={() => sortBy("latest")} />
+                        <th scope="col" className="w-[24%] min-w-40 md:max-lg:min-w-32"><span className="th-pad">{t("cves.list.colDesc")}</span></th>
+                        <th scope="col" className="w-[22%] min-w-40"><span className="th-pad">{t("cves.list.colDistros")}</span></th>
+                        <SortTh className="w-[15%] min-w-52 md:max-lg:min-w-40" label={t("cves.list.colHosts")} hint={t("cves.list.sortHosts")} active={sort === "hosts"} dir={dir} onClick={() => sortBy("hosts")} />
+                        <th scope="col" className="w-[8%] min-w-24 max-wide:hidden"><span className="th-pad">{t("cves.list.colPackages")}</span></th>
+                        <SortTh label={t("cves.list.colLevel")} className="w-[6%] min-w-20 max-wide:hidden" active={sort === "level"} dir={dir} onClick={() => sortBy("level")} />
+                        <SortTh label={t("cves.list.colUpdated")} className="w-[12%] min-w-28 md:max-xl:hidden" active={sort === "updated"} dir={dir} onClick={() => sortBy("updated")} />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sortedRows.slice(0, rendered).map((c) => (
+                        <CveRow
+                          key={c.id}
+                          c={c}
+                          flash={flashed.has(c.id)}
+                          hide={hiding.get(c.id)}
+                          hostIds={hostIds}
+                          onToggle={onToggle}
+                        />
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+          </Paged>
         )}
         <p className="mt-4 text-xs text-fg3">
           {t("cves.list.footer")} (<Link href="/">{t("hosts.list.title")}</Link>).

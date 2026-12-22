@@ -4,9 +4,11 @@ import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useApi } from "@/lib/useApi";
 import { useDebounced } from "@/lib/useDebounced";
+import { useOffset } from "@/lib/useOffset";
 import { can } from "@/lib/roles";
 import { useAuth } from "@/components/AuthProvider";
 import { PageHeader } from "@/components/PageHeader";
+import { Paged } from "@/components/Paged";
 import { Button } from "@/components/Controls";
 import { ContainerTable } from "@/components/ContainerTable";
 import { ContainerCheck } from "@/components/ContainerCheck";
@@ -14,7 +16,7 @@ import { SbomJobsDialog } from "@/components/SbomJobsDialog";
 import { FilterGroup } from "@/components/FilterGroup";
 import { Empty, ErrorNote, Loading } from "@/components/States";
 import type { ContainersOverview } from "@/lib/types";
-import { num, useT } from "@/i18n";
+import { useT } from "@/i18n";
 
 const PAGE = 50;
 type Filter = "all" | "running" | "updates" | "cve";
@@ -34,16 +36,14 @@ export default function ContainersPage() {
     setText(urlQ);
   }
   const q = useDebounced(text.trim(), 250);
-  const [limit, setLimit] = useState(PAGE);
   const flags = filter === "running" ? "&running=1" : filter === "updates" ? "&update=1" : filter === "cve" ? "&cve=1" : "";
-  const path = `/containers?limit=${limit}${flags}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
-  const list = useApi<ContainersOverview>(path, 60_000, ["report_received", "software_inventory", "sbom_job"], undefined, { keepPrevious: true });
+  const filters = `limit=${PAGE}${flags}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
+  const [offset, setOffset] = useOffset(filters);
+  const list = useApi<ContainersOverview>(`/containers?${filters}&offset=${offset}`, 60_000, ["report_received", "software_inventory", "sbom_job"], undefined, { keepPrevious: true });
   const rows = list.data?.items ?? [];
   const [jobsOpen, setJobsOpen] = useState(false);
-  const activeJobs = rows.filter((c) => c.sbom_job && (c.sbom_job.status === "queued" || c.sbom_job.status === "running")).length;
-  const rest = (list.data?.total ?? 0) - rows.length;
+  const activeJobs = list.data?.active_jobs ?? 0;
   const c = list.data?.counts;
-  const reset = () => setLimit(PAGE);
 
   const options = [
     { id: "all", label: c ? `${t("containers.page.fAll")} (${c.all})` : t("containers.page.fAll") },
@@ -63,10 +63,7 @@ export default function ContainersPage() {
         <input
           type="search"
           value={text}
-          onChange={(e) => {
-            setText(e.target.value);
-            reset();
-          }}
+          onChange={(e) => setText(e.target.value)}
           placeholder={t("containers.page.searchPlaceholder")}
           aria-label={t("containers.page.searchLabel")}
           className="min-h-8 w-64 max-w-full rounded-[3px] border border-control bg-sunk px-2 py-1 text-sm text-fg placeholder:text-fg3 max-md:min-h-11"
@@ -75,10 +72,7 @@ export default function ContainersPage() {
           label={t("containers.page.filterLabel")}
           options={options}
           value={filter}
-          onChange={(f) => {
-            setFilter(f);
-            reset();
-          }}
+          onChange={setFilter}
         />
         {canCheck ? (
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
@@ -90,24 +84,19 @@ export default function ContainersPage() {
           </div>
         ) : null}
       </div>
-      {list.error && !list.data ? <ErrorNote message={list.error} /> : null}
+      {list.error && (list.stale || !list.data) ? <ErrorNote message={list.error} /> : null}
       {!list.data ? (
         list.error ? null : <Loading what={t("containers.page.loading")} />
-      ) : rows.length === 0 ? (
-        <Empty title={filter === "all" && !q ? t("containers.page.emptyNoneTitle") : t("containers.page.emptyNoMatchTitle")}>
-          {filter === "all" && !q
-            ? t("containers.page.emptyNoneText")
-            : t("containers.page.emptyNoMatchText")}
-        </Empty>
       ) : (
-        <>
-          <ContainerTable items={rows} caption={t("containers.page.caption")} showHost worker={list.data.sbom_worker} onChanged={() => void list.reload()} />
-          {rest > 0 ? (
-            <Button variant="ghost" onClick={() => setLimit((l) => l + PAGE)} className="mt-1">
-              {t("containers.page.more", { n: num(rest) })}
-            </Button>
-          ) : null}
-        </>
+        <Paged what={t("containers.page.title")} offset={offset} size={PAGE} total={list.data.total} updating={list.stale} onChange={setOffset}>
+          {rows.length === 0 ? (
+            <Empty title={filter === "all" && !q ? t("containers.page.emptyNoneTitle") : t("containers.page.emptyNoMatchTitle")}>
+              {filter === "all" && !q ? t("containers.page.emptyNoneText") : t("containers.page.emptyNoMatchText")}
+            </Empty>
+          ) : (
+            <ContainerTable items={rows} caption={t("containers.page.caption")} showHost worker={list.data.sbom_worker} onChanged={() => void list.reload()} />
+          )}
+        </Paged>
       )}
       <p className="mt-3 text-xs text-fg3">
         {t("containers.page.note1")} {t("containers.page.note2")}

@@ -369,14 +369,12 @@ pub async fn cves(
     }
 
     let level_min = q.level_min.unwrap_or(0).clamp(0, 10);
-    let fix_filter = q
-        .fix_version
-        .as_deref()
-        .filter(|f| !f.is_empty() && f.len() <= 128);
+    // Empty: the entries without a known fix version.
+    let fix_filter = q.fix_version.as_deref().filter(|f| f.len() <= 128);
     let where_sql = format!(
         "s.host_id = $1 AND ($2::text[] IS NULL OR s.status = ANY($2)) \
          AND ($3::text IS NULL OR s.cve_id ILIKE $3 OR c.description ILIKE $3) \
-         AND ($4::text IS NULL OR {FIX_SQL} = $4) AND ({LEVEL_SQL}) >= $5"
+         AND ($4::text IS NULL OR COALESCE({FIX_SQL}, '') = $4) AND ({LEVEL_SQL}) >= $5"
     );
     let total: i64 = sqlx::query_scalar(&format!(
         "SELECT count(*) FROM host_cve_status s JOIN cves c ON c.id = s.cve_id WHERE {where_sql}"
