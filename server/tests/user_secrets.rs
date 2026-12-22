@@ -119,7 +119,7 @@ async fn passwords_and_client_secret_never_reach_logs(pool: PgPool) {
         Method::POST,
         &format!("/api/v1/users/{id}/reset-password"),
         &h,
-        None,
+        Some(json!({"confirm_password": ADMIN_PW})),
     )
     .await;
     let once2 = j2["initial_password"].as_str().unwrap().to_owned();

@@ -1,6 +1,7 @@
+use crate::audit;
 use crate::authz;
 use crate::error::{ApiError, ApiResult};
-use crate::extract::{Authed, CsrfAuthed};
+use crate::extract::{Authed, ClientIp, CsrfAuthed};
 use crate::security;
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
@@ -580,8 +581,9 @@ fn valid_host_name(n: &str) -> bool {
 
 /// Legt einen Host an; der Token wird nur hier einmalig im Klartext zurückgegeben.
 pub async fn create(
-    CsrfAuthed(_, _): CsrfAuthed<authz::p::HostsWrite>,
+    CsrfAuthed(me, _): CsrfAuthed<authz::p::HostsWrite>,
     State(st): State<AppState>,
+    ClientIp(ip): ClientIp,
     Json(body): Json<NewHost>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     if !valid_host_name(&body.name) {
@@ -597,10 +599,13 @@ pub async fn create(
             .fetch_one(&st.pool)
             .await;
     match row {
-        Ok((id,)) => Ok((
-            StatusCode::CREATED,
-            Json(json!({ "id": id, "name": body.name, "token": token })),
-        )),
+        Ok((id,)) => {
+            audit::done(&st.pool, &me, "host.created", Some(&body.name), &ip).await;
+            Ok((
+                StatusCode::CREATED,
+                Json(json!({ "id": id, "name": body.name, "token": token })),
+            ))
+        }
         Err(sqlx::Error::Database(e)) if e.is_unique_violation() => Err(ApiError::Conflict(
             "Ein Host mit diesem Namen existiert bereits".into(),
         )),
@@ -609,38 +614,36 @@ pub async fn create(
 }
 
 pub async fn rotate_token(
-    CsrfAuthed(_, _): CsrfAuthed<authz::p::AgentsTokens>,
+    CsrfAuthed(me, _): CsrfAuthed<authz::p::AgentsTokens>,
     State(st): State<AppState>,
+    ClientIp(ip): ClientIp,
     Path(id): Path<i64>,
 ) -> ApiResult<Json<Value>> {
     let token = security::new_agent_token();
-    let n = sqlx::query("UPDATE hosts SET token_hash = $2 WHERE id = $1")
-        .bind(id)
-        .bind(security::sha256(&token))
-        .execute(&st.pool)
-        .await?
-        .rows_affected();
-    if n == 0 {
-        return Err(ApiError::NotFound);
-    }
+    let name: String =
+        sqlx::query_scalar("UPDATE hosts SET token_hash = $2 WHERE id = $1 RETURNING name")
+            .bind(id)
+            .bind(security::sha256(&token))
+            .fetch_optional(&st.pool)
+            .await?
+            .ok_or(ApiError::NotFound)?;
+    audit::done(&st.pool, &me, "host.token_rotated", Some(&name), &ip).await;
     Ok(Json(json!({ "id": id, "token": token })))
 }
 
 pub async fn remove(
-    CsrfAuthed(_, _): CsrfAuthed<authz::p::HostsDelete>,
+    CsrfAuthed(me, _): CsrfAuthed<authz::p::HostsDelete>,
     State(st): State<AppState>,
+    ClientIp(ip): ClientIp,
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
-    let n = sqlx::query("DELETE FROM hosts WHERE id = $1")
+    let name: String = sqlx::query_scalar("DELETE FROM hosts WHERE id = $1 RETURNING name")
         .bind(id)
-        .execute(&st.pool)
+        .fetch_optional(&st.pool)
         .await?
-        .rows_affected();
-    if n == 0 {
-        Err(ApiError::NotFound)
-    } else {
-        Ok(StatusCode::NO_CONTENT)
-    }
+        .ok_or(ApiError::NotFound)?;
+    audit::done(&st.pool, &me, "host.deleted", Some(&name), &ip).await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// "Geprüft am …": Admin hat die CVE für diesen Host manuell geprüft. Der Status bleibt unverändert

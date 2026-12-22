@@ -1,5 +1,6 @@
 import { clearApiCache } from "./apiCache";
 import { tr } from "@/i18n/dict";
+import { translateServer } from "@/i18n/serverMessages";
 import { writeFailure } from "./apiErrors";
 import { toast } from "./toastStore";
 
@@ -63,7 +64,8 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Wr
     let data: Record<string, unknown> | undefined;
     try {
       data = (await res.json()) as Record<string, unknown>;
-      if (typeof data.error === "string") message = data.error;
+      // Translated here, because forms show `ApiError.message` as it is.
+      if (typeof data.error === "string") message = translateServer(data.error);
     } catch {
       /* keine JSON-Antwort */
     }

@@ -11,7 +11,7 @@ pub mod inventories;
 mod ldap;
 mod live;
 mod matrix;
-mod mfa;
+pub(crate) mod mfa;
 mod monitoring;
 mod notifications;
 mod oidc;
@@ -22,7 +22,7 @@ mod report;
 mod sbom_jobs;
 pub mod settings;
 pub mod software;
-mod users;
+pub(crate) mod users;
 
 use crate::extract::ClientIp;
 use crate::state::AppState;

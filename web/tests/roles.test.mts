@@ -1,5 +1,6 @@
 // Abhängigkeitslogik, Zusammenfassung und Texte der Benutzerverwaltung (reine Logik).
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { actionLabel, can, closeSet, createSummary, dependents, rowGuard, sensitiveChange, templateOf, togglePerm, type PermGroup, type RoleInfo } from "../src/lib/roles.ts";
 
@@ -60,6 +61,17 @@ test("unbekannte Protokoll-Kennungen bleiben sichtbar", () => {
   assert.equal(actionLabel("user.created"), "Benutzer angelegt");
   assert.equal(actionLabel("user.permissions_changed"), "Rechte geändert");
   assert.equal(actionLabel("neu.ereignis"), "neu.ereignis");
+});
+
+test("jede Protokoll-Kennung des Servers hat eine lesbare Bezeichnung", () => {
+  const dir = new URL("../../server/src/", import.meta.url);
+  const sources = new Map(readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".rs")).map((f) => [f, readFileSync(new URL(f, dir), "utf8").split(/#\[cfg\(test\)\]\s*mod /)[0]!]));
+  const dotted = (text: string) => [...text.matchAll(/"([a-z_]+\.[a-z_]+)"/g)].map((m) => m[1]!);
+  // Permissions look the same, but are no events; neither is a file name.
+  const permissions = new Set(dotted(sources.get("authz.rs")!));
+  const events = new Set([...sources.values()].filter((text) => text.includes("audit::")).flatMap(dotted).filter((id) => !permissions.has(id)));
+  assert.ok(events.size > 40, `nur ${events.size} Kennungen gefunden`);
+  assert.deepEqual([...events].filter((id) => actionLabel(id) === id).sort(), []);
 });
 
 const u = (over: Partial<{ is_self: boolean; auth_kind: string; status: string; permissions: string[] }> = {}) => ({ is_self: false, auth_kind: "local", status: "active", permissions: ["hosts.read"], ...over });

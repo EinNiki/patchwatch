@@ -87,6 +87,8 @@ test("action and title are kept", () => {
 test("API errors are translated into German", () => {
   assert.equal(describeApiError(0), "Server nicht erreichbar.");
   assert.equal(describeApiError(403), "Dafür fehlt die Berechtigung.");
+  // The reason of the server: a wrong password is no missing permission.
+  assert.equal(describeApiError(403, "Passwort ist falsch"), "Passwort ist falsch");
   assert.equal(describeApiError(404), "Nicht gefunden.");
   assert.equal(describeApiError(429, "too many", 12), "Zu viele Anfragen. Erneut möglich in 12 Sek.");
   assert.equal(describeApiError(400, "Intervall zu klein"), "Intervall zu klein");

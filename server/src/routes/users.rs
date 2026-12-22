@@ -40,6 +40,7 @@ pub(super) struct UserRow {
     last_login_at: Option<DateTime<Utc>>,
     has_avatar: bool,
     oidc_linked: bool,
+    mfa_enabled: bool,
     /// Vom OIDC-Anbieter gewünschte Rolle, die ein Administrator noch bestätigen muss.
     requested_role: Option<String>,
     /// Eigene Rechteauswahl (NULL = folgt der Rolle). Ausgegeben wird nur die wirksame Menge (`view`).
@@ -48,7 +49,7 @@ pub(super) struct UserRow {
 }
 
 const SELECT_USER: &str = "SELECT id, username, display_name, email, auth_kind, role, status, created_at, last_login_at, \
-    (avatar IS NOT NULL) AS has_avatar, (oidc_subject IS NOT NULL OR auth_kind = 'ldap') AS oidc_linked, requested_role, permissions FROM admin_users";
+    (avatar IS NOT NULL) AS has_avatar, (oidc_subject IS NOT NULL OR auth_kind = 'ldap') AS oidc_linked, totp_enabled AS mfa_enabled, requested_role, permissions FROM admin_users";
 
 fn view(u: &UserRow, me: i64) -> Value {
     let mut v = serde_json::to_value(u).unwrap_or(Value::Null);
@@ -197,7 +198,22 @@ fn role_of(raw: &str) -> ApiResult<Role> {
     Role::parse(raw).ok_or_else(|| ApiError::BadRequest("Unbekannte Rolle".into()))
 }
 
-/// Eigenes Passwort bzw. frische Anmeldung (OIDC) für Administratorrechte verlangen.
+/// Body of the requests that need nothing but the confirmation by [`reauth`].
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Confirm {
+    pub(super) confirm_password: Option<String>,
+}
+
+impl Confirm {
+    /// The password, if there is a body at all.
+    pub(super) fn password(body: &Option<Json<Self>>) -> Option<&str> {
+        body.as_ref()?.confirm_password.as_deref()
+    }
+}
+
+/// Eigenes Passwort bzw. frische Anmeldung (OIDC, LDAP) verlangen: für Administratorrechte und für alles, was einen Weg in
+/// ein Konto öffnet. A stolen session alone must not be enough for that. Only failed attempts count towards the limit.
 ///
 /// Within a transaction, `db` has to be its connection: a request that waits for a second connection while holding one
 /// blocks the others.
@@ -207,19 +223,20 @@ pub(super) async fn reauth(
     me: &Admin,
     password: Option<&str>,
 ) -> ApiResult<()> {
-    st.limiter
-        .check(&format!("reauth:{}", me.id), 5, Duration::from_secs(600))?;
+    let attempts = format!("reauth:{}", me.id);
+    st.limiter.check(&attempts, 5, Duration::from_secs(600))?;
     if matches!(me.auth_kind.as_str(), "oidc" | "ldap") {
         if (Utc::now() - me.session_created).num_seconds() > FRESH_LOGIN_SECS {
             return Err(ApiError::Forbidden(
                 "Bitte melde dich neu an (höchstens 5 Minuten alt)",
             ));
         }
+        st.limiter.clear(&attempts);
         return Ok(());
     }
     let Some(pw) = password.filter(|p| !p.is_empty() && p.len() <= 256) else {
         return Err(ApiError::Forbidden(
-            "Für Administratorrechte wird dein Passwort benötigt",
+            "Zur Bestätigung wird dein Passwort benötigt",
         ));
     };
     let hash: Option<String> =
@@ -227,11 +244,11 @@ pub(super) async fn reauth(
             .bind(me.id)
             .fetch_one(db)
             .await?;
-    if security::verify_password(hash.as_deref(), pw).await? {
-        Ok(())
-    } else {
-        Err(ApiError::Forbidden("Passwort ist falsch"))
+    if !security::verify_password(hash.as_deref(), pw).await? {
+        return Err(ApiError::Forbidden("Passwort ist falsch"));
     }
+    st.limiter.clear(&attempts);
+    Ok(())
 }
 
 /// Sperrt die aktiven Benutzer mit dem Recht `users.manage` (Reihenfolge nach ID, damit gleichzeitige Anfragen sich nicht
@@ -341,6 +358,21 @@ pub(super) async fn target(tx: &mut PgConnection, id: i64) -> ApiResult<UserRow>
     .fetch_optional(tx)
     .await?
     .ok_or(ApiError::NotFound)
+}
+
+/// Takes an account out of the hands of whoever uses it now: ends the sessions and removes the passkeys. Without passkeys,
+/// the login by password must not stay switched off.
+pub(crate) async fn revoke_access(tx: &mut PgConnection, id: i64) -> sqlx::Result<()> {
+    end_sessions(&mut *tx, id).await?;
+    sqlx::query("DELETE FROM passkeys WHERE admin_id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE admin_users SET password_login_disabled = false WHERE id = $1")
+        .bind(id)
+        .execute(tx)
+        .await?;
+    Ok(())
 }
 
 async fn end_sessions(tx: &mut PgConnection, id: i64) -> sqlx::Result<()> {
@@ -628,7 +660,7 @@ async fn set_locked(
             .bind(id)
             .execute(&mut *tx)
             .await?;
-        end_sessions(&mut tx, id).await?;
+        revoke_access(&mut tx, id).await?;
     } else {
         if t.status != "locked" {
             return Err(ApiError::Conflict(
@@ -740,12 +772,13 @@ pub async fn approve(
     Ok(Json(view(&row, me.id)))
 }
 
-/// Neues Einmalpasswort für ein lokales Konto; alle Sitzungen des Benutzers enden.
+/// Neues Einmalpasswort für ein lokales Konto; alle Sitzungen des Benutzers enden, seine Passkeys werden entfernt.
 pub async fn reset_password(
     CsrfAuthed(me, _): CsrfAuthed<authz::p::UsersManage>,
     State(st): State<AppState>,
     ClientIp(ip): ClientIp,
     Path(id): Path<i64>,
+    body: Option<Json<Confirm>>,
 ) -> ApiResult<Json<Value>> {
     if id == me.id {
         return Err(ApiError::Forbidden(
@@ -763,6 +796,7 @@ pub async fn reset_password(
             "Nur lokale Konten haben ein Passwort".into(),
         ));
     }
+    reauth(&st, &mut *tx, &me, Confirm::password(&body)).await?;
     sqlx::query(
         "UPDATE admin_users SET password_hash = $2, must_change_password = true WHERE id = $1",
     )
@@ -770,7 +804,7 @@ pub async fn reset_password(
     .bind(hash)
     .execute(&mut *tx)
     .await?;
-    end_sessions(&mut tx, id).await?;
+    revoke_access(&mut tx, id).await?;
     tx.commit().await?;
     audit::record(
         &st.pool,
@@ -829,7 +863,8 @@ pub async fn remove(
     .bind(id)
     .execute(&mut *tx)
     .await?;
-    end_sessions(&mut tx, id).await?;
+    revoke_access(&mut tx, id).await?;
+    super::mfa::reset(&mut tx, id).await?;
     tx.commit().await?;
     audit::record(
         &st.pool,

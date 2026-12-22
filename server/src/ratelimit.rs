@@ -30,6 +30,12 @@ impl RateLimiter {
         self.count(Instant::now(), vec![(key.to_owned(), limit)], window)
     }
 
+    /// Forgets the attempts of `key`: whoever has proved who they are is not guessing.
+    pub fn clear(&self, key: &str) {
+        let mut c = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        c.windows.remove(key);
+    }
+
     /// Wie [`Self::check`], für die Adresse eines Clients.
     pub fn check_ip(&self, scope: &str, ip: &str, limit: u32, window: Duration) -> ApiResult<()> {
         let mut keys = vec![(format!("{scope}:{ip}"), limit)];

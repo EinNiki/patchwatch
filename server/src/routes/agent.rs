@@ -3,6 +3,7 @@
 //! Der Check-in beantwortet ausschließlich die Frage "Report jetzt senden?". Der Server schickt dem
 //! Agent bewusst nie Befehle, Pfade oder Skripte.
 
+use crate::audit::{self, Outcome};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{bearer, ClientIp};
 use crate::security;
@@ -47,6 +48,22 @@ impl<const PER_MINUTE: u32> FromRequestParts<AppState> for AgentHost<PER_MINUTE>
         }
         st.limiter
             .check_ip(&format!("{route}-bad"), &ip, 20, Duration::from_secs(600))?;
+        // An agent with an old token asks again and again: one entry per address and hour is enough.
+        let first = st
+            .limiter
+            .check_ip("agent-login-audit", &ip, 1, Duration::from_secs(3600));
+        if first.is_ok() {
+            audit::record(
+                &st.pool,
+                None,
+                "agent",
+                "agent.login_failed",
+                None,
+                Outcome::Denied,
+                &ip,
+            )
+            .await;
+        }
         Err(ApiError::Unauthorized)
     }
 }

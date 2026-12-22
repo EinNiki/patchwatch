@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { api, ApiError } from "@/lib/api";
 import { Button, Field, Select, TextInput } from "@/components/Controls";
 import { Dialog } from "@/components/Dialog";
+import { ReauthField } from "@/components/Reauth";
 import { ErrorNote } from "@/components/States";
 import { useAuth } from "@/components/AuthProvider";
 import { createSummary, sameSet, sensitiveChange, templateOf, togglePerm, type RolesResponse } from "@/lib/roles";
@@ -13,6 +14,9 @@ import { PermissionSwitches } from "./PermissionSwitches";
 import { useT } from "@/i18n";
 
 export type DialogMode = { kind: "create" } | { kind: "edit"; user: UserRow } | { kind: "approve"; user: UserRow };
+
+/** What an administrator can reset for someone else. */
+export type ResetKind = "password" | "mfa";
 
 const FORM_ID = "user-dialog-form";
 
@@ -24,7 +28,7 @@ export function UserDialog({
   onDone,
   onReset,
 }: {
-  onReset?: (u: UserRow) => void;
+  onReset: (u: UserRow, what: ResetKind) => void;
   mode: DialogMode | null;
   roles: RolesResponse | undefined;
   onClose: () => void;
@@ -44,7 +48,7 @@ export function UserDialog({
   );
 }
 
-function Form({ mode, roles, footer, onClose, onDone, onReset }: { onReset?: (u: UserRow) => void; mode: DialogMode; roles: RolesResponse; footer: HTMLElement | null; onClose: () => void; onDone: (r: { password?: string; name: string }) => void }) {
+function Form({ mode, roles, footer, onClose, onDone, onReset }: { onReset: (u: UserRow, what: ResetKind) => void; mode: DialogMode; roles: RolesResponse; footer: HTMLElement | null; onClose: () => void; onDone: (r: { password?: string; name: string }) => void }) {
   const t = useT();
   const { me } = useAuth();
   const user = mode.kind === "create" ? null : mode.user;
@@ -180,15 +184,7 @@ function Form({ mode, roles, footer, onClose, onDone, onReset }: { onReset?: (u:
             <TextInput value={confirmName} onChange={(e) => setConfirmName(e.target.value)} autoComplete="off" />
           </Field>
         ) : null}
-        {needsPw ? (
-          oidcMe ? (
-            <p className="m-0 text-xs text-fg2">{t("auth.ud.freshLogin")}</p>
-          ) : (
-            <Field label={t("auth.ud.yourPassword")}>
-              <TextInput type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
-            </Field>
-          )
-        ) : null}
+        {needsPw ? <ReauthField value={pw} onChange={setPw} /> : null}
         {summary ? <p className="m-0 text-sm text-fg2">{summary}</p> : null}
       </form>
       {footer
@@ -196,10 +192,11 @@ function Form({ mode, roles, footer, onClose, onDone, onReset }: { onReset?: (u:
             <div className="flex flex-col gap-2">
               {error ? <ErrorNote message={error} /> : null}
               <div className="flex flex-wrap justify-end gap-2">
-                {mode.kind === "edit" && onReset && user && user.auth_kind === "local" && !user.is_self ? (
-                  <Button className="mr-auto" onClick={() => onReset(user)}>
-                    {t("auth.ud.resetPassword")}
-                  </Button>
+                {mode.kind === "edit" && user && !user.is_self ? (
+                  <div className="mr-auto flex flex-wrap gap-2">
+                    {user.auth_kind === "local" ? <Button onClick={() => onReset(user, "password")}>{t("auth.ud.resetPassword")}</Button> : null}
+                    {user.mfa_enabled ? <Button onClick={() => onReset(user, "mfa")}>{t("auth.ud.resetMfa")}</Button> : null}
+                  </div>
                 ) : null}
                 <Button onClick={onClose}>{t("auth.cancel")}</Button>
                 <Button type="submit" form={FORM_ID} variant="primary" busy={busy}>

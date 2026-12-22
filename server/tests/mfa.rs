@@ -151,7 +151,7 @@ async fn enable_mfa(app: &Router, s: &Sess) -> (String, Vec<String>) {
         Method::POST,
         "/api/v1/auth/2fa/setup",
         &s.h(),
-        Some(json!({})),
+        Some(json!({"confirm_password": PW})),
     )
     .await;
     assert_eq!(r.status, StatusCode::OK);
@@ -398,12 +398,19 @@ async fn disable_needs_password_and_code_and_admin_can_reset(pool: PgPool) {
             || own.status == StatusCode::NOT_FOUND
             || own.status == StatusCode::NO_CONTENT
     );
+    // The list shows who has it, so that the UI can offer the reset.
+    let list = call(&app, Method::GET, "/api/v1/users", &boss.h(), None).await;
+    let has = |name: &str| {
+        let users = list.json["users"].as_array().unwrap();
+        users.iter().find(|u| u["username"] == name).unwrap()["mfa_enabled"].clone()
+    };
+    assert_eq!((has("mfa4"), has("boss")), (json!(true), json!(false)));
     let r = call(
         &app,
         Method::POST,
         &format!("/api/v1/users/{id}/reset-2fa"),
         &boss.h(),
-        Some(json!({})),
+        Some(json!({"confirm_password": PW})),
     )
     .await;
     assert_eq!(r.status, StatusCode::NO_CONTENT);

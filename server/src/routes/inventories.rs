@@ -1,7 +1,8 @@
 use super::agent::AgentHost;
+use crate::audit;
 use crate::authz;
 use crate::error::{ApiError, ApiResult};
-use crate::extract::{AuthFirst, Authed, CsrfAuthed};
+use crate::extract::{AuthFirst, Authed, ClientIp, CsrfAuthed};
 use crate::{sbom, AppState};
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
@@ -64,12 +65,16 @@ pub async fn list(
 }
 
 pub async fn put(
-    _: CsrfAuthed<authz::p::HostsWrite>,
+    CsrfAuthed(me, _): CsrfAuthed<authz::p::HostsWrite>,
     State(st): State<AppState>,
+    ClientIp(ip): ClientIp,
     Path((host_id, key)): Path<(i64, String)>,
     Json(input): Json<Import>,
 ) -> ApiResult<Json<Value>> {
-    store(&st, host_id, &key, input).await
+    let label = input.label.trim().to_owned();
+    let stored = store(&st, host_id, &key, input).await?;
+    audit::done(&st.pool, &me, "inventory.imported", Some(&label), &ip).await;
+    Ok(stored)
 }
 
 #[derive(Deserialize)]
@@ -89,8 +94,9 @@ fn double_option<'de, D: serde::Deserializer<'de>>(
 /// Bezeichnung und Zuordnung (Image oder Ort) eines Inventars ändern, ohne das SBOM neu hochzuladen. Die Komponenten und
 /// das Prüfergebnis bleiben; nur die Zuordnung zu einem Container ändert sich.
 pub async fn edit(
-    _: CsrfAuthed<authz::p::HostsWrite>,
+    CsrfAuthed(me, _): CsrfAuthed<authz::p::HostsWrite>,
     State(st): State<AppState>,
+    ClientIp(ip): ClientIp,
     Path((host_id, key)): Path<(i64, String)>,
     Json(input): Json<Edit>,
 ) -> ApiResult<StatusCode> {
@@ -109,22 +115,22 @@ pub async fn edit(
         sbom::text(identity, 512).map_err(ApiError::BadRequest)?;
     }
     let mut tx = st.pool.begin().await?;
-    let done = sqlx::query(
+    let label: String = sqlx::query_scalar(
         "UPDATE software_inventories SET label = COALESCE($3, label), \
-         identity = CASE WHEN $4 THEN $5 ELSE identity END WHERE host_id = $1 AND inventory_key = $2",
+         identity = CASE WHEN $4 THEN $5 ELSE identity END WHERE host_id = $1 AND inventory_key = $2 \
+         RETURNING label",
     )
     .bind(host_id)
     .bind(&key)
     .bind(input.label.as_deref().map(str::trim))
     .bind(identity.is_some())
     .bind(identity.clone().flatten())
-    .execute(&mut *tx)
-    .await?;
-    if done.rows_affected() == 0 {
-        return Err(ApiError::NotFound);
-    }
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ApiError::NotFound)?;
     crate::live::notify(&mut tx, "software_inventory", Some(host_id), None).await;
     tx.commit().await?;
+    audit::done(&st.pool, &me, "inventory.updated", Some(&label), &ip).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -222,22 +228,23 @@ pub async fn store(
 }
 
 pub async fn remove(
-    _: CsrfAuthed<authz::p::HostsWrite>,
+    CsrfAuthed(me, _): CsrfAuthed<authz::p::HostsWrite>,
     State(st): State<AppState>,
+    ClientIp(ip): ClientIp,
     Path((host_id, key)): Path<(i64, String)>,
 ) -> ApiResult<StatusCode> {
     let mut tx = st.pool.begin().await?;
-    let removed =
-        sqlx::query("DELETE FROM software_inventories WHERE host_id=$1 AND inventory_key=$2")
-            .bind(host_id)
-            .bind(key)
-            .execute(&mut *tx)
-            .await?;
-    if removed.rows_affected() == 0 {
-        return Err(ApiError::NotFound);
-    }
+    let label: String = sqlx::query_scalar(
+        "DELETE FROM software_inventories WHERE host_id=$1 AND inventory_key=$2 RETURNING label",
+    )
+    .bind(host_id)
+    .bind(key)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ApiError::NotFound)?;
     crate::live::notify(&mut tx, "software_inventory", Some(host_id), None).await;
     tx.commit().await?;
+    audit::done(&st.pool, &me, "inventory.deleted", Some(&label), &ip).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -844,7 +844,7 @@ async fn sessions_end_on_role_change_lock_reset_and_delete(pool: PgPool) {
         Method::POST,
         &format!("/api/v1/users/{}/reset-password", ids["u-reset"]),
         &a.h(),
-        None,
+        Some(json!({"confirm_password": PW})),
     )
     .await;
     assert_eq!(r.status, StatusCode::OK);
@@ -1856,4 +1856,286 @@ async fn own_display_name_can_be_changed_and_stays_unique(pool: PgPool) {
             .await
             .unwrap();
     assert_eq!(n, 1);
+}
+
+// ---------- Password again before anything that opens a way into an account ----------
+
+async fn add_passkey(pool: &PgPool, admin_id: i64) {
+    sqlx::query("INSERT INTO passkeys (admin_id, credential_id, credential, name) VALUES ($1, $2, '{}', 'Testwert')")
+        .bind(admin_id)
+        .bind(format!("cred-{admin_id}").into_bytes())
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// (number of passkeys, password login disabled, two-factor on, recovery codes)
+async fn sign_in_ways(pool: &PgPool, id: i64) -> (i64, bool, bool, i64) {
+    sqlx::query_as(
+        "SELECT (SELECT count(*) FROM passkeys WHERE admin_id = a.id), password_login_disabled, totp_enabled, \
+         (SELECT count(*) FROM totp_recovery_codes WHERE admin_id = a.id) FROM admin_users a WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// The account as somebody else could have prepared it: a passkey, no password login, and a second factor.
+async fn prepare_ways(pool: &PgPool, id: i64) {
+    add_passkey(pool, id).await;
+    sqlx::query("UPDATE admin_users SET password_login_disabled = true, totp_enabled = true, totp_secret = 'x' WHERE id = $1")
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO totp_recovery_codes (admin_id, code_hash) VALUES ($1, 'x')")
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+fn state_with_passkeys(pool: PgPool) -> AppState {
+    let cfg = Config::from_sources(None, &|k| match k {
+        "PATCHWATCH_TRUST_PROXY" => Some("true".to_owned()),
+        "PATCHWATCH_PUBLIC_URL" => Some("http://localhost:3000".to_owned()),
+        _ => None,
+    })
+    .unwrap();
+    AppState::new(pool, cfg).unwrap()
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_stolen_session_alone_cannot_open_a_way_into_an_account(pool: PgPool) {
+    let app = router(state_with_passkeys(pool.clone()));
+    let me = mk(&pool, "myself", "admin", "active").await;
+    let other = mk(&pool, "other", "viewer", "active").await;
+    add_passkey(&pool, me).await;
+    let s = login(&app, "myself").await;
+    for (method, uri, body) in [
+        (Method::POST, "/api/v1/auth/2fa/setup".to_owned(), json!({})),
+        (
+            Method::POST,
+            "/api/v1/auth/passkeys/register/start".to_owned(),
+            json!({}),
+        ),
+        (
+            Method::PUT,
+            "/api/v1/auth/password-login".to_owned(),
+            json!({"disabled": true}),
+        ),
+        (
+            Method::POST,
+            format!("/api/v1/users/{other}/reset-password"),
+            json!({}),
+        ),
+        (
+            Method::POST,
+            format!("/api/v1/users/{other}/reset-2fa"),
+            json!({}),
+        ),
+    ] {
+        let with = |pw: &str| {
+            let mut b = body.clone();
+            b["confirm_password"] = json!(pw);
+            b
+        };
+        let attempt = |b: Value| call_owned(&app, method.clone(), &uri, &s, b);
+        let r = attempt(body.clone()).await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{uri}: {}", r.raw);
+        assert!(r.raw.contains("Passwort benötigt"), "{uri}: {}", r.raw);
+        let r = attempt(with("TESTWERT-falsch-0001")).await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{uri}: {}", r.raw);
+        // The right password works, however many confirmations came before it.
+        let r = attempt(with(PW)).await;
+        assert!(r.status.is_success(), "{uri}: {} {}", r.status, r.raw);
+    }
+    // Switching the password login on again opens nothing new.
+    let r = call_owned(
+        &app,
+        Method::PUT,
+        "/api/v1/auth/password-login",
+        &s,
+        json!({"disabled": false}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    // Guessing stays limited, even for the right password afterwards.
+    for _ in 0..5 {
+        let b = json!({"confirm_password": "TESTWERT-falsch-0002"});
+        let r = call_owned(&app, Method::POST, "/api/v1/auth/2fa/setup", &s, b).await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN);
+    }
+    let b = json!({"confirm_password": PW});
+    let r = call_owned(&app, Method::POST, "/api/v1/auth/2fa/setup", &s, b).await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+async fn call_owned(app: &Router, method: Method, uri: &str, s: &Sess, body: Value) -> Resp {
+    call(app, method, uri, &s.h(), Some(body)).await
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn taking_an_account_back_removes_its_passkeys(pool: PgPool) {
+    let app = router(state(pool.clone()));
+    mk(&pool, "boss", "admin", "active").await;
+    let s = login(&app, "boss").await;
+    for (n, (method, tail)) in [
+        (Method::POST, "/reset-password"),
+        (Method::POST, "/reset-2fa"),
+        (Method::POST, "/lock"),
+        (Method::DELETE, ""),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let name = format!("target-{n}");
+        let id = mk(&pool, &name, "viewer", "active").await;
+        let bystander = mk(&pool, &format!("bystander-{n}"), "viewer", "active").await;
+        prepare_ways(&pool, id).await;
+        prepare_ways(&pool, bystander).await;
+        let body = match tail {
+            "" => json!({"confirm_name": name}),
+            "/lock" => json!({}),
+            _ => json!({"confirm_password": PW}),
+        };
+        let r = call_owned(&app, method, &format!("/api/v1/users/{id}{tail}"), &s, body).await;
+        assert!(r.status.is_success(), "{tail}: {} {}", r.status, r.raw);
+        let (passkeys, no_password, mfa, codes) = sign_in_ways(&pool, id).await;
+        assert_eq!((passkeys, no_password), (0, false), "{tail}");
+        // Only the reset of the second factor (and the deletion) takes the second factor away.
+        let mfa_kept = matches!(tail, "/reset-password" | "/lock");
+        assert_eq!((mfa, codes), (mfa_kept, i64::from(mfa_kept)), "{tail}");
+        assert_eq!(sign_in_ways(&pool, bystander).await, (1, true, true, 1));
+    }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn recover_admin_opens_an_account_that_only_accepts_a_lost_device(pool: PgPool) {
+    let id = mk(&pool, "notfall", "admin", "active").await;
+    prepare_ways(&pool, id).await;
+    let app = router(state(pool.clone()));
+    assert!(login_with(&app, "notfall", PW).await.is_none());
+    admin::recover_admin(&pool, "notfall", "TESTWERT-notfall-0001")
+        .await
+        .unwrap();
+    assert_eq!(sign_in_ways(&pool, id).await, (0, false, false, 0));
+    assert!(login_with(&app, "notfall", "TESTWERT-notfall-0001")
+        .await
+        .is_some());
+}
+
+// ---------- Activity log: nobody changes hosts, sources, channels or settings unseen ----------
+
+/// (action, target, who) of all entries except logins, oldest first.
+async fn log_entries(pool: &PgPool) -> Vec<(String, Option<String>, String)> {
+    sqlx::query_as("SELECT action, target, actor_name FROM audit_log WHERE action NOT LIKE 'login%' ORDER BY id")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn changes_to_hosts_settings_channels_and_sources_are_logged(pool: PgPool) {
+    let app = router(state(pool.clone()));
+    mk(&pool, "boss", "admin", "active").await;
+    let s = login(&app, "boss").await;
+    sqlx::query("DELETE FROM audit_log")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let send = |method: Method, uri: String, body: Value| {
+        let (app, s) = (&app, &s);
+        async move {
+            let r = call_owned(app, method, &uri, s, body).await;
+            assert!(r.status.is_success(), "{uri}: {} {}", r.status, r.raw);
+            r.json
+        }
+    };
+    let host = send(
+        Method::POST,
+        "/api/v1/hosts".into(),
+        json!({"name": "web-1"}),
+    )
+    .await;
+    let host = format!("/api/v1/hosts/{}", host["id"]);
+    send(Method::POST, format!("{host}/rotate-token"), json!({})).await;
+    let inventory = format!("{host}/inventories/app");
+    let sbom = json!({"bomFormat": "CycloneDX", "specVersion": "1.5", "components": []});
+    send(
+        Method::PUT,
+        inventory.clone(),
+        json!({"label": "Shop", "kind": "application", "sbom": sbom}),
+    )
+    .await;
+    send(Method::PATCH, inventory.clone(), json!({"label": "Shop 2"})).await;
+    send(Method::DELETE, inventory, json!({})).await;
+    send(Method::DELETE, host, json!({})).await;
+    send(
+        Method::PUT,
+        "/api/v1/settings".into(),
+        json!({"report_retention_days": 30}),
+    )
+    .await;
+    send(
+        Method::PUT,
+        "/api/v1/notifications/ntfy".into(),
+        json!({"enabled": false, "config": {}}),
+    )
+    .await;
+    let source = send(
+        Method::POST,
+        "/api/v1/feeds".into(),
+        json!({"type": "nvd", "label": "NVD 2", "base_url": "https://example.org/nvd"}),
+    )
+    .await;
+    let source = format!("/api/v1/feeds/{}", source["id"].as_str().unwrap());
+    send(Method::PUT, source.clone(), json!({"label": "NVD 3"})).await;
+    send(Method::DELETE, source, json!({})).await;
+
+    let entry = |action: &str, target: Option<&str>| {
+        (
+            action.to_owned(),
+            target.map(str::to_owned),
+            "boss".to_owned(),
+        )
+    };
+    assert_eq!(
+        log_entries(&pool).await,
+        [
+            entry("host.created", Some("web-1")),
+            entry("host.token_rotated", Some("web-1")),
+            entry("inventory.imported", Some("Shop")),
+            entry("inventory.updated", Some("Shop 2")),
+            entry("inventory.deleted", Some("Shop 2")),
+            entry("host.deleted", Some("web-1")),
+            entry("settings.updated", None),
+            entry("channel.updated", Some("ntfy")),
+            entry("source.created", Some("NVD 2")),
+            entry("source.updated", Some("NVD 3")),
+            entry("source.deleted", Some("NVD 3")),
+        ]
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_wrong_agent_token_is_logged_once_per_address(pool: PgPool) {
+    let app = router(state(pool.clone()));
+    for ip in ["10.7.0.1", "10.7.0.1", "10.7.1.1", "10.7.0.1"] {
+        let headers = [
+            ("x-forwarded-for", ip),
+            ("authorization", "Bearer TESTWERT-token"),
+        ];
+        let r = call(&app, Method::POST, "/api/v1/agent/checkin", &headers, None).await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    }
+    let rows: Vec<(String, String, String, String)> =
+        sqlx::query_as("SELECT action, actor_name, result, ip FROM audit_log ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    let row = |ip: &str| ["agent.login_failed", "agent", "denied", ip].map(str::to_owned);
+    let rows: Vec<_> = rows.into_iter().map(|r| [r.0, r.1, r.2, r.3]).collect();
+    assert_eq!(rows, [row("10.7.0.0/24"), row("10.7.1.0/24")]);
 }

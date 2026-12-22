@@ -60,10 +60,12 @@ pub async fn upsert_admin_with(
 }
 
 /// Notzugang: macht `username` zu einem aktiven, lokalen Administrator mit dem gegebenen Passwort (legt das Konto an,
-/// falls es fehlt), hebt Sperre/Löschvermerk/OIDC-Bindung auf und beendet alle Sitzungen des Kontos. Nur für den
+/// falls es fehlt), hebt Sperre/Löschvermerk/OIDC-Bindung auf, beendet alle Sitzungen des Kontos und entfernt Passkeys und
+/// Zwei-Faktor (das Gerät kann verloren sein). Nur für den
 /// Server-Unterbefehl `reset-admin` (Zugriff auf den Server selbst ist die Berechtigung); schreibt einen Protokolleintrag.
 pub async fn recover_admin(pool: &PgPool, username: &str, password: &str) -> Result<()> {
     let hash = validated_hash(username, password).await?;
+    let mut tx = pool.begin().await?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO admin_users (username, password_hash, must_change_password, role, status, auth_kind) \
          VALUES ($1, $2, false, 'admin', 'active', 'local') \
@@ -73,12 +75,11 @@ pub async fn recover_admin(pool: &PgPool, username: &str, password: &str) -> Res
     )
     .bind(username)
     .bind(hash)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await?;
-    sqlx::query("DELETE FROM sessions WHERE admin_id = $1")
-        .bind(id)
-        .execute(pool)
-        .await?;
+    crate::routes::users::revoke_access(&mut tx, id).await?;
+    crate::routes::mfa::reset(&mut tx, id).await?;
+    tx.commit().await?;
     crate::audit::record(
         pool,
         Some(id),

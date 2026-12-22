@@ -9,6 +9,7 @@
 use crate::audit::{self, Outcome};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{ClientIp, SelfAdmin, SelfCsrfAdmin};
+use crate::routes::users::{reauth, Confirm};
 use crate::security;
 use crate::state::AppState;
 use axum::extract::{Path, State};
@@ -149,8 +150,11 @@ pub async fn list(State(st): State<AppState>, SelfAdmin(me): SelfAdmin) -> ApiRe
 pub async fn register_start(
     State(st): State<AppState>,
     SelfCsrfAdmin(me): SelfCsrfAdmin,
+    body: Option<Json<Confirm>>,
 ) -> ApiResult<Json<Value>> {
     let w = webauthn(&st)?;
+    // A passkey outlives the session: with a stolen one, nobody must be able to add their own device.
+    reauth(&st, &st.pool, &me, Confirm::password(&body)).await?;
     let (handle, display): (String, String) =
         sqlx::query_as("SELECT webauthn_handle::text, display_name FROM admin_users WHERE id = $1")
             .bind(me.id)
@@ -278,6 +282,8 @@ pub async fn remove(
 #[derive(Deserialize)]
 pub struct PasswordLogin {
     disabled: bool,
+    /// Only needed to switch it off.
+    confirm_password: Option<String>,
 }
 
 /// Anmeldung per Passwort für das eigene Konto ein- oder ausschalten. Aus nur mit mindestens einem Passkey.
@@ -301,6 +307,9 @@ pub async fn set_password_login(
         return Err(ApiError::Conflict(
             "Lege zuerst einen Passkey an, sonst sperrst du dich aus".into(),
         ));
+    }
+    if b.disabled {
+        reauth(&st, &mut *tx, &me, b.confirm_password.as_deref()).await?;
     }
     sqlx::query("UPDATE admin_users SET password_login_disabled = $2 WHERE id = $1")
         .bind(me.id)

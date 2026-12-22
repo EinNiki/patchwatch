@@ -10,6 +10,7 @@ use crate::audit::{self, Outcome};
 use crate::authz;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{ClientIp, CsrfAuthed, SelfAdmin, SelfCsrfAdmin};
+use crate::routes::users::{reauth, Confirm};
 use crate::security;
 use crate::state::AppState;
 use crate::totp;
@@ -21,6 +22,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sqlx::PgConnection;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -320,6 +322,7 @@ pub async fn status(
 pub async fn setup(
     State(st): State<AppState>,
     SelfCsrfAdmin(admin): SelfCsrfAdmin,
+    body: Option<Json<Confirm>>,
 ) -> ApiResult<Json<Value>> {
     st.limiter.check(
         &format!("mfa-manage:{}", admin.id),
@@ -331,6 +334,8 @@ pub async fn setup(
             "Zwei-Faktor ist schon eingeschaltet".into(),
         ));
     }
+    // Otherwise a stolen session could lock the owner out of the account.
+    reauth(&st, &st.pool, &admin, Confirm::password(&body)).await?;
     let b32 = totp::base32_encode(&totp::new_secret());
     let stored = seal(&st, &b32)?;
     sqlx::query("UPDATE admin_users SET totp_secret = $2, totp_last_step = NULL WHERE id = $1")
@@ -445,7 +450,9 @@ pub async fn disable(
     if check_code(&st, admin.id, &b.code).await?.is_none() {
         return Err(ApiError::Forbidden("Der Code stimmt nicht"));
     }
-    reset(&st, admin.id).await?;
+    let mut tx = st.pool.begin().await?;
+    reset(&mut tx, admin.id).await?;
+    tx.commit().await?;
     audit::record(
         &st.pool,
         Some(admin.id),
@@ -459,8 +466,7 @@ pub async fn disable(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn reset(st: &AppState, admin_id: i64) -> ApiResult<()> {
-    let mut tx = st.pool.begin().await?;
+pub(crate) async fn reset(tx: &mut PgConnection, admin_id: i64) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE admin_users SET totp_enabled = false, totp_secret = NULL, totp_last_step = NULL WHERE id = $1",
     )
@@ -469,18 +475,19 @@ async fn reset(st: &AppState, admin_id: i64) -> ApiResult<()> {
     .await?;
     sqlx::query("DELETE FROM totp_recovery_codes WHERE admin_id = $1")
         .bind(admin_id)
-        .execute(&mut *tx)
+        .execute(tx)
         .await?;
-    tx.commit().await?;
     Ok(())
 }
 
-/// Verwalter setzt Zwei-Faktor eines anderen Kontos zurück (Gerät verloren). Beendet dessen Sitzungen.
+/// Verwalter setzt Zwei-Faktor eines anderen Kontos zurück (Gerät verloren). Beendet dessen Sitzungen und entfernt die
+/// Passkeys (sie können auf demselben Gerät liegen).
 pub async fn admin_reset(
     CsrfAuthed(me, _): CsrfAuthed<authz::p::UsersManage>,
     State(st): State<AppState>,
     ClientIp(ip): ClientIp,
     Path(id): Path<i64>,
+    body: Option<Json<Confirm>>,
 ) -> ApiResult<StatusCode> {
     if id == me.id {
         return Err(ApiError::Forbidden(
@@ -490,12 +497,10 @@ pub async fn admin_reset(
     let mut tx = st.pool.begin().await?;
     let t = super::users::target(&mut tx, id).await?;
     super::users::require_covers(&me, &t)?;
+    reauth(&st, &mut *tx, &me, Confirm::password(&body)).await?;
+    reset(&mut tx, id).await?;
+    super::users::revoke_access(&mut tx, id).await?;
     tx.commit().await?;
-    reset(&st, id).await?;
-    sqlx::query("DELETE FROM sessions WHERE admin_id = $1")
-        .bind(id)
-        .execute(&st.pool)
-        .await?;
     audit::record(
         &st.pool,
         Some(me.id),

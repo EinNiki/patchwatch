@@ -1,8 +1,9 @@
 //! Einstellungen, die zur Laufzeit in der UI änderbar sind (Tabelle `settings`).
 
+use crate::audit;
 use crate::authz;
 use crate::error::{ApiError, ApiResult};
-use crate::extract::{Authed, CsrfAuthed};
+use crate::extract::{Authed, ClientIp, CsrfAuthed};
 use crate::schedule::{self, ReportSchedule};
 use crate::state::AppState;
 use axum::extract::State;
@@ -99,8 +100,9 @@ pub struct Body {
 }
 
 pub async fn put(
-    CsrfAuthed(_, _): CsrfAuthed<authz::p::SettingsWrite>,
+    CsrfAuthed(me, _): CsrfAuthed<authz::p::SettingsWrite>,
     State(st): State<AppState>,
+    ClientIp(ip): ClientIp,
     Json(body): Json<Body>,
 ) -> ApiResult<Json<Value>> {
     // Erst alles prüfen, dann in einer Transaktion schreiben: ein ungültiger Wert ändert nichts.
@@ -206,5 +208,6 @@ pub async fn put(
         .await?;
     }
     tx.commit().await?;
+    audit::done(&st.pool, &me, "settings.updated", None, &ip).await;
     Ok(Json(json!({ "ok": true })))
 }

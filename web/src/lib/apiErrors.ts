@@ -13,7 +13,7 @@ export function describeApiError(status: number, serverMessage?: string, retryAf
     case 401:
       return tr("api.401");
     case 403:
-      return tr("api.403");
+      return msg || tr("api.403");
     case 404:
       return tr("api.404");
     case 409:

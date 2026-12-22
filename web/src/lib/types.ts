@@ -387,6 +387,7 @@ export interface UserRow {
   last_login_at: string | null;
   has_avatar: boolean;
   oidc_linked: boolean;
+  mfa_enabled: boolean;
   requested_role: string | null;
   is_self: boolean;
   /** Wirksame Rechte (Vorlage der Rolle oder eigene Auswahl). */

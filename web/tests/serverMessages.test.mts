@@ -63,7 +63,7 @@ const files = existsSync(SERVER) ? (readdirSync(SERVER, { recursive: true }) as 
 const all = files.map((file) => ({ file, found: literals(readFileSync(new URL(file, SERVER), "utf8")) }));
 
 /** Answers with these errors show a fixed text of the UI (see `describeApiError`); the others here go to the log or to serde. */
-const ELSEWHERE = /(?:\b(?:info|warn|error|debug|trace)!\(|\.expect\(|Forbidden\(|TooMany\w*\(|Internal\(|write_str\(|\bquery\w*(?:::<[^(]*>)?\()[^;]*$/;
+const ELSEWHERE = /(?:\b(?:info|warn|error|debug|trace)!\(|\.expect\(|TooMany\w*\(|Internal\(|write_str\(|\bquery\w*(?:::<[^(]*>)?\()[^;]*$/;
 const SQL = /\b(SELECT|INSERT|UPDATE|DELETE|FROM|WHERE)\b/;
 
 test("jeder deutsche Servertext, den die Oberfläche zeigt, hat eine englische Fassung", () => {

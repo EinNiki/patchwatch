@@ -65,10 +65,10 @@ export function AuditTab() {
               <caption>{t("auth.audit.caption")}</caption>
               <thead>
                 <tr>
-                  <th scope="col" className="w-[17%] min-w-32"><span className="th-pad">{t("auth.audit.col.time")}</span></th>
-                  <th scope="col" className="w-[16%] min-w-24"><span className="th-pad">{t("auth.audit.col.user")}</span></th>
-                  <th scope="col" className="w-[25%] min-w-32"><span className="th-pad">{t("auth.audit.col.event")}</span></th>
-                  <th scope="col" className="w-[17%] min-w-24"><span className="th-pad">{t("auth.audit.col.target")}</span></th>
+                  <th scope="col" className="w-[15%] min-w-32"><span className="th-pad">{t("auth.audit.col.time")}</span></th>
+                  <th scope="col" className="w-[14%] min-w-24"><span className="th-pad">{t("auth.audit.col.user")}</span></th>
+                  <th scope="col" className="w-[20%] min-w-32"><span className="th-pad">{t("auth.audit.col.event")}</span></th>
+                  <th scope="col" className="w-[26%] min-w-24"><span className="th-pad">{t("auth.audit.col.target")}</span></th>
                   <th scope="col" className="w-[13%] min-w-28"><span className="th-pad">{t("auth.audit.col.result")}</span></th>
                   <th scope="col" className="w-[12%] min-w-24"><span className="th-pad">{t("auth.audit.col.ip")}</span></th>
                 </tr>
@@ -77,11 +77,11 @@ export function AuditTab() {
                 {rows.map((r) => (
                   <tr key={r.id}>
                     <td className="cell-primary"><time dateTime={r.at}>{absTime(r.at)}</time></td>
-                    <td data-label={t("auth.audit.col.user")} className="truncate">{r.actor_name}</td>
+                    <td data-label={t("auth.audit.col.user")}>{r.actor_name}</td>
                     <td data-label={t("auth.audit.col.event")}>{actionLabel(r.action)}</td>
-                    <td data-label={t("auth.audit.col.target")} className="truncate">{r.target ?? "–"}</td>
-                    <td data-label={t("auth.audit.col.result")}><StatusBadge info={resultInfo(r.result)} /></td>
-                    <td data-label={t("auth.audit.col.ip")} className="text-fg3">{r.ip || "–"}</td>
+                    <td data-label={t("auth.audit.col.target")}>{r.target ?? "–"}</td>
+                    <td data-label={t("auth.audit.col.result")} className="cell-status"><StatusBadge info={resultInfo(r.result)} /></td>
+                    <td data-label={t("auth.audit.col.ip")} className="whitespace-nowrap text-fg3">{r.ip || "–"}</td>
                   </tr>
                 ))}
               </tbody>

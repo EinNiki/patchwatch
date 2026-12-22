@@ -58,6 +58,14 @@ Maßgeblich ist immer der **Server**; die Oberfläche blendet nur aus, sperrt mi
   der Server-Pfad ist getestet.
 - Wer `users.manage` hat, kann Konten mit **gleichen oder weniger** Rechten verwalten, aber keine stärkeren: Zwei Verwalter mit
   gleichem Rechteumfang können sich gegenseitig sperren (gewollt; der letzte lokale Verwalter bleibt geschützt).
+- **Bestätigung mit dem eigenen Passwort** (OIDC und LDAP: Anmeldung höchstens 5 Minuten alt) verlangt der Server für alles, was einen
+  neuen Weg in ein Konto öffnet: Zwei-Faktor einrichten, Passkey anlegen, Anmeldung per Passwort ausschalten, Passwort oder
+  Zwei-Faktor eines anderen Kontos zurücksetzen, Verwaltungsrechte vergeben. Eine gestohlene Sitzung allein reicht dafür nicht.
+  Fünf Fehlversuche in 10 Minuten sperren die Bestätigung für diese Zeit.
+- **Sperren, Passwort zurücksetzen und Zwei-Faktor zurücksetzen** beenden alle Sitzungen des Kontos und entfernen seine Passkeys; die
+  Anmeldung per Passwort ist danach wieder eingeschaltet. Nach dem Entsperren legt der Benutzer seine Passkeys neu an.
+- Im **Aktivitätsprotokoll** stehen auch Änderungen an Hosts (samt Token), CVE-Quellen, Inventaren, Benachrichtigungskanälen und
+  Einstellungen sowie Agenten mit ungültigem Token (je Adresse höchstens einmal pro Stunde). Werte und Geheimnisse stehen nie darin.
 - Wiederherstellung bei Aussperrung: `patchwatch-server reset-admin <benutzer>` auf dem Server (siehe README, „Zugang wiederherstellen“).
 
 ## Passkeys und LDAP

@@ -54,6 +54,10 @@ test("Links gibt es nur über den gemeinsamen Baustein Link (ohne automatisches 
   assert.match(readFileSync("src/components/Link.tsx", "utf8"), /prefetch=\{false\}/);
 });
 
+test("Tabellenzellen kürzen nie selbst: `truncate` wirkt dort nur mit fester Breite und verbreitert sonst die Seite", () => {
+  for (const f of files("src", /\.tsx$/)) assert.doesNotMatch(readFileSync(f, "utf8"), /<td[^>]*className="[^"]*\btruncate\b/, `${f}: truncate gehört auf ein Element in der Zelle`);
+});
+
 test("Reiter gibt es nur über den gemeinsamen Baustein Tabs", () => {
   for (const f of files("src", /\.tsx$/)) {
     if (f.endsWith("components/Tabs.tsx")) continue;

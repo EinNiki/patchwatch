@@ -2,6 +2,7 @@
 //! Es nimmt absichtlich keine freien Datenstrukturen entgegen, damit nie ein Passwort, Token, Secret oder eine
 //! Sitzungs-ID hineingelangt. Fehler beim Schreiben werden nur gezählt/gewarnt und stoppen die Aktion nicht.
 
+use crate::extract::Admin;
 use sqlx::PgPool;
 use std::net::IpAddr;
 
@@ -65,6 +66,20 @@ pub async fn record(
     if let Err(e) = r {
         tracing::warn!(error = %e, "Aktivitätsprotokoll konnte nicht geschrieben werden");
     }
+}
+
+/// Wie [`record`], für eine gelungene Aktion des angemeldeten Benutzers.
+pub async fn done(pool: &PgPool, me: &Admin, action: &str, target: Option<&str>, ip: &str) {
+    record(
+        pool,
+        Some(me.id),
+        &me.username,
+        action,
+        target,
+        Outcome::Ok,
+        ip,
+    )
+    .await;
 }
 
 /// Einträge älter als `days` Tage entfernen.

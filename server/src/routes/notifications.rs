@@ -1,9 +1,10 @@
 //! Konfiguration der Benachrichtigungskanäle. Geheimnisse sind nur schreibend: Sie werden nie
 //! zurückgegeben, in der Datenbank verschlüsselt abgelegt und in keiner Antwort oder Fehlermeldung gezeigt.
 
+use crate::audit;
 use crate::authz;
 use crate::error::{ApiError, ApiResult};
-use crate::extract::{Authed, CsrfAuthed};
+use crate::extract::{Authed, ClientIp, CsrfAuthed};
 use crate::notify::channels::{self, KINDS};
 use crate::notify::secret_target;
 use crate::notify::store::{self, Effective, Update};
@@ -143,6 +144,7 @@ fn clean_config(kind: &str, raw: &Value) -> ApiResult<Value> {
 pub async fn put(
     CsrfAuthed(me, _): CsrfAuthed<authz::p::ChannelsWrite>,
     State(st): State<AppState>,
+    ClientIp(ip): ClientIp,
     Path(kind): Path<String>,
     Json(body): Json<PutBody>,
 ) -> ApiResult<Json<Value>> {
@@ -258,6 +260,7 @@ pub async fn put(
         tracing::error!(error = %e, "Kanal speichern fehlgeschlagen");
         ApiError::Internal(e)
     })?;
+    audit::done(&st.pool, &me, "channel.updated", Some(&kind), &ip).await;
     let saved = store::load(&st.pool, &st.cfg, &kind)
         .await?
         .ok_or(ApiError::NotFound)?;

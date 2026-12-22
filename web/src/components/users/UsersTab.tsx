@@ -9,6 +9,7 @@ import { Button, Field, TextInput } from "@/components/Controls";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Dialog } from "@/components/Dialog";
 import { NavIcon } from "@/components/Icons";
+import { ReauthDialog, ReauthField } from "@/components/Reauth";
 import { RelTime } from "@/components/RelTime";
 import { ActionCell } from "@/components/ActionCell";
 import { Empty, ErrorNote, Loading } from "@/components/States";
@@ -18,7 +19,7 @@ import { kindLabel, statusLabel, rowGuard, type RolesResponse } from "@/lib/role
 import { useT } from "@/i18n";
 import type { StatusInfo } from "@/lib/status";
 import type { UserRow } from "@/lib/types";
-import { UserDialog, type DialogMode } from "./UserDialog";
+import { UserDialog, type DialogMode, type ResetKind } from "./UserDialog";
 import { OneTimePassword } from "./OneTimePassword";
 
 /** Statusanzeige je Kontostatus; die Beschriftung wird beim Rendern übersetzt. Unbekannt gilt wie gesperrt. */
@@ -40,13 +41,12 @@ function DeleteDialog({ user, sensitive, onClose, onDone }: { user: UserRow | nu
 
 function DeleteForm({ user, sensitive, onClose, onDone }: { user: UserRow; sensitive: readonly string[]; onClose: () => void; onDone: () => void }) {
   const t = useT();
-  const { me } = useAuth();
   const [name, setName] = useState("");
   const [pw, setPw] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // Wie der Server: Passwort, wenn das Konto sensible Rechte hat (Benutzerverwaltung, OIDC, Aktivitätsprotokoll).
-  const needsPw = user.permissions.some((p) => sensitive.includes(p)) && me.auth_kind === "local";
+  // Wie der Server: Bestätigung, wenn das Konto sensible Rechte hat (Benutzerverwaltung, OIDC, Aktivitätsprotokoll).
+  const needsPw = user.permissions.some((p) => sensitive.includes(p));
   return (
     <form
       onSubmit={(e) => {
@@ -54,7 +54,7 @@ function DeleteForm({ user, sensitive, onClose, onDone }: { user: UserRow; sensi
         if (name.trim() !== user.display_name) return setError(t("auth.users.nameMismatch"));
         setBusy(true);
         api
-          .delWithBody(`/users/${user.id}`, { confirm_name: name.trim(), confirm_password: needsPw ? pw : undefined })
+          .delWithBody(`/users/${user.id}`, { confirm_name: name.trim(), confirm_password: (needsPw && pw) || undefined })
           .then(onDone)
           .catch((err: unknown) => setError(err instanceof ApiError ? err.message : t("auth.users.deleteFailed")))
           .finally(() => setBusy(false));
@@ -67,11 +67,7 @@ function DeleteForm({ user, sensitive, onClose, onDone }: { user: UserRow; sensi
       <Field label={t("auth.ud.confirmName", { name: user.display_name })}>
         <TextInput value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" autoFocus />
       </Field>
-      {needsPw ? (
-        <Field label={t("auth.users.deletePassword")}>
-          <TextInput type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
-        </Field>
-      ) : null}
+      {needsPw ? <ReauthField value={pw} onChange={setPw} /> : null}
       {error ? <ErrorNote message={error} /> : null}
       <div className="flex justify-end gap-2">
         <Button onClick={onClose}>{t("auth.cancel")}</Button>
@@ -90,7 +86,7 @@ export function UsersTab({ roles }: { roles: RolesResponse | undefined }) {
   const [shown, setShown] = useState<{ name: string; password: string } | null>(null);
   const [del, setDel] = useState<UserRow | null>(null);
   const [lock, setLock] = useState<UserRow | null>(null);
-  const [reset, setReset] = useState<UserRow | null>(null);
+  const [reset, setReset] = useState<{ user: UserRow; what: ResetKind } | null>(null);
 
   const { me } = useAuth();
   const list = users.data?.users;
@@ -107,17 +103,17 @@ export function UsersTab({ roles }: { roles: RolesResponse | undefined }) {
     }
   }
 
-  async function doReset() {
-    const u = reset;
-    setReset(null);
-    if (!u) return;
-    try {
-      const r = await api.post<{ initial_password: string }>(`/users/${u.id}/reset-password`, undefined, { what: t("auth.users.resetFailed", { name: u.display_name }) });
-      setShown({ name: u.display_name, password: r.initial_password });
-      await users.reload();
-    } catch {
-      /* Toast vom API-Client */
+  async function doReset(confirm: { confirm_password?: string }) {
+    if (!reset) return;
+    const { user, what } = reset;
+    if (what === "password") {
+      const r = await api.post<{ initial_password: string }>(`/users/${user.id}/reset-password`, confirm, { silent: true });
+      setShown({ name: user.display_name, password: r.initial_password });
+    } else {
+      await api.post(`/users/${user.id}/reset-2fa`, confirm, { silent: true });
+      toast.success(t("auth.users.mfaReset", { name: user.display_name }));
     }
+    await users.reload();
   }
 
   return (
@@ -212,9 +208,9 @@ export function UsersTab({ roles }: { roles: RolesResponse | undefined }) {
         mode={mode}
         roles={roles}
         onClose={() => setMode(null)}
-        onReset={(u) => {
+        onReset={(user, what) => {
           setMode(null);
-          setReset(u);
+          setReset({ user, what });
         }}
         onDone={(r) => {
           setMode(null);
@@ -248,15 +244,16 @@ export function UsersTab({ roles }: { roles: RolesResponse | undefined }) {
       >
         {t("auth.users.lockText")}
       </ConfirmDialog>
-      <ConfirmDialog
+      <ReauthDialog
         open={reset !== null}
-        title={t("auth.users.resetTitle", { name: reset?.display_name ?? "" })}
-        confirmLabel={t("auth.users.resetConfirm")}
-        onCancel={() => setReset(null)}
-        onConfirm={() => void doReset()}
+        title={t(reset?.what === "mfa" ? "auth.users.mfaResetTitle" : "auth.users.resetTitle", { name: reset?.user.display_name ?? "" })}
+        confirmLabel={t(reset?.what === "mfa" ? "auth.ud.resetMfa" : "auth.users.resetConfirm")}
+        danger={reset?.what === "mfa"}
+        run={doReset}
+        onClose={() => setReset(null)}
       >
-        {t("auth.users.resetText")}
-      </ConfirmDialog>
+        {t(reset?.what === "mfa" ? "auth.users.mfaResetText" : "auth.users.resetText")}
+      </ReauthDialog>
     </>
   );
 }

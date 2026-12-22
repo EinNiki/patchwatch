@@ -5,6 +5,7 @@ import { api, ApiError } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { toast } from "@/lib/toastStore";
 import { Button, Field, Switch, TextInput } from "@/components/Controls";
+import { ReauthDialog } from "@/components/Reauth";
 import { ErrorNote, Loading } from "@/components/States";
 import { RelTime } from "@/components/RelTime";
 import { useT } from "@/i18n";
@@ -21,28 +22,24 @@ export function PasskeysForm() {
   const t = useT();
   const q = useApi<PasskeyList>("/auth/passkeys");
   const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
+  // What waits for the confirmation: a new passkey, or switching off the sign-in by password.
+  const [asking, setAsking] = useState<"add" | "passwordOff" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   if (!q.data) return q.error ? <ErrorNote message={q.error} /> : <Loading what={t("auth.pk.loading")} />;
   const d = q.data;
 
-  async function add(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
+  async function add(confirm: { confirm_password?: string }) {
     try {
-      const start = await api.post<{ ceremony: string; options: { publicKey: Record<string, unknown> } }>("/auth/passkeys/register/start", {}, { silent: true });
+      const start = await api.post<{ ceremony: string; options: { publicKey: Record<string, unknown> } }>("/auth/passkeys/register/start", confirm, { silent: true });
       const credential = await createPasskey(start.options);
       await api.post("/auth/passkeys/register/finish", { ceremony: start.ceremony, name: name.trim() || t("auth.pk.thisDevice"), credential }, { silent: true });
-      setName("");
-      toast.success(t("auth.pk.added"));
-      await q.reload();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : passkeyErrorText(err));
-    } finally {
-      setBusy(false);
+      throw err instanceof ApiError ? err : new Error(passkeyErrorText(err));
     }
+    setName("");
+    toast.success(t("auth.pk.added"));
+    await q.reload();
   }
 
   async function remove(id: number) {
@@ -55,10 +52,15 @@ export function PasskeysForm() {
     }
   }
 
-  async function togglePassword(disabled: boolean) {
+  async function passwordOff(confirm: { confirm_password?: string }) {
+    await api.put("/auth/password-login", { disabled: true, ...confirm }, { silent: true });
+    await q.reload();
+  }
+
+  async function passwordOn() {
     setError(null);
     try {
-      await api.put("/auth/password-login", { disabled }, { silent: true });
+      await api.put("/auth/password-login", { disabled: false }, { silent: true });
       await q.reload();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t("auth.pk.changeFailed"));
@@ -93,11 +95,17 @@ export function PasskeysForm() {
       ) : (
         <p className="m-0 text-sm text-fg2">{t("auth.pk.none")}</p>
       )}
-      <form onSubmit={(e) => void add(e)} className="flex flex-wrap items-end gap-3">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          setAsking("add");
+        }}
+        className="flex flex-wrap items-end gap-3"
+      >
         <Field label={t("auth.pk.deviceName")}>
           <TextInput value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder={t("auth.pk.thisDevice")} />
         </Field>
-        <Button type="submit" variant="primary" busy={busy} disabled={!d.available || !webauthnSupported()}>
+        <Button type="submit" variant="primary" disabled={!d.available || !webauthnSupported()}>
           {t("auth.pk.add")}
         </Button>
       </form>
@@ -106,9 +114,15 @@ export function PasskeysForm() {
         hint={d.passkeys.length === 0 ? t("auth.pk.pwOffHint.none") : t("auth.pk.pwOffHint.some")}
         checked={d.password_login_disabled}
         disabled={d.passkeys.length === 0}
-        onChange={(e) => void togglePassword(e.target.checked)}
+        onChange={(e) => (e.target.checked ? setAsking("passwordOff") : void passwordOn())}
       />
       {error ? <ErrorNote message={error} /> : null}
+      <ReauthDialog open={asking === "add"} title={t("auth.pk.add")} confirmLabel={t("auth.continue")} run={add} onClose={() => setAsking(null)}>
+        {t("auth.reauth.why")}
+      </ReauthDialog>
+      <ReauthDialog open={asking === "passwordOff"} title={t("auth.pk.pwOffTitle")} confirmLabel={t("auth.tf.turnOff")} danger run={passwordOff} onClose={() => setAsking(null)}>
+        {t("auth.pk.pwOffHint.some")}
+      </ReauthDialog>
     </div>
   );
 }

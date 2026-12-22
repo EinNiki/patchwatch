@@ -1,6 +1,6 @@
 // Reine Logik der Benutzerverwaltung (ohne JSX, damit sie mit `npm test` geprüft werden kann).
 // Maßgeblich ist immer der Server; die Oberfläche blendet nur aus und zeigt eine Vorschau.
-import { tr } from "@/i18n/dict";
+import { DICT, tr } from "@/i18n/dict";
 import type { Key } from "@/i18n/de";
 
 export interface RoleInfo {
@@ -139,30 +139,10 @@ export function kindLabel(kind: string): string {
   return ({ oidc: "OIDC", ldap: "LDAP" } as Record<string, string>)[kind] ?? kind;
 }
 
-/** Schlüssel der lesbaren Bezeichnung einer Protokoll-Kennung. */
-const ACTION_KEYS: Record<string, Key> = {
-  login: "auth.action.login",
-  "login.failed": "auth.action.login.failed",
-  "oidc.login": "auth.action.oidc.login",
-  "oidc.test": "auth.action.oidc.test",
-  "oidc.settings_changed": "auth.action.oidc.settings_changed",
-  "user.created": "auth.action.user.created",
-  "user.created_by_oidc": "auth.action.user.created_by_oidc",
-  "user.updated": "auth.action.user.updated",
-  "user.role_changed": "auth.action.user.role_changed",
-  "user.permissions_changed": "auth.action.user.permissions_changed",
-  "user.role_changed_by_idp": "auth.action.user.role_changed_by_idp",
-  "user.locked": "auth.action.user.locked",
-  "user.unlocked": "auth.action.user.unlocked",
-  "user.approved": "auth.action.user.approved",
-  "user.deleted": "auth.action.user.deleted",
-  "user.password_reset": "auth.action.user.password_reset",
-  "password.changed": "auth.action.password.changed",
-};
 /** Lesbare Bezeichnung einer Protokoll-Kennung; unbekannte Kennungen bleiben unverändert sichtbar. */
 export function actionLabel(action: string): string {
-  const k = ACTION_KEYS[action];
-  return k ? tr(k) : action;
+  const k = `auth.action.${action}`;
+  return Object.hasOwn(DICT.de, k) ? tr(k as Key) : action;
 }
 
 /** Anzeigetext des Ergebnisses eines Protokolleintrags. */

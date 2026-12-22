@@ -1,8 +1,9 @@
+use crate::audit;
 use crate::authz;
 use crate::cve::runs::{self, Gate, Start, Trigger};
 use crate::cve::sources;
 use crate::error::{ApiError, ApiResult};
-use crate::extract::{Authed, CsrfAuthed};
+use crate::extract::{Authed, ClientIp, CsrfAuthed};
 use crate::notify::secret_target::{self, Target};
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
@@ -604,6 +605,7 @@ fn reevaluate_in_background(st: &AppState) {
 pub async fn create(
     CsrfAuthed(me, _): CsrfAuthed<authz::p::SourcesWrite>,
     State(st): State<AppState>,
+    ClientIp(ip): ClientIp,
     Json(b): Json<CreateBody>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     if b.secret.is_some() && !me.can(authz::Permission::SourcesSecrets) {
@@ -658,6 +660,7 @@ pub async fn create(
         .execute(&st.pool)
         .await
         .map_err(map_unique)?;
+    audit::done(&st.pool, &me, "source.created", Some(&label), &ip).await;
     // Ein Debian-/Ubuntu-Host ohne Quelle war "CVE-Lage unbekannt": mit der neuen Quelle neu bewerten.
     reevaluate_in_background(&st);
     Ok((
@@ -669,6 +672,7 @@ pub async fn create(
 pub async fn update(
     CsrfAuthed(me, _): CsrfAuthed<authz::p::SourcesWrite>,
     State(st): State<AppState>,
+    ClientIp(ip): ClientIp,
     Path(id): Path<String>,
     Json(b): Json<UpdateBody>,
 ) -> ApiResult<StatusCode> {
@@ -723,13 +727,13 @@ pub async fn update(
         None => None,
     };
     let mut tx = st.pool.begin().await?;
-    let exists: Option<bool> = sqlx::query_scalar(
-        "SELECT enabled FROM cve_sources WHERE id = $1 AND deleted_at IS NULL FOR UPDATE",
+    let exists: Option<(bool, String)> = sqlx::query_as(
+        "SELECT enabled, label FROM cve_sources WHERE id = $1 AND deleted_at IS NULL FOR UPDATE",
     )
     .bind(&id)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some(was_enabled) = exists else {
+    let Some((was_enabled, old_label)) = exists else {
         return Err(ApiError::NotFound);
     };
     if let Some(en) = b.enabled {
@@ -790,6 +794,8 @@ pub async fn update(
             .await?;
     }
     tx.commit().await?;
+    let label = label.unwrap_or(old_label);
+    audit::done(&st.pool, &me, "source.updated", Some(&label), &ip).await;
     if b.enabled.is_some_and(|en| en != was_enabled) {
         reevaluate_in_background(&st);
     }
@@ -800,20 +806,19 @@ pub async fn update(
 /// (Hosts ohne aktive Quelle für ihre Distribution werden "CVE-Lage unbekannt"); danach räumt der Cleanup-Job auf.
 /// Das Geheimnis wird sofort verworfen. Wieder hinzufügen geht jederzeit.
 pub async fn delete(
-    CsrfAuthed(_, _): CsrfAuthed<authz::p::SourcesWrite>,
+    CsrfAuthed(me, _): CsrfAuthed<authz::p::SourcesWrite>,
     State(st): State<AppState>,
+    ClientIp(ip): ClientIp,
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
-    let gone = sqlx::query(
-        "UPDATE cve_sources SET deleted_at = now(), secret = NULL, updated_at = now() WHERE id = $1 AND deleted_at IS NULL",
+    let label: String = sqlx::query_scalar(
+        "UPDATE cve_sources SET deleted_at = now(), secret = NULL, updated_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING label",
     )
     .bind(&id)
-    .execute(&st.pool)
+    .fetch_optional(&st.pool)
     .await?
-    .rows_affected();
-    if gone == 0 {
-        return Err(ApiError::NotFound);
-    }
+    .ok_or(ApiError::NotFound)?;
+    audit::done(&st.pool, &me, "source.deleted", Some(&label), &ip).await;
     reevaluate_in_background(&st);
     Ok(StatusCode::NO_CONTENT)
 }

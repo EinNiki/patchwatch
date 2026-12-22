@@ -6,6 +6,7 @@ import { api, ApiError } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { toast } from "@/lib/toastStore";
 import { Button, Field, TextInput } from "@/components/Controls";
+import { ReauthDialog } from "@/components/Reauth";
 import { ErrorNote, Loading } from "@/components/States";
 import { useT } from "@/i18n";
 
@@ -19,6 +20,7 @@ interface Status {
 export function TwoFactorForm() {
   const t = useT();
   const q = useApi<Status>("/auth/2fa");
+  const [asking, setAsking] = useState(false);
   const [setup, setSetup] = useState<{ secret: string; qr: string } | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
   const [code, setCode] = useState("");
@@ -30,18 +32,10 @@ export function TwoFactorForm() {
   if (!q.data) return q.error ? <ErrorNote message={q.error} /> : <Loading what={t("auth.tf.loading")} />;
   const d = q.data;
 
-  async function start() {
-    setBusy(true);
-    setError(null);
-    try {
-      const r = await api.post<{ secret: string; otpauth_uri: string }>("/auth/2fa/setup", {}, { silent: true });
-      setSetup({ secret: r.secret, qr: await QRCode.toDataURL(r.otpauth_uri, { margin: 1, width: 192 }) });
-      setCode("");
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : t("auth.tf.setupFailed"));
-    } finally {
-      setBusy(false);
-    }
+  async function start(confirm: { confirm_password?: string }) {
+    const r = await api.post<{ secret: string; otpauth_uri: string }>("/auth/2fa/setup", confirm, { silent: true });
+    setSetup({ secret: r.secret, qr: await QRCode.toDataURL(r.otpauth_uri, { margin: 1, width: 192 }) });
+    setCode("");
   }
 
   async function enable(e: React.FormEvent) {
@@ -143,10 +137,13 @@ export function TwoFactorForm() {
               {t("auth.tf.noKey.a")} <code>PATCHWATCH_SECRET_KEY</code> {t("auth.tf.noKey.b")}
             </p>
           ) : null}
-          <Button variant="primary" className="self-start" busy={busy} onClick={() => void start()}>{t("auth.tf.setup")}</Button>
+          <Button variant="primary" className="self-start" onClick={() => setAsking(true)}>{t("auth.tf.setup")}</Button>
         </>
       )}
       {error ? <ErrorNote message={error} /> : null}
+      <ReauthDialog open={asking} title={t("auth.tf.setup")} confirmLabel={t("auth.continue")} run={start} onClose={() => setAsking(false)}>
+        {t("auth.reauth.why")}
+      </ReauthDialog>
     </div>
   );
 }
