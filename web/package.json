@@ -28,6 +28,6 @@
     "eslint": "^9.0.0",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.5",
-    "typescript": "~5.9.0"
+    "typescript": "~7.1.2"
   }
 }
