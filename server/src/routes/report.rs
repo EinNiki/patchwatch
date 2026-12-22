@@ -446,13 +446,10 @@ pub async fn post_report(
     // Unveränderte Liste (nur der Hash kam, er stimmt mit dem gespeicherten überein): Der Bestand ist damit für jetzt
     // bestätigt. Ohne diese Aktualisierung gälte die Paketliste nach `stale_after` als veraltet bzw. „fehlend“, obwohl der
     // Agent sie gerade bestätigt hat (er schickt die volle Liste nur bei Änderungen).
+    // The time at the host is enough, it holds for the whole list. `host_packages.last_seen` only says when a row was
+    // written; to move it for every report would mean to rewrite some 1,500 rows per host each time.
     if packages_confirmed {
         sqlx::query("UPDATE hosts SET packages_reported_at = $2 WHERE id = $1")
-            .bind(host_id)
-            .bind(now)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("UPDATE host_packages SET last_seen = $2 WHERE host_id = $1")
             .bind(host_id)
             .bind(now)
             .execute(&mut *tx)

@@ -270,6 +270,62 @@ async fn unchanged_hash_keeps_the_stored_list_and_a_changed_one_asks_for_it(pool
     assert_eq!(count(&pool).await, 2);
 }
 
+/// Almost every report only says that nothing has changed. That must not rewrite the whole package list, and the list still
+/// has to count as fresh.
+#[sqlx::test(migrations = "./migrations")]
+async fn a_confirmed_list_is_fresh_without_touching_the_packages(pool: PgPool) {
+    let app = router(state(pool.clone()));
+    let cookie = login(&app, &pool).await;
+    let id = add_host(&pool, "web1").await;
+    let list = vec![pkg("bash", "5.2", "amd64"), pkg("curl", "8", "amd64")];
+    send(&app, report(Some(list), Some(HASH_A), None)).await;
+    let long_ago = "now() - interval '9 days'";
+    sqlx::query(&format!("UPDATE host_packages SET last_seen = {long_ago}"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(&format!(
+        "UPDATE hosts SET packages_reported_at = {long_ago}, last_report_at = {long_ago}"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let rows = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT string_agg(xmin::text || ctid::text, ' ' ORDER BY name) FROM host_packages WHERE host_id = $1",
+        )
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let software = || async {
+        let headers = [("cookie", cookie.as_str())];
+        let answer = call(&app, Method::GET, "/api/v1/software", &headers, None).await;
+        assert_eq!(answer.status, StatusCode::OK);
+        let items = answer.json["items"].as_array().unwrap().clone();
+        assert_eq!(items.len(), 2);
+        items
+    };
+    assert!(software().await.iter().all(|i| i["stale"] == true));
+
+    let before = rows().await;
+    let same = send(&app, report(None, Some(HASH_A), None)).await;
+    assert_eq!(same.status, StatusCode::NO_CONTENT);
+    assert_eq!(rows().await, before, "the packages were written again");
+    let hour_ago = chrono::Utc::now() - chrono::Duration::hours(1);
+    for item in software().await {
+        assert_eq!(item["stale"], false, "{item}");
+        let seen: chrono::DateTime<chrono::Utc> =
+            item["last_seen"].as_str().unwrap().parse().unwrap();
+        assert!(seen > hour_ago, "{item}");
+    }
+
+    // A report whose list differs confirms nothing.
+    send(&app, report(None, Some(HASH_B), None)).await;
+    assert!(software().await.iter().all(|i| i["stale"] == true));
+}
+
 #[sqlx::test(migrations = "./migrations")]
 async fn first_seen_survives_and_vanished_updates_are_removed(pool: PgPool) {
     let app = router(state(pool.clone()));

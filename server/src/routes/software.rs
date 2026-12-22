@@ -99,15 +99,17 @@ const SCOPE: &str = r#"WITH scope AS (
                 names_release, osv)::text COLLATE "C" AS facts
   FROM (
     SELECT 'dpkg:' || p.host_id || ':' || p.name AS id, p.host_id, h.name AS host_name, p.name, p.version,
-           'deb' AS ecosystem, p.source_name, p.source_version, p.last_seen, u.candidate,
+           'deb' AS ecosystem, p.source_name, p.source_version, seen AS last_seen, u.candidate,
            COALESCE(u.security, false) AS security_update, NULL::bigint AS inventory_id, NULL AS context_label,
            NULL AS context_kind, NULL AS identity, NULL AS purl, NULL AS location, NULL::timestamptz AS assessed_at,
-           '[]'::jsonb AS findings, h.last_report_at IS NULL OR p.last_seen < GREATEST(h.last_report_at, $4) AS stale,
+           '[]'::jsonb AS findings, h.last_report_at IS NULL OR seen < GREATEST(h.last_report_at, $4) AS stale,
            h.os_id, h.os_codename, COALESCE(p.source_name, p.name) AS source,
            -- The version of a binary package cannot stand in for that of a source package with another name.
            COALESCE(p.source_version, CASE WHEN COALESCE(p.source_name, p.name) = p.name THEN p.version END) AS installed,
            h.id = ANY($6) AS source_old, false AS names_release, NULL AS osv
     FROM host_packages p JOIN hosts h ON h.id = p.host_id
+    -- An unchanged list is confirmed as a whole.
+    CROSS JOIN LATERAL (SELECT COALESCE(h.packages_reported_at, p.last_seen) AS seen) l
     LEFT JOIN host_updates u ON u.host_id = p.host_id AND u.name = p.name AND u.kind <> 'remove'
     UNION ALL
     SELECT 'sbom:' || c.id, i.host_id, h.name, c.name, c.version, COALESCE(c.ecosystem, 'unknown'), NULL, NULL,
