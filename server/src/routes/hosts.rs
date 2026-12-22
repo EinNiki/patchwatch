@@ -8,7 +8,10 @@ use axum::http::StatusCode;
 use axum::Json;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 use serde_json::{json, Value};
+use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 const HOST_SELECT: &str = "SELECT h.id, h.name, h.hostname, h.os_id, h.os_version, h.os_codename, h.pretty_name, \
     h.running_kernel, h.kernel_package, h.kernel_package_version, h.newest_kernel, h.newest_kernel_version, \
@@ -213,7 +216,8 @@ pub struct HostCveRow {
     status: String,
     reason: String,
     computed_at: DateTime<Utc>,
-    sources: Value,
+    /// Passed on as text, see `tests/answer_memory.rs`.
+    sources: sqlx::types::Json<Box<RawValue>>,
     description: Option<String>,
     priority: Option<String>,
     watched: bool,
@@ -233,6 +237,25 @@ pub struct HostCveRow {
     /// `security`: ein Fix ist in der Security-Suite von Debian erhältlich, aber auf diesem Host noch nicht installiert.
     #[sqlx(skip)]
     fix_hint: Option<&'static str>,
+}
+
+/// What a row needs to know from its `sources`.
+#[derive(Deserialize)]
+struct SourceEntry<'a> {
+    #[serde(borrow)]
+    source: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    fix_version: Option<Cow<'a, str>>,
+}
+
+#[derive(Serialize)]
+pub struct HostCves {
+    items: Vec<HostCveRow>,
+    total: i64,
+    counts: BTreeMap<&'static str, i64>,
+    open_with_fix: i64,
+    issue: Option<String>,
+    host: HostCveHeader,
 }
 
 #[derive(Deserialize)]
@@ -282,7 +305,7 @@ pub async fn cves(
     State(st): State<AppState>,
     Path(id): Path<i64>,
     Query(q): Query<CvesQuery>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<HostCves>> {
     let statuses: Option<Vec<String>> = match (q.status.as_deref(), q.group.as_deref()) {
         // Kommagetrennte Liste, jeder Eintrag muss aus der festen Liste stammen.
         (Some(s), _) => {
@@ -359,14 +382,10 @@ pub async fn cves(
     .bind(id)
     .fetch_all(&st.pool)
     .await?;
-    let mut counts = serde_json::Map::new();
-    for state in ALL_STATES {
-        let n = count_rows
-            .iter()
-            .find(|(s, _)| s == state)
-            .map_or(0, |(_, n)| *n);
-        counts.insert(state.to_owned(), json!(n));
-    }
+    let count = |state| count_rows.iter().find(|(s, _)| s == state);
+    let counts = ALL_STATES
+        .map(|state| (state, count(state).map_or(0, |(_, n)| *n)))
+        .into();
 
     let level_min = q.level_min.unwrap_or(0).clamp(0, 10);
     // Empty: the entries without a known fix version.
@@ -396,7 +415,7 @@ pub async fn cves(
     .fetch_one(&st.pool)
     .await?;
 
-    let rows = sqlx::query_as::<_, HostCveRow>(&format!(
+    let mut items = sqlx::query_as::<_, HostCveRow>(&format!(
         "SELECT s.cve_id, s.status, s.reason, s.computed_at, s.sources, \
                 left(c.description, 300) AS description, c.priority, \
                 (w.cve_id IS NOT NULL) AS watched, m.reviewed_at, m.reviewed_by, c.published_at \
@@ -414,27 +433,20 @@ pub async fn cves(
     .bind(offset)
     .fetch_all(&st.pool)
     .await?;
-    let items: Vec<HostCveRow> = rows
-        .into_iter()
-        .map(|mut r| {
-            r.level = super::cves::priority_level(r.priority.as_deref());
-            // Verantwortliche Quelle: der erste Eintrag mit Fix-Version (sonst der erste überhaupt).
-            let list = r.sources.as_array().cloned().unwrap_or_default();
-            let pick = list
-                .iter()
-                .find(|e| e["fix_version"].is_string())
-                .or_else(|| list.first());
-            r.fix_version = pick
-                .and_then(|e| e["fix_version"].as_str())
-                .map(String::from);
-            r.source = pick.and_then(|e| e["source"].as_str()).map(String::from);
-            r
-        })
-        .collect();
+    for r in &mut items {
+        r.level = super::cves::priority_level(r.priority.as_deref());
+        // Verantwortliche Quelle: der erste Eintrag mit Fix-Version (sonst der erste überhaupt).
+        let list: Vec<SourceEntry> = serde_json::from_str(r.sources.get()).unwrap_or_default();
+        let pick = list
+            .iter()
+            .find(|e| e.fix_version.is_some())
+            .or_else(|| list.first());
+        r.fix_version = pick.and_then(|e| e.fix_version.as_deref().map(String::from));
+        r.source = pick.and_then(|e| e.source.as_deref().map(String::from));
+    }
 
     // Hinweis "Fix verfügbar über Security-Updates": Debian führt je Suite eine Version; ist der Eintrag des Hosts
     // verwundbar und enthält die Security-Suite den Fix, fehlt nur das Einspielen (die Bewertung selbst bleibt).
-    let mut items = items;
     if host.os_id.as_deref() == Some("debian") {
         let wanted: Vec<String> = items
             .iter()
@@ -466,15 +478,14 @@ pub async fn cves(
             .as_deref()
             .and_then(|os| issues.for_host(os, host.os_codename.as_deref()))
     };
-    Ok(Json(json!({
-        "items": items, "total": total, "counts": counts, "open_with_fix": open_with_fix, "issue": issue,
-        "host": {
-            "is_proxmox": host.is_proxmox, "running_kernel": host.running_kernel,
-            "running_kernel_version": host.kernel_package_version,
-            "newest_kernel": host.newest_kernel, "newest_kernel_version": host.newest_kernel_version,
-            "reboot_needed": host.reboot_needed,
-        },
-    })))
+    Ok(Json(HostCves {
+        items,
+        total,
+        counts,
+        open_with_fix,
+        issue,
+        host,
+    }))
 }
 
 #[derive(Deserialize)]
@@ -541,12 +552,15 @@ pub async fn cve_groups(
     Ok(Json(json!({ "groups": groups, "total": total })))
 }
 
-#[derive(sqlx::FromRow)]
+#[derive(Serialize, sqlx::FromRow)]
 struct HostCveHeader {
+    #[serde(skip)]
     os_id: Option<String>,
+    #[serde(skip)]
     os_codename: Option<String>,
     is_proxmox: bool,
     running_kernel: Option<String>,
+    #[serde(rename = "running_kernel_version")]
     kernel_package_version: Option<String>,
     newest_kernel: Option<String>,
     newest_kernel_version: Option<String>,
