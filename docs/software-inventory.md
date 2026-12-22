@@ -94,12 +94,14 @@ importiert werden. Laufende Prüfungen erkennen Neuimporte und übernehmen ihre
 Ergebnisse dann nicht mehr in die neue Generation.
 
 Der OSV-Abgleich unterstützt eindeutige, versionierte PURLs für npm, Cargo,
-PyPI, Maven, Go, RubyGems, NuGet und Composer. Andere Komponenten bleiben sichtbar
-unbekannt. PURLs mit zusätzlichen Qualifiern oder Subpfaden werden nicht extern
-abgefragt: insbesondere werden private Repository-Adressen nicht übermittelt und
+PyPI, Maven, Go, RubyGems, NuGet und Composer sowie Systempakete von Debian und
+Alpine, deren PURL die Version der Distribution nennt (`?distro=debian-12`,
+`?distro=alpine-3.22.1`). Andere Komponenten, auch Ubuntu-Pakete, bleiben sichtbar
+unbekannt. Alle übrigen PURLs mit zusätzlichen Qualifiern und solche mit Subpfaden
+werden nicht extern abgefragt: insbesondere werden private Repository-Adressen nicht übermittelt und
 Pakete daraus nicht automatisch öffentlichen Paketen gleichen Namens zugeordnet.
-Container-Systempakete benötigen eine eigene Distributionszuordnung; sie werden
-nicht anhand der Distribution des Hosts bewertet.
+Für Systempakete werden nur Name des Quellpakets, Version und Distribution
+übermittelt; sie werden nie anhand der Distribution des Hosts bewertet.
 
 Es werden die Versionsregeln des jeweiligen OSV-Ökosystems verwendet. Auch
 GHSA- und RUSTSEC-Meldungen ohne CVE-ID werden angezeigt; ihre Links führen zum
@@ -109,7 +111,7 @@ Adresse und PURL zwischengespeichert. Veraltete Inventare, abgeschaltete Quellen
 Formatfehler, Seitenlimits und fehlgeschlagene Abfragen ergeben keinen neuen
 positiven Sicherheitsstatus. Bekannte offene Meldungen bleiben bei Fehlern erhalten.
 
-Prüfungen laufen nach einem Klick, höchstens zwei gleichzeitig, bis 2000
+Prüfungen laufen nach einem Klick, höchstens zwei gleichzeitig, bis 5000
 unterschiedliche Paketversionen, in Batches zu 100, mit vollständiger Pagination
 (höchstens fünf Seiten pro Batch) und höchstens 60 Sekunden Gesamtdauer.
 Die Quelle wird vor der Ergebnisübernahme erneut auf Änderungen geprüft.

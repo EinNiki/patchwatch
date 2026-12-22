@@ -95,7 +95,8 @@ pub struct Finding {
 /// share one: the 15,000 packages of ten hosts have about 3,000 different ones. It is the quoted text form of a row, no
 /// package can pass for another one.
 const SCOPE: &str = r#"WITH scope AS (
-  SELECT *, ROW(os_id, os_codename, source, installed, stale, source_old, ecosystem, osv)::text COLLATE "C" AS facts
+  SELECT *, ROW(os_id, os_codename, source, installed, stale, source_old, ecosystem,
+                names_release, osv)::text COLLATE "C" AS facts
   FROM (
     SELECT 'dpkg:' || p.host_id || ':' || p.name AS id, p.host_id, h.name AS host_name, p.name, p.version,
            'deb' AS ecosystem, p.source_name, p.source_version, p.last_seen, u.candidate,
@@ -105,13 +106,15 @@ const SCOPE: &str = r#"WITH scope AS (
            h.os_id, h.os_codename, COALESCE(p.source_name, p.name) AS source,
            -- The version of a binary package cannot stand in for that of a source package with another name.
            COALESCE(p.source_version, CASE WHEN COALESCE(p.source_name, p.name) = p.name THEN p.version END) AS installed,
-           h.id = ANY($6) AS source_old, NULL AS osv
+           h.id = ANY($6) AS source_old, false AS names_release, NULL AS osv
     FROM host_packages p JOIN hosts h ON h.id = p.host_id
     LEFT JOIN host_updates u ON u.host_id = p.host_id AND u.name = p.name AND u.kind <> 'remove'
     UNION ALL
     SELECT 'sbom:' || c.id, i.host_id, h.name, c.name, c.version, COALESCE(c.ecosystem, 'unknown'), NULL, NULL,
            i.imported_at, NULL, false, i.id, i.label, i.kind, i.identity, c.purl, c.location, c.assessed_at,
            CASE WHEN o.active THEN c.findings ELSE '[]' END, i.imported_at < $4, NULL, NULL, NULL, NULL, false,
+           -- Same condition as in `software_scan::osv_query`.
+           COALESCE(c.purl ~ '^pkg:(apk/alpine/.*[?&]distro=alpine-\d+\.\d|deb/debian/.*[?&]distro=debian-\d)', false),
            CASE WHEN o.active AND c.findings @> '[{"status": "vulnerable"}]' THEN 'vulnerable'
                 WHEN c.purl IS NULL OR c.version IS NULL THEN 'unidentified'
                 WHEN NOT o.active THEN 'unchecked'
@@ -175,6 +178,8 @@ struct Group {
     /// The CVE source of the host is missing or outdated.
     source_old: bool,
     ecosystem: String,
+    /// A distribution package that OSV can be asked about, because its package URL names the release.
+    names_release: bool,
     /// Result of the OSV check, `None` for packages.
     osv: Option<String>,
     rows: i64,
@@ -189,8 +194,8 @@ struct Group {
 
 const GROUPS: &str = "SELECT facts, min(os_id) AS os_id, min(os_codename) AS os_codename, min(source) AS source, \
        min(installed) AS installed, bool_or(stale) AS stale, bool_or(source_old) AS source_old, \
-       min(ecosystem) AS ecosystem, min(osv) AS osv, count(*) AS rows, count(candidate) AS updates, \
-       count(*) FILTER (WHERE security_update) AS security, array_agg(host_id) AS hosts \
+       min(ecosystem) AS ecosystem, bool_or(names_release) AS names_release, min(osv) AS osv, \
+       count(*) AS rows, count(candidate) AS updates, count(*) FILTER (WHERE security_update) AS security, array_agg(host_id) AS hosts \
      FROM scope GROUP BY facts";
 
 impl Group {
@@ -494,7 +499,7 @@ async fn assess(conn: &mut PgConnection, groups: &mut [Group]) -> sqlx::Result<(
     let known = advisories(conn, groups, "DISTINCT ''").await?;
     for g in groups {
         (g.status, g.reason) = match (&g.osv, &g.source) {
-            (Some(osv), _) => component_verdict(osv, &g.ecosystem),
+            (Some(osv), _) => component_verdict(osv, &g.ecosystem, g.names_release),
             (None, source) => {
                 package_verdict(source.as_deref().unwrap_or_default(), &findings(g, &known))
             }
@@ -556,7 +561,12 @@ fn package_verdict(source: &str, findings: &[Finding]) -> (&'static str, &'stati
 }
 
 /// `osv` is the column of the same name in `SCOPE`.
-fn component_verdict(osv: &str, ecosystem: &str) -> (&'static str, &'static str) {
+fn component_verdict(
+    osv: &str,
+    ecosystem: &str,
+    names_release: bool,
+) -> (&'static str, &'static str) {
+    let supported = names_release || crate::sbom::osv_ecosystem(ecosystem).is_some();
     match osv {
         "vulnerable" => (
             "vulnerable",
@@ -566,7 +576,7 @@ fn component_verdict(osv: &str, ecosystem: &str) -> (&'static str, &'static str)
             "unknown",
             "Für eine eindeutige Prüfung fehlen Package URL oder Version.",
         ),
-        _ if crate::sbom::osv_ecosystem(ecosystem).is_none() => (
+        _ if !supported => (
             "unknown",
             "Dieses Ökosystem benötigt eine weitere Quelle oder Distributionsangaben; es wurde nicht bei OSV geprüft.",
         ),

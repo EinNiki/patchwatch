@@ -121,7 +121,6 @@ pub struct Distro {
 
 /// Rang für „ungünstigster Status zuerst“ (SQL; Chip-Status = kleinster Rang aller Pakete).
 const SEVERITY_SQL: &str = "CASE (CASE WHEN s.source = 'debian' AND s.status = 'fixed' AND s.suites IS NOT NULL AND NOT EXISTS (SELECT 1 FROM jsonb_each(s.suites) e WHERE e.value->>'status' = 'fixed') THEN 'vulnerable' ELSE s.status END) WHEN 'vulnerable' THEN 0 WHEN 'fix_pending' THEN 1 WHEN 'unknown' THEN 2 WHEN 'fixed' THEN 3 ELSE 4 END";
-/// Release läuft auf mindestens einem Host (Umfang „meine Releases“).
 /// Status des Chips: Debian führt EINEN Status je Release ("resolved" mit Fix-Version). Steckt diese Version weder im
 /// Archiv noch in Security (nur z. B. in einem Zwischenarchiv), ist der Fix für Hosts noch nicht erreichbar: offen.
 /// Ohne Suiten-Angabe (ältere Zeilen) bleibt der Status des Trackers. Anzeige und Filter lesen beide dies.
@@ -129,6 +128,7 @@ const EFFECTIVE_STATUS_SQL: &str = "CASE WHEN s.source = 'debian' AND s.status =
 /// Zustände, in denen ein Host von einer CVE „betroffen“ ist (verwundbar, Fix nur angekündigt, Neustart nötig).
 /// „Unbekannt“ (z. B. Proxmox), „gefixt“ und „nicht betroffen“ zählen nicht. Filter „Betrifft“ und Sortierung lesen dies.
 const AFFECTING_STATUSES: &str = "'vulnerable','fix_pending','fixed_installed_reboot_required'";
+/// Release läuft auf mindestens einem Host (Umfang „meine Releases“).
 const MINE_SQL: &str =
     "s.release IN (SELECT os_codename FROM hosts WHERE os_codename IS NOT NULL AND os_codename <> '')";
 
@@ -351,12 +351,18 @@ pub async fn scope_count(
     let affecting_only = parse_affects(&q)?;
     // „affecting“: Treffer mit „Betrifft meine Hosts“ bei dem in der Anfrage gewählten Umfang (für die Zeile über der Liste).
     let releases_all = matches!(q.releases.as_deref(), Some("all"));
-    let mut variants = vec![
+    let variants = [
         ("mine", false, affecting_only),
         ("all", true, affecting_only),
+        ("affecting", releases_all, true),
     ];
-    variants.push(("affecting", releases_all, true));
-    for (name, all, aff) in variants {
+    for (i, (name, all, aff)) in variants.into_iter().enumerate() {
+        // With the default filters the last count is the same as one of the others.
+        if let Some((same, ..)) = variants[..i].iter().find(|v| (v.1, v.2) == (all, aff)) {
+            let n = out[*same].clone();
+            out.insert(name.into(), n);
+            continue;
+        }
         let b = build_filter(&q, all, aff)?;
         let sql = format!(
             "SELECT count(*) FROM cves c LEFT JOIN cve_watchlist w ON w.cve_id = c.id {}",

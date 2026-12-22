@@ -502,7 +502,7 @@ const NO_MATCH: (&str, &str) = ("unknown", "Keine passende OSV-Prüfung vorhande
 
 /// One component for each state, one line each.
 #[rustfmt::skip]
-const STATES: [Component; 16] = [
+const STATES: [Component; 21] = [
     (("active", "a-open", Some("1"), Some("pkg:npm/a@1"), "npm"), ("vulnerable", Some(1), true), OPEN),
     (("active", "b-open-long-ago", Some("1"), Some("pkg:npm/b@1"), "npm"), ("vulnerable", Some(99), true), OPEN),
     (("active", "c-open-no-version", None, Some("pkg:npm/c"), "npm"), ("vulnerable", Some(1), true), OPEN),
@@ -519,6 +519,12 @@ const STATES: [Component; 16] = [
     (("source-gone", "n-open", Some("1"), Some("pkg:npm/n@1"), "npm"), ("vulnerable", Some(1), true), UNCHECKED),
     (("source-gone", "o-deb", Some("1"), Some("pkg:deb/debian/o@1"), "deb"), ("unknown", None, false), OTHER_SOURCE),
     (("source-gone", "p-no-purl", Some("1"), None, "npm"), ("unknown", None, false), NAMELESS),
+    // With the release in the package URL OSV can answer for packages of a distribution, too.
+    (("active", "q-deb-clean", Some("1"), Some("pkg:deb/debian/q@1?distro=debian-12"), "deb"), ("no_known_findings", Some(1), false), CLEAN),
+    (("active", "r-apk-clean", Some("1"), Some("pkg:apk/alpine/r@1?distro=alpine-3.22.1"), "apk"), ("no_known_findings", Some(1), false), CLEAN),
+    (("active", "s-deb-old", Some("1"), Some("pkg:deb/debian/s@1?distro=debian-12"), "deb"), ("no_known_findings", Some(25), false), OLD),
+    (("source-gone", "t-deb", Some("1"), Some("pkg:deb/debian/t@1?distro=debian-12"), "deb"), ("unknown", None, false), UNCHECKED),
+    (("active", "u-ubuntu", Some("1"), Some("pkg:deb/ubuntu/u@1?distro=ubuntu-24.04"), "deb"), ("unknown", None, false), OTHER_SOURCE),
 ];
 
 async fn insert_states(pool: &PgPool, host: i64) {
@@ -572,7 +578,7 @@ async fn every_state_of_a_component_has_its_own_reason(pool: PgPool) {
     let listed = items(&app, &s, "").await;
     assert_eq!(
         listed["counts"],
-        json!({"all": 16, "vulnerable": 3, "fixed": 1, "unknown": 12, "hosts_vulnerable": 1})
+        json!({"all": 21, "vulnerable": 3, "fixed": 3, "unknown": 15, "hosts_vulnerable": 1})
     );
     let rows = listed["items"].as_array().unwrap();
     for ((_, name, ..), _, (status, reason)) in STATES {
@@ -596,12 +602,12 @@ async fn pages_continue_across_the_statuses(pool: PgPool) {
     };
     // Vulnerable ones first, then unclear ones, then settled ones, each sorted by name.
     let all = names(&items(&app, &s, "").await);
-    assert_eq!(all.concat(), "abcdefhijklmnopg");
+    assert_eq!(all.concat(), "abcdefhijklmnopstugqr");
     for limit in [1, 2, 4, 7] {
         let mut read = Vec::new();
         for offset in (0..=all.len()).step_by(limit) {
             let page = items(&app, &s, &format!("limit={limit}&offset={offset}")).await;
-            assert_eq!(page["total"], 16);
+            assert_eq!(page["total"], 21);
             read.extend(names(&page));
         }
         assert_eq!(read, all, "limit {limit}");
@@ -609,7 +615,7 @@ async fn pages_continue_across_the_statuses(pool: PgPool) {
     let page = items(&app, &s, "status=unknown&limit=3&offset=9").await;
     assert_eq!(
         (names(&page).concat().as_str(), &page["total"]),
-        ("nop", &json!(12))
+        ("nop", &json!(15))
     );
 }
 
@@ -658,7 +664,7 @@ async fn verdicts_on_components_need_the_right_to_read_cves(pool: PgPool) {
     let listed = items(&app, &s, "").await;
     assert_eq!(
         listed["counts"],
-        json!({"all": 16, "vulnerable": 0, "fixed": 0, "unknown": 16, "hosts_vulnerable": 0})
+        json!({"all": 21, "vulnerable": 0, "fixed": 0, "unknown": 21, "hosts_vulnerable": 0})
     );
     for row in listed["items"].as_array().unwrap() {
         assert_eq!(
