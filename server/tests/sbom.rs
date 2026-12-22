@@ -470,3 +470,181 @@ async fn concurrent_reimports_discard_scan_results_for_old_components(pool: PgPo
     assert_eq!(listed["items"][0]["version"], "2.0.0");
     assert_eq!(listed["items"][0]["status"], "unknown");
 }
+
+/// A component as (inventory, name, version, purl, ecosystem), what its last check stored as (assessment, hours ago, with
+/// a finding) and the verdict the page has to show as (status, beginning of the reason).
+type Component = (
+    (
+        &'static str,
+        &'static str,
+        Option<&'static str>,
+        Option<&'static str>,
+        &'static str,
+    ),
+    (&'static str, Option<i32>, bool),
+    (&'static str, &'static str),
+);
+
+const OPEN: (&str, &str) = (
+    "vulnerable",
+    "OSV meldet mindestens eine bekannte Schwachstelle",
+);
+const CLEAN: (&str, &str) = (
+    "no_known_findings",
+    "OSV liefert für diese Paketversion keine",
+);
+const NAMELESS: (&str, &str) = ("unknown", "Für eine eindeutige Prüfung fehlen");
+const OTHER_SOURCE: (&str, &str) = ("unknown", "Dieses Ökosystem benötigt eine weitere Quelle");
+const UNCHECKED: (&str, &str) = ("unknown", "Noch keine Prüfung mit einer aktiven OSV-Quelle");
+const ABORTED: (&str, &str) = ("unknown", "Die letzte OSV-Prüfung war unvollständig");
+const OLD: (&str, &str) = ("unknown", "Inventar oder Sicherheitsabgleich ist veraltet");
+const NO_MATCH: (&str, &str) = ("unknown", "Keine passende OSV-Prüfung vorhanden");
+
+/// One component for each state, one line each.
+#[rustfmt::skip]
+const STATES: [Component; 16] = [
+    (("active", "a-open", Some("1"), Some("pkg:npm/a@1"), "npm"), ("vulnerable", Some(1), true), OPEN),
+    (("active", "b-open-long-ago", Some("1"), Some("pkg:npm/b@1"), "npm"), ("vulnerable", Some(99), true), OPEN),
+    (("active", "c-open-no-version", None, Some("pkg:npm/c"), "npm"), ("vulnerable", Some(1), true), OPEN),
+    (("active", "d-no-purl", Some("1"), None, "npm"), ("unknown", None, false), NAMELESS),
+    (("active", "e-no-version", None, Some("pkg:npm/e"), "npm"), ("unknown", None, false), NAMELESS),
+    (("active", "f-deb", Some("1"), Some("pkg:deb/debian/f@1"), "deb"), ("unknown", None, false), OTHER_SOURCE),
+    (("active", "g-clean", Some("1"), Some("pkg:npm/g@1"), "npm"), ("no_known_findings", Some(1), false), CLEAN),
+    (("active", "h-old-check", Some("1"), Some("pkg:npm/h@1"), "npm"), ("no_known_findings", Some(25), false), OLD),
+    (("active", "i-new", Some("1"), Some("pkg:npm/i@1"), "npm"), ("unknown", None, false), OLD),
+    (("active", "j-other-scope", Some("1"), Some("pkg:npm/j@1"), "npm"), ("unknown", Some(1), false), NO_MATCH),
+    (("aborted", "k-clean", Some("1"), Some("pkg:npm/k@1"), "npm"), ("no_known_findings", Some(1), false), ABORTED),
+    (("outdated", "l-clean", Some("1"), Some("pkg:npm/l@1"), "npm"), ("no_known_findings", Some(1), false), OLD),
+    (("source-gone", "m-clean", Some("1"), Some("pkg:npm/m@1"), "npm"), ("no_known_findings", Some(1), false), UNCHECKED),
+    (("source-gone", "n-open", Some("1"), Some("pkg:npm/n@1"), "npm"), ("vulnerable", Some(1), true), UNCHECKED),
+    (("source-gone", "o-deb", Some("1"), Some("pkg:deb/debian/o@1"), "deb"), ("unknown", None, false), OTHER_SOURCE),
+    (("source-gone", "p-no-purl", Some("1"), None, "npm"), ("unknown", None, false), NAMELESS),
+];
+
+async fn insert_states(pool: &PgPool, host: i64) {
+    enable(pool).await;
+    for (key, source, error, days) in [
+        ("active", "osv", None, 0),
+        ("aborted", "osv", Some("Zeitlimit erreicht"), 0),
+        ("outdated", "osv", None, 30),
+        ("source-gone", "deleted", None, 0),
+    ] {
+        sqlx::query(
+            "INSERT INTO software_inventories (host_id, inventory_key, label, kind, format, spec_version, imported_at, \
+                                               scan_source_id, scan_error) \
+             VALUES ($1, $2, $2, 'container', 'CycloneDX', '1.6', now() - make_interval(days => $3), $4, $5)",
+        )
+        .bind(host)
+        .bind(key)
+        .bind(days)
+        .bind(source)
+        .bind(error)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    for ((inventory, name, version, purl, ecosystem), (assessment, hours, open), _) in STATES {
+        let finding = json!([{"id": "GHSA-1", "status": "vulnerable", "source": "osv", "fix_version": null, "reason": "", "url": null}]);
+        sqlx::query(
+            "INSERT INTO software_components (inventory_id, component_ref, name, version, purl, ecosystem, assessment, \
+                                              assessed_at, findings) \
+             SELECT id, $2, $2, $3, $4, $5, $6, now() - make_interval(hours => $7), $8 \
+             FROM software_inventories WHERE inventory_key = $1",
+        )
+        .bind(inventory)
+        .bind(name)
+        .bind(version)
+        .bind(purl)
+        .bind(ecosystem)
+        .bind(assessment)
+        .bind(hours)
+        .bind(if open { finding } else { json!([]) })
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn every_state_of_a_component_has_its_own_reason(pool: PgPool) {
+    let (app, s, h) = setup(&pool, None).await;
+    insert_states(&pool, h).await;
+    let listed = items(&app, &s, "").await;
+    assert_eq!(
+        listed["counts"],
+        json!({"all": 16, "vulnerable": 3, "fixed": 1, "unknown": 12, "hosts_vulnerable": 1})
+    );
+    let rows = listed["items"].as_array().unwrap();
+    for ((_, name, ..), _, (status, reason)) in STATES {
+        let row = rows.iter().find(|v| v["name"] == name).unwrap();
+        assert_eq!(row["status"], status, "{name}");
+        let text = row["reason"].as_str().unwrap();
+        assert!(text.starts_with(reason), "{name}: {text}");
+        let findings = row["findings"].as_array().unwrap().len();
+        assert_eq!(findings, usize::from(status == "vulnerable"), "{name}");
+    }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn pages_continue_across_the_statuses(pool: PgPool) {
+    let (app, s, h) = setup(&pool, None).await;
+    insert_states(&pool, h).await;
+    let names = |page: &Value| -> Vec<String> {
+        let rows = page["items"].as_array().unwrap().iter();
+        rows.map(|v| v["name"].as_str().unwrap()[..1].to_owned())
+            .collect()
+    };
+    // Vulnerable ones first, then unclear ones, then settled ones, each sorted by name.
+    let all = names(&items(&app, &s, "").await);
+    assert_eq!(all.concat(), "abcdefhijklmnopg");
+    for limit in [1, 2, 4, 7] {
+        let mut read = Vec::new();
+        for offset in (0..=all.len()).step_by(limit) {
+            let page = items(&app, &s, &format!("limit={limit}&offset={offset}")).await;
+            assert_eq!(page["total"], 16);
+            read.extend(names(&page));
+        }
+        assert_eq!(read, all, "limit {limit}");
+    }
+    let page = items(&app, &s, "status=unknown&limit=3&offset=9").await;
+    assert_eq!(
+        (names(&page).concat().as_str(), &page["total"]),
+        ("nop", &json!(12))
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn verdicts_on_components_need_the_right_to_read_cves(pool: PgPool) {
+    let (app, s, h) = setup(&pool, None).await;
+    insert_states(&pool, h).await;
+    sqlx::query(
+        "UPDATE admin_users SET permissions = ARRAY['hosts.read'] WHERE username = 'admin'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let listed = items(&app, &s, "").await;
+    assert_eq!(
+        listed["counts"],
+        json!({"all": 16, "vulnerable": 0, "fixed": 0, "unknown": 16, "hosts_vulnerable": 0})
+    );
+    for row in listed["items"].as_array().unwrap() {
+        assert_eq!(
+            json!([
+                row["status"],
+                row["reason"],
+                row["assessed_at"],
+                row["findings"]
+            ]),
+            json!([
+                "unknown",
+                "Für Sicherheitsbewertungen fehlt das Recht cves.read.",
+                null,
+                []
+            ]),
+            "{}",
+            row["name"]
+        );
+    }
+    assert_eq!(items(&app, &s, "status=vulnerable").await["total"], 0);
+}

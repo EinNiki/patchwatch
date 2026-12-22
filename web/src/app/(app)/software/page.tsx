@@ -54,7 +54,7 @@ export default function SoftwarePage() {
 
   return (
     <>
-      <PageHeader title={t("containers.sw.title")} count={c ? `${t(c.hosts_vulnerable === 1 ? "containers.sw.countOne" : "containers.sw.countOther", { vulnerable: c.vulnerable, hosts: c.hosts_vulnerable, unknown: c.unknown, all: c.all, comp: t(c.all === 1 ? "containers.sw.componentOne" : "containers.sw.componentMany") })}${data?.capped ? t("containers.sw.capped") : ""}` : undefined} />
+      <PageHeader title={t("containers.sw.title")} count={c ? `${t(c.hosts_vulnerable === 1 ? "containers.sw.countOne" : "containers.sw.countOther", { vulnerable: c.vulnerable, hosts: c.hosts_vulnerable, unknown: c.unknown, all: c.all, comp: t(c.all === 1 ? "containers.sw.componentOne" : "containers.sw.componentMany") })}` : undefined} />
       <FindingsDialog item={popout} onClose={() => setPopout(null)} />
       <div className="mb-4 flex flex-wrap items-end gap-2">
       <form className="contents" onSubmit={(event) => {

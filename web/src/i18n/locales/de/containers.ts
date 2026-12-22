@@ -231,7 +231,6 @@ export const containers = {
   "containers.sw.countOther": "{vulnerable} verwundbar auf {hosts} Hosts · {unknown} unklar · {all} {comp}",
   "containers.sw.componentOne": "Komponente",
   "containers.sw.componentMany": "Komponenten",
-  "containers.sw.capped": " (Auswahl begrenzt)",
   "containers.sw.search": "Software suchen",
   "containers.sw.searchPlaceholder": "Paket, Quellpaket oder Host",
   "containers.sw.host": "Host",

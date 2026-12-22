@@ -1,5 +1,5 @@
-//! Memory use of the software page. It judges every installed package but shows only one page of them, so it must not
-//! hold all advisories of all packages at once. The web interface asks for it every minute and after every report.
+//! Memory use of the software page. It judges every installed package but shows only one page of them, so it must neither
+//! hold all advisories nor all packages at once. The web interface asks for it every minute and after every report.
 //!
 //! A single test function on purpose, see `common/peak.rs`.
 
@@ -18,10 +18,10 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 
 const PASSWORD: &str = "TESTWERT-passwort-0001";
-const HOSTS: i64 = 4;
+const HOSTS: i64 = 12;
 /// Two packages come from the same source package.
 const PACKAGES: i64 = 500;
-/// Advisories per source package and release: 120,000 judgements in total.
+/// Advisories per source package and release: 360,000 judgements in total.
 const ADVISORIES: i64 = 60;
 const LIMIT_MIB: usize = 8;
 
@@ -99,11 +99,12 @@ async fn software_page_needs_memory_for_one_page_only(pool: PgPool) {
     println!("software page: {peak} MiB");
 
     let packages = HOSTS * PACKAGES;
+    let fixed = packages - packages / 10;
     assert_eq!(
         page["counts"],
-        json!({"all": packages, "vulnerable": packages / 10, "fixed": packages - packages / 10,
-               "unknown": 0, "hosts_vulnerable": HOSTS})
+        json!({"all": packages, "vulnerable": packages - fixed, "fixed": fixed, "unknown": 0, "hosts_vulnerable": HOSTS})
     );
+    assert_eq!(page["total"], packages);
     let items = page["items"].as_array().unwrap();
     assert_eq!(items.len(), 50);
     for item in items {
@@ -114,4 +115,14 @@ async fn software_page_needs_memory_for_one_page_only(pool: PgPool) {
         assert_eq!(findings[1]["status"], "fixed");
     }
     assert!(peak <= LIMIT_MIB, "{peak} MiB");
+
+    // Filter and paging reach the very last package, sorted by name and then by host.
+    let last = format!("/api/v1/software?status=fixed&limit=1&offset={}", fixed - 1);
+    let page = get(&app, &cookie, &last).await;
+    assert_eq!(page["total"], fixed);
+    let item = &page["items"][0];
+    assert_eq!(
+        json!([item["name"], item["host_name"]]),
+        json!(["pkg0499", "host9"])
+    );
 }

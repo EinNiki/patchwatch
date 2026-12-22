@@ -4,13 +4,15 @@ use crate::cve::{is_kernel_source, SourceStatus};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Authed;
 use crate::hostops::hosts_without_cve_source;
+use crate::software_scan::FRESH_HOURS;
 use crate::state::AppState;
 use axum::extract::{Query, State};
 use axum::Json;
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::types::Json as SqlJson;
-use sqlx::PgConnection;
+use sqlx::postgres::{PgArguments, PgRow};
+use sqlx::query::QueryAs;
+use sqlx::{FromRow, PgConnection, Postgres};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 #[derive(Deserialize)]
@@ -29,7 +31,7 @@ pub struct SoftwareQuery {
     updates: String,
 }
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(Serialize, FromRow)]
 pub struct InventoryHost {
     id: i64,
     name: String,
@@ -37,9 +39,8 @@ pub struct InventoryHost {
     last_report_at: Option<DateTime<Utc>>,
 }
 
-/// An installed package or a component of an imported inventory. Columns that are not part of the answer only serve the
-/// verdict; everything from `source_old` on is filled in after loading.
-#[derive(Serialize, sqlx::FromRow)]
+/// An installed package or a component of an imported inventory.
+#[derive(Serialize, FromRow)]
 pub struct SoftwareItem {
     id: String,
     host_id: i64,
@@ -59,37 +60,19 @@ pub struct SoftwareItem {
     purl: Option<String>,
     location: Option<String>,
     assessed_at: Option<DateTime<Utc>>,
-    #[serde(skip)]
-    os_id: Option<String>,
-    #[serde(skip)]
-    os_codename: Option<String>,
-    #[serde(skip)]
-    last_report_at: Option<DateTime<Utc>>,
-    #[serde(skip)]
-    component_id: Option<i64>,
-    #[serde(skip)]
-    component_vulnerable: bool,
-    #[serde(skip)]
-    assessment: Option<String>,
-    #[serde(skip)]
-    scan_error: Option<String>,
-    #[serde(skip)]
-    source_enabled: bool,
-    /// The CVE source of this host is missing or outdated.
-    #[serde(skip)]
-    #[sqlx(skip)]
-    source_old: bool,
-    #[sqlx(skip)]
     stale: bool,
+    /// Names the `Group` with the verdict.
+    #[serde(skip)]
+    facts: String,
     #[sqlx(skip)]
     status: &'static str,
     #[sqlx(skip)]
     reason: &'static str,
-    #[sqlx(skip)]
+    #[sqlx(json)]
     findings: Vec<Finding>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Finding {
     id: String,
     status: String,
@@ -99,77 +82,172 @@ pub struct Finding {
     url: Option<String>,
 }
 
-const SCOPE: &str = "SELECT p.*, h.name AS host_name, h.os_id, h.os_codename, h.last_report_at, \
-       u.candidate, COALESCE(u.security, false) AS security_update \
-     FROM ( \
-       SELECT 'dpkg:' || hp.host_id || ':' || hp.name AS id, hp.host_id, hp.name, hp.version, hp.source_name, \
-              hp.source_version, hp.last_seen, 'deb'::text AS ecosystem, NULL::bigint AS inventory_id, \
-              NULL::text AS context_label, NULL::text AS context_kind, NULL::text AS identity, NULL::text AS purl, \
-              NULL::text AS location, NULL::bigint AS component_id, false AS component_vulnerable, \
-              NULL::text AS assessment, NULL::timestamptz AS assessed_at, NULL::text AS scan_error, true AS source_enabled \
-       FROM host_packages hp \
-       UNION ALL \
-       SELECT 'sbom:' || c.id, i.host_id, c.name, c.version, NULL, NULL, i.imported_at, COALESCE(c.ecosystem, 'unknown'), \
-              i.id, i.label, i.kind, i.identity, c.purl, c.location, c.id, c.findings @> '[{\"status\": \"vulnerable\"}]', \
-              c.assessment, c.assessed_at, i.scan_error, \
-              EXISTS (SELECT 1 FROM cve_sources d \
-                      WHERE d.id = i.scan_source_id AND d.kind = 'osv' AND d.enabled AND d.deleted_at IS NULL) \
-       FROM software_components c JOIN software_inventories i ON i.id = c.inventory_id \
-     ) p \
-     JOIN hosts h ON h.id = p.host_id \
-     LEFT JOIN host_updates u \
-       ON p.component_id IS NULL AND u.host_id = p.host_id AND u.name = p.name AND u.kind <> 'remove' \
-     WHERE ($1::bigint IS NULL OR h.id = $1) \
-       AND ($2 = '' OR strpos(lower(concat_ws(' ', p.name, p.source_name, h.name, p.context_label, p.identity, p.purl)), $2) > 0) \
-       AND ($3 = '' OR ($3 = 'system' AND p.component_id IS NULL) OR p.context_kind = $3) \
-     ORDER BY p.name, h.name, p.id LIMIT $4";
+/// Everything installed that matches the filter. `facts` holds all that a verdict depends on, so rows with the same `facts`
+/// share one: the 15,000 packages of ten hosts have about 3,000 different ones. It is the quoted text form of a row, no
+/// package can pass for another one.
+const SCOPE: &str = r#"WITH scope AS (
+  SELECT *, ROW(os_id, os_codename, source, installed, stale, source_old, ecosystem, osv)::text COLLATE "C" AS facts
+  FROM (
+    SELECT 'dpkg:' || p.host_id || ':' || p.name AS id, p.host_id, h.name AS host_name, p.name, p.version,
+           'deb' AS ecosystem, p.source_name, p.source_version, p.last_seen, u.candidate,
+           COALESCE(u.security, false) AS security_update, NULL::bigint AS inventory_id, NULL AS context_label,
+           NULL AS context_kind, NULL AS identity, NULL AS purl, NULL AS location, NULL::timestamptz AS assessed_at,
+           '[]'::jsonb AS findings, h.last_report_at IS NULL OR p.last_seen < GREATEST(h.last_report_at, $4) AS stale,
+           h.os_id, h.os_codename, COALESCE(p.source_name, p.name) AS source,
+           -- The version of a binary package cannot stand in for that of a source package with another name.
+           COALESCE(p.source_version, CASE WHEN COALESCE(p.source_name, p.name) = p.name THEN p.version END) AS installed,
+           h.id = ANY($6) AS source_old, NULL AS osv
+    FROM host_packages p JOIN hosts h ON h.id = p.host_id
+    LEFT JOIN host_updates u ON u.host_id = p.host_id AND u.name = p.name AND u.kind <> 'remove'
+    UNION ALL
+    SELECT 'sbom:' || c.id, i.host_id, h.name, c.name, c.version, COALESCE(c.ecosystem, 'unknown'), NULL, NULL,
+           i.imported_at, NULL, false, i.id, i.label, i.kind, i.identity, c.purl, c.location, c.assessed_at,
+           CASE WHEN o.active THEN c.findings ELSE '[]' END, i.imported_at < $4, NULL, NULL, NULL, NULL, false,
+           CASE WHEN o.active AND c.findings @> '[{"status": "vulnerable"}]' THEN 'vulnerable'
+                WHEN c.purl IS NULL OR c.version IS NULL THEN 'unidentified'
+                WHEN NOT o.active THEN 'unchecked'
+                WHEN i.scan_error IS NOT NULL THEN 'failed'
+                WHEN i.imported_at < $4 OR c.assessed_at IS NULL OR c.assessed_at <= $5 THEN 'old'
+                WHEN c.assessment = 'no_known_findings' THEN 'clean'
+                ELSE 'no match' END
+    FROM software_components c JOIN software_inventories i ON i.id = c.inventory_id JOIN hosts h ON h.id = i.host_id
+    CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM cve_sources d WHERE d.id = i.scan_source_id AND d.kind = 'osv'
+                                       AND d.enabled AND d.deleted_at IS NULL) AS active) o
+  ) s
+  WHERE ($1::bigint IS NULL OR host_id = $1)
+    AND ($2 = '' OR strpos(lower(concat_ws(' ', name, source_name, host_name, context_label, identity, purl)), $2) > 0)
+    AND ($3 = '' OR ($3 = 'system' AND inventory_id IS NULL) OR context_kind = $3)
+)"#;
 
-/// Upper bound of rows that are assessed per request; keeps counts and the status filter exact below it.
-const SCOPE_CAP: usize = 5000;
-
-#[derive(Serialize)]
-pub struct SoftwareResponse {
-    items: Vec<SoftwareItem>,
-    total: usize,
-    limit: usize,
-    offset: usize,
-    security_visible: bool,
-    hosts: Vec<InventoryHost>,
-    /// Totals over the whole filtered scope (before the status filter and paging).
-    counts: Counts,
-    /// True when the scope exceeded `SCOPE_CAP` rows and the counts cover only the first rows.
-    capped: bool,
+/// The parameters of `SCOPE`.
+struct Scope<'a> {
+    host_id: Option<i64>,
+    needle: &'a str,
+    kind: &'a str,
+    /// Package lists and inventories from before are stale.
+    reported_since: DateTime<Utc>,
+    /// OSV checks from before are stale.
+    checked_since: DateTime<Utc>,
+    /// Hosts whose CVE source is missing or outdated.
+    without_source: Vec<i64>,
 }
 
-#[derive(Serialize)]
-pub struct Counts {
-    all: usize,
-    vulnerable: usize,
-    fixed: usize,
-    unknown: usize,
-    hosts_vulnerable: usize,
+impl Scope<'_> {
+    /// `sql` starts with `SCOPE`, its own parameters are `$7` and up.
+    fn query<'q, T>(&'q self, sql: &'q str) -> QueryAs<'q, Postgres, T, PgArguments>
+    where
+        T: for<'r> FromRow<'r, PgRow>,
+    {
+        // Planned for these values every time. A plan for any values would read all packages even for a single host.
+        sqlx::query_as(sql)
+            .persistent(false)
+            .bind(self.host_id)
+            .bind(self.needle)
+            .bind(self.kind)
+            .bind(self.reported_since)
+            .bind(self.checked_since)
+            .bind(&self.without_source)
+    }
 }
 
-impl Counts {
-    fn of(items: &[SoftwareItem]) -> Self {
-        let n = |status| items.iter().filter(|i| bucket(i.status) == status).count();
-        Self {
-            all: items.len(),
-            vulnerable: n("vulnerable"),
-            fixed: n("fixed"),
-            unknown: n("unknown"),
-            hosts_vulnerable: items
-                .iter()
-                .filter(|i| i.status == "vulnerable")
-                .map(|i| i.host_id)
-                .collect::<HashSet<_>>()
-                .len(),
+/// Rows with the same `facts` and their verdict.
+#[derive(FromRow)]
+struct Group {
+    facts: String,
+    os_id: Option<String>,
+    os_codename: Option<String>,
+    /// Source package and its installed version, `None` for components.
+    source: Option<String>,
+    installed: Option<String>,
+    stale: bool,
+    /// The CVE source of the host is missing or outdated.
+    source_old: bool,
+    ecosystem: String,
+    /// Result of the OSV check, `None` for packages.
+    osv: Option<String>,
+    rows: i64,
+    updates: i64,
+    security: i64,
+    hosts: Vec<i64>,
+    #[sqlx(skip)]
+    status: &'static str,
+    #[sqlx(skip)]
+    reason: &'static str,
+}
+
+const GROUPS: &str = "SELECT facts, min(os_id) AS os_id, min(os_codename) AS os_codename, min(source) AS source, \
+       min(installed) AS installed, bool_or(stale) AS stale, bool_or(source_old) AS source_old, \
+       min(ecosystem) AS ecosystem, min(osv) AS osv, count(*) AS rows, count(candidate) AS updates, \
+       count(*) FILTER (WHERE security_update) AS security, array_agg(host_id) AS hosts \
+     FROM scope GROUP BY facts";
+
+impl Group {
+    /// Distribution, release and source package under which the sources list it. The running kernel is judged on the page of
+    /// its host.
+    fn key(&self) -> Option<(String, String, String)> {
+        let source = self.source.as_ref().filter(|s| !is_kernel_source(s))?;
+        Some((
+            self.os_id.clone()?,
+            self.os_codename.clone()?,
+            source.clone(),
+        ))
+    }
+
+    /// Number of rows that pass the update filter.
+    fn matching(&self, updates: &str) -> i64 {
+        match updates {
+            "updates" => self.updates,
+            "security" => self.security,
+            _ => self.rows,
         }
     }
 }
 
+#[derive(Serialize)]
+pub struct SoftwareResponse {
+    items: Vec<SoftwareItem>,
+    total: i64,
+    limit: i64,
+    offset: i64,
+    security_visible: bool,
+    hosts: Vec<InventoryHost>,
+    /// Totals over the whole filtered scope (before the status filter, the update filter and paging).
+    counts: Counts,
+}
+
+#[derive(Serialize)]
+pub struct Counts {
+    all: i64,
+    vulnerable: i64,
+    fixed: i64,
+    unknown: i64,
+    hosts_vulnerable: usize,
+}
+
+impl Counts {
+    fn of(groups: &[Group]) -> Self {
+        let rows = |status| {
+            let same = groups.iter().filter(|g| bucket(g.status) == status);
+            same.map(|g| g.rows).sum::<i64>()
+        };
+        let (vulnerable, fixed, unknown) = (rows("vulnerable"), rows("fixed"), rows("unknown"));
+        let open = groups.iter().filter(|g| bucket(g.status) == "vulnerable");
+        let hosts: HashSet<i64> = open.flat_map(|g| g.hosts.iter().copied()).collect();
+        Self {
+            all: vulnerable + fixed + unknown,
+            vulnerable,
+            fixed,
+            unknown,
+            hosts_vulnerable: hosts.len(),
+        }
+    }
+}
+
+/// The values of the status filter in the order of the list.
+const BUCKETS: [&str; 3] = ["vulnerable", "unknown", "fixed"];
+
 /// Order of the list and of the findings within an item.
-fn rank(status: &str) -> u8 {
+fn rank(status: &str) -> usize {
     match status {
         "vulnerable" => 0,
         "unknown" => 1,
@@ -178,7 +256,7 @@ fn rank(status: &str) -> u8 {
 }
 
 fn bucket(status: &str) -> &'static str {
-    ["vulnerable", "unknown", "fixed"][usize::from(rank(status))]
+    BUCKETS[rank(status)]
 }
 
 fn one_of(value: &str, allowed: &[&str], message: &str) -> ApiResult<()> {
@@ -195,7 +273,7 @@ pub async fn list(
     State(st): State<AppState>,
     Query(q): Query<SoftwareQuery>,
 ) -> ApiResult<Json<SoftwareResponse>> {
-    let limit = q.limit.unwrap_or(50).clamp(1, 200) as usize;
+    let limit = q.limit.unwrap_or(50).clamp(1, 200);
     let offset = q.offset.unwrap_or(0);
     let needle = q.q.trim().to_lowercase();
     one_of(
@@ -203,11 +281,7 @@ pub async fn list(
         &["system", "application", "container", "manual"],
         "Unbekannte Inventarart.",
     )?;
-    one_of(
-        &q.status,
-        &["vulnerable", "fixed", "unknown"],
-        "Unbekannter Status.",
-    )?;
+    one_of(&q.status, &BUCKETS, "Unbekannter Status.")?;
     one_of(
         &q.updates,
         &["updates", "security"],
@@ -216,11 +290,10 @@ pub async fn list(
     if !(0..=1_000_000).contains(&offset) || needle.len() > 200 {
         return Err(ApiError::BadRequest("ungültiger Software-Filter".into()));
     }
-    let offset = offset as usize;
     let security_visible = user.0.can(authz::Permission::CvesRead);
     let stale_after = crate::schedule::stale_after(&st.pool, st.cfg.stale_after_hours).await;
     let mut tx = st.pool.begin().await?;
-    // Counts, page and assessment use the same snapshot during concurrent reports.
+    // Verdicts, counts and page use the same snapshot during concurrent reports.
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         .execute(&mut *tx)
         .await?;
@@ -235,45 +308,57 @@ pub async fn list(
     {
         return Err(ApiError::NotFound);
     }
-    let mut items: Vec<SoftwareItem> = sqlx::query_as(SCOPE)
-        .bind(q.host_id)
-        .bind(&needle)
-        .bind(&q.kind)
-        .bind(SCOPE_CAP as i64 + 1)
+    let now = Utc::now();
+    let mut without_source = Vec::new();
+    if security_visible {
+        let ids: Vec<i64> = hosts.iter().map(|h| h.id).collect();
+        without_source.extend(hosts_without_cve_source(&mut tx, &ids, now).await?);
+    }
+    let scope = Scope {
+        host_id: q.host_id,
+        needle: &needle,
+        kind: &q.kind,
+        reported_since: now - stale_after,
+        checked_since: now - Duration::hours(FRESH_HOURS),
+        without_source,
+    };
+    let mut groups: Vec<Group> = scope
+        .query(&format!("{SCOPE} {GROUPS}"))
         .fetch_all(&mut *tx)
         .await?;
-    let capped = items.len() > SCOPE_CAP;
-    items.truncate(SCOPE_CAP);
-    mark_stale(&mut items, stale_after);
     if security_visible {
-        assess(&mut tx, &mut items).await?;
+        assess(&mut tx, &mut groups).await?;
     } else {
-        for i in &mut items {
-            i.assessed_at = None;
-            (i.status, i.reason) = (
+        for g in &mut groups {
+            (g.status, g.reason) = (
                 "unknown",
                 "Für Sicherheitsbewertungen fehlt das Recht cves.read.",
             );
         }
     }
-    // Counts and the status filter cover the whole scope; paging happens after the verdicts are known.
-    let counts = Counts::of(&items);
-    items.retain(|i| {
-        (q.status.is_empty() || bucket(i.status) == q.status)
-            && match q.updates.as_str() {
-                "updates" => i.candidate.is_some(),
-                "security" => i.security_update,
-                _ => true,
-            }
-    });
-    // Vulnerable first, then unclear, then settled; the SQL order (name, host) is kept within a group.
-    items.sort_by_key(|i| rank(i.status));
-    let total = items.len();
-    let mut items: Vec<SoftwareItem> = items.into_iter().skip(offset).take(limit).collect();
-    if security_visible {
-        add_findings(&mut tx, &mut items).await?;
-    }
+    let counts = Counts::of(&groups);
+    let (mut items, total) = page(&mut tx, &scope, &groups, &q, limit, offset).await?;
+    // From here on only the groups of this page are needed.
+    let shown: HashSet<&str> = items.iter().map(|i| i.facts.as_str()).collect();
+    groups.retain(|g| shown.contains(g.facts.as_str()));
+    let known = if security_visible {
+        advisories(&mut tx, &groups, "cve_id").await?
+    } else {
+        Advisories::new()
+    };
     tx.commit().await?;
+    for g in &groups {
+        let found = findings(g, &known);
+        for i in items.iter_mut().filter(|i| i.facts == g.facts) {
+            (i.status, i.reason) = (g.status, g.reason);
+            if !security_visible {
+                i.assessed_at = None;
+                i.findings.clear();
+            } else if g.osv.is_none() {
+                i.findings.clone_from(&found);
+            }
+        }
+    }
     Ok(Json(SoftwareResponse {
         items,
         total,
@@ -282,37 +367,53 @@ pub async fn list(
         security_visible,
         hosts,
         counts,
-        capped,
     }))
 }
 
-impl SoftwareItem {
-    /// Source package and its installed version. The version of a binary package cannot stand in for that of a source
-    /// package with another name.
-    fn source(&self) -> (&str, Option<&str>) {
-        let name = self.source_name.as_deref().unwrap_or(&self.name);
-        let binary = self.version.as_deref().filter(|_| name == self.name);
-        (name, self.source_version.as_deref().or(binary))
-    }
-
-    /// Distribution, release and source package under which the sources list this package. The running kernel is judged
-    /// on the page of its host.
-    fn key(&self) -> Option<(String, String, String)> {
-        let (name, _) = self.source();
-        if self.component_id.is_some() || is_kernel_source(name) {
-            return None;
+/// One page of the items that pass the status and the update filter, and their total number: vulnerable ones first, then
+/// unclear, then settled ones, each sorted by name and host.
+async fn page(
+    conn: &mut PgConnection,
+    scope: &Scope<'_>,
+    groups: &[Group],
+    q: &SoftwareQuery,
+    limit: i64,
+    offset: i64,
+) -> sqlx::Result<(Vec<SoftwareItem>, i64)> {
+    let sql = format!(
+        "{SCOPE} SELECT * FROM scope WHERE facts = ANY($7) \
+         AND ($8 = '' OR ($8 = 'updates' AND candidate IS NOT NULL) OR ($8 = 'security' AND security_update)) \
+         ORDER BY name, host_name, id LIMIT $9 OFFSET $10"
+    );
+    let (mut items, mut total, mut skip) = (Vec::new(), 0, offset);
+    for status in BUCKETS {
+        if !q.status.is_empty() && q.status != status {
+            continue;
         }
-        Some((self.os_id.clone()?, self.os_codename.clone()?, name.into()))
+        let (mut facts, mut rows) = (Vec::new(), 0);
+        for g in groups.iter().filter(|g| bucket(g.status) == status) {
+            let n = g.matching(&q.updates);
+            if n > 0 {
+                facts.push(g.facts.as_str());
+                rows += n;
+            }
+        }
+        let room = limit - items.len() as i64;
+        if skip < rows && room > 0 {
+            let found: Vec<SoftwareItem> = scope
+                .query(&sql)
+                .bind(facts)
+                .bind(&q.updates)
+                .bind(room)
+                .bind(skip)
+                .fetch_all(&mut *conn)
+                .await?;
+            items.extend(found);
+        }
+        total += rows;
+        skip = (skip - rows).max(0);
     }
-}
-
-fn mark_stale(items: &mut [SoftwareItem], stale_after: Duration) {
-    let now = Utc::now();
-    for i in items {
-        let missing_in_report =
-            i.component_id.is_none() && i.last_report_at.is_none_or(|t| i.last_seen < t);
-        i.stale = missing_in_report || now - i.last_seen > stale_after;
-    }
+    Ok((items, total))
 }
 
 struct Advisory {
@@ -321,27 +422,30 @@ struct Advisory {
     fix: Option<String>,
 }
 
-/// What the sources say, by `SoftwareItem::key`.
+/// What the sources say, by `Group::key`.
 type Advisories = HashMap<(String, String, String), Vec<Advisory>>;
 
 /// Advisories for these packages, `cve_id` is the first column of the query.
 async fn advisories(
     conn: &mut PgConnection,
-    items: &[SoftwareItem],
+    groups: &[Group],
     cve_id: &str,
 ) -> sqlx::Result<Advisories> {
     let (mut releases, mut packages) = (BTreeSet::new(), BTreeSet::new());
-    for (_, release, package) in items.iter().filter_map(SoftwareItem::key) {
+    for (_, release, package) in groups.iter().filter_map(Group::key) {
         releases.insert(release);
         packages.insert(package);
     }
+    // `NOT EXISTS` would be more common, but Postgres has no statistics for the tiny table `cve_sources`, expects far too few
+    // rows and sorts them on disk instead of hashing them.
     let rows: Vec<(String, String, String, String, String, Option<String>)> =
         sqlx::query_as(&format!(
-            "SELECT {cve_id}, source, release, package, status, fix_version FROM cve_source_status c \
+            "SELECT {cve_id}, source, release, package, status, fix_version FROM cve_source_status \
              WHERE release = ANY($1) AND package = ANY($2) AND source IN ('debian', 'ubuntu') \
-             AND NOT EXISTS (SELECT 1 FROM cve_sources d WHERE d.id = c.source_id \
-                 AND (NOT d.enabled OR d.deleted_at IS NOT NULL)) ORDER BY 1"
+             AND (source_id IS NULL OR source_id NOT IN \
+                 (SELECT id FROM cve_sources WHERE NOT enabled OR deleted_at IS NOT NULL)) ORDER BY 1"
         ))
+        .persistent(false)
         .bind(Vec::from_iter(releases))
         .bind(Vec::from_iter(packages))
         .fetch_all(conn)
@@ -360,62 +464,36 @@ async fn advisories(
     Ok(out)
 }
 
-/// Verdict for every item. Thousands of CVEs of a package share a few combinations of status and fix version, and only
-/// these are read here: the scope has up to `SCOPE_CAP` packages, the answer shows one page of them.
-async fn assess(conn: &mut PgConnection, items: &mut [SoftwareItem]) -> sqlx::Result<()> {
-    let known = advisories(conn, items, "DISTINCT ''").await?;
-    let hosts: HashSet<i64> = items.iter().map(|i| i.host_id).collect();
-    let without_source = hosts_without_cve_source(conn, &Vec::from_iter(hosts), Utc::now()).await?;
-    for i in items {
-        (i.status, i.reason) = if i.component_id.is_some() {
-            component_verdict(i)
-        } else {
-            i.source_old = without_source.contains(&i.host_id);
-            package_verdict(i.source().0, &findings(i, &known))
-        };
-    }
-    Ok(())
-}
-
-/// Every CVE of these items.
-async fn add_findings(conn: &mut PgConnection, items: &mut [SoftwareItem]) -> sqlx::Result<()> {
-    let known = advisories(conn, items, "cve_id").await?;
-    let components: Vec<i64> = items
-        .iter()
-        .filter(|i| i.source_enabled)
-        .filter_map(|i| i.component_id)
-        .collect();
-    let rows: Vec<(i64, SqlJson<Vec<Finding>>)> =
-        sqlx::query_as("SELECT id, findings FROM software_components WHERE id = ANY($1)")
-            .bind(components)
-            .fetch_all(conn)
-            .await?;
-    let mut imported: HashMap<i64, SqlJson<Vec<Finding>>> = rows.into_iter().collect();
-    for i in items {
-        i.findings = match i.component_id {
-            Some(id) => imported.remove(&id).map_or_else(Vec::new, |f| f.0),
-            None => findings(i, &known),
+/// Verdict for every group. Thousands of CVEs of a package share a few combinations of status and fix version, and only these
+/// are read here.
+async fn assess(conn: &mut PgConnection, groups: &mut [Group]) -> sqlx::Result<()> {
+    let known = advisories(conn, groups, "DISTINCT ''").await?;
+    for g in groups {
+        (g.status, g.reason) = match (&g.osv, &g.source) {
+            (Some(osv), _) => component_verdict(osv, &g.ecosystem),
+            (None, source) => {
+                package_verdict(source.as_deref().unwrap_or_default(), &findings(g, &known))
+            }
         };
     }
     Ok(())
 }
 
 /// The advisories for a package, measured against the installed version: open ones first, then unclear, then settled.
-fn findings(item: &SoftwareItem, known: &Advisories) -> Vec<Finding> {
-    let (_, installed) = item.source();
-    let Some(key) = item.key() else {
+fn findings(g: &Group, known: &Advisories) -> Vec<Finding> {
+    let installed = g.installed.as_deref();
+    let Some(key) = g.key() else {
         return Vec::new();
     };
     let mut out: Vec<Finding> = Vec::new();
     for a in known.get(&key).into_iter().flatten() {
         let fix = a.fix.as_deref();
         let (mut status, mut reason) = crate::software::evaluate(installed, a.status, fix);
-        if (item.stale || item.source_old)
-            && matches!(status, CveStatus::Fixed | CveStatus::NotAffected)
+        if (g.stale || g.source_old) && matches!(status, CveStatus::Fixed | CveStatus::NotAffected)
         {
             // Nie „sicher“ bei veralteten Daten (Grundregel); der Hinweis sagt aber, was die Quelle meldet und was
             // fehlt, damit das nicht wie ein Widerspruch zur CVE-Seite („behoben“) aussieht.
-            reason = stale_reason(&key.0, status, fix, installed, item.stale, item.source_old);
+            reason = stale_reason(&key.0, status, fix, installed, g.stale, g.source_old);
             status = CveStatus::Unknown;
         }
         out.push(Finding {
@@ -453,41 +531,41 @@ fn package_verdict(source: &str, findings: &[Finding]) -> (&'static str, &'stati
     }
 }
 
-fn component_verdict(c: &SoftwareItem) -> (&'static str, &'static str) {
-    let fresh = c
-        .assessed_at
-        .is_some_and(|at| Utc::now() - at < Duration::hours(crate::software_scan::FRESH_HOURS));
-    if c.source_enabled && c.component_vulnerable {
-        (
+/// `osv` is the column of the same name in `SCOPE`.
+fn component_verdict(osv: &str, ecosystem: &str) -> (&'static str, &'static str) {
+    match osv {
+        "vulnerable" => (
             "vulnerable",
             "OSV meldet mindestens eine bekannte Schwachstelle für diese Paketversion.",
-        )
-    } else if c.purl.is_none() || c.version.is_none() {
-        (
+        ),
+        "unidentified" => (
             "unknown",
             "Für eine eindeutige Prüfung fehlen Package URL oder Version.",
-        )
-    } else if crate::sbom::osv_ecosystem(&c.ecosystem).is_none() {
-        ("unknown", "Dieses Ökosystem benötigt eine weitere Quelle oder Distributionsangaben; es wurde nicht bei OSV geprüft.")
-    } else if !c.source_enabled {
-        (
+        ),
+        _ if crate::sbom::osv_ecosystem(ecosystem).is_none() => (
+            "unknown",
+            "Dieses Ökosystem benötigt eine weitere Quelle oder Distributionsangaben; es wurde nicht bei OSV geprüft.",
+        ),
+        "unchecked" => (
             "unknown",
             "Noch keine Prüfung mit einer aktiven OSV-Quelle vorhanden.",
-        )
-    } else if c.scan_error.is_some() {
-        (
+        ),
+        "failed" => (
             "unknown",
             "Die letzte OSV-Prüfung war unvollständig oder ist fehlgeschlagen.",
-        )
-    } else if !fresh || c.stale {
-        (
+        ),
+        "old" => (
             "unknown",
             "Inventar oder Sicherheitsabgleich ist veraltet oder wurde noch nicht geprüft.",
-        )
-    } else if c.assessment.as_deref() == Some("no_known_findings") {
-        ("no_known_findings", "OSV liefert für diese Paketversion keine bekannten Meldungen. Das ist kein Nachweis für vollständige Sicherheit.")
-    } else {
-        ("unknown", "Keine passende OSV-Prüfung vorhanden; möglicherweise ist die Quelle auf ein anderes Ökosystem beschränkt.")
+        ),
+        "clean" => (
+            "no_known_findings",
+            "OSV liefert für diese Paketversion keine bekannten Meldungen. Das ist kein Nachweis für vollständige Sicherheit.",
+        ),
+        _ => (
+            "unknown",
+            "Keine passende OSV-Prüfung vorhanden; möglicherweise ist die Quelle auf ein anderes Ökosystem beschränkt.",
+        ),
     }
 }
 
