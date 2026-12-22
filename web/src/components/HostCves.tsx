@@ -567,8 +567,9 @@ function GroupItems({ hostId, kind, fix, q, lvl, proxmox, onOpen }: { hostId: nu
 
 function Row({ c, h, narrow, variant, proxmox, onOpen, style }: { c: HostCve; h: number; narrow: boolean; variant: "open" | "plain" | "group"; proxmox: boolean; onOpen: (c: HostCve) => void; style?: React.CSSProperties }) {
   const t = useT();
-  const full = c.description ?? c.reason;
-  const text = shortText(full) || c.reason;
+  const reason = translateServer(c.reason);
+  const full = c.description ?? reason;
+  const text = shortText(full) || reason;
   const st = CVE_STATUS[c.status];
   const statusLabel = proxmox && c.status === "unknown" ? (c.reviewed_at ? t("hosts.cves.reviewed") : t("hosts.cves.tile.unknown")) : c.status === "vulnerable" || c.status === "fix_pending" ? openStatusWord(c) : shortLabel(c.status);
   const lvlTone = c.level >= 8 ? "text-crit" : c.level >= 5 ? "text-warn" : "text-fg2";
@@ -681,7 +682,7 @@ function Detail({ c, host, running, busy, onReview }: { c: HostCve; host: Host; 
         </div>
       ) : null}
       <p className="break-words">
-        <Linkified text={c.reason} />
+        <Linkified text={translateServer(c.reason)} />
       </p>
       {c.description ? <p className="text-fg3">{c.description}</p> : null}
       {c.sources.length > 0 ? (

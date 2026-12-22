@@ -24,6 +24,7 @@ import { Empty, ErrorNote, Loading } from "@/components/States";
 import { Mono } from "@/components/Version";
 import { useT } from "@/i18n";
 import type { Key } from "@/i18n/de";
+import { translateServer } from "@/i18n/serverMessages";
 import {
   categoryLabel,
   kindLabel,
@@ -75,7 +76,7 @@ export default function CheckDetailPage() {
         <p className="mb-3">
           <Link href="/checks">{t("monitoring.detail.backAll")}</Link>
         </p>
-        <ErrorNote message={svc.error === "nicht gefunden" ? t("monitoring.detail.notFound") : svc.error} />
+        <ErrorNote message={svc.error === t("api.404") ? t("monitoring.detail.notFound") : svc.error} />
       </>
     );
   }
@@ -141,7 +142,7 @@ export default function CheckDetailPage() {
           <Rows
             rows={[
               [t("monitoring.detail.rState"), <ServiceState key="s" s={s} />],
-              [t("monitoring.detail.rOutput"), <Mono key="o">{s.output ?? t("monitoring.detail.noResult")}</Mono>],
+              [t("monitoring.detail.rOutput"), <Mono key="o">{s.output ? translateServer(s.output) : t("monitoring.detail.noResult")}</Mono>],
               ...(s.metrics.length
                 ? ([[t("monitoring.detail.rMetrics"), <span key="m" className="flex flex-wrap gap-x-4 gap-y-0.5 tabular-nums">{s.metrics.map((m) => <span key={m.id}><span className="text-fg3">{m.label}</span> {formatValue(m.last_value, m.unit)}</span>)}</span>]] as [string, React.ReactNode][])
                 : []),
@@ -224,7 +225,7 @@ export default function CheckDetailPage() {
                       </span>
                     </td>
                     <td data-label={t("monitoring.detail.colOutput")} className="stacked:flex-[1_0_100%] [overflow-wrap:anywhere]">
-                      <Mono>{r.output}</Mono>
+                      <Mono>{translateServer(r.output)}</Mono>
                     </td>
                     <td data-label={t("monitoring.detail.colSource")} className="whitespace-nowrap">
                       {t(SOURCE_LABEL[r.source])}

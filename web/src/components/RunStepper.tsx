@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { Key } from "@/i18n/de";
 import { useT } from "@/i18n";
+import { translateServer } from "@/i18n/serverMessages";
 import { Icon } from "@/components/Icons";
 import { Button } from "@/components/Controls";
 import { PHASES, PHASE_LABEL, detail, formatDuration, isActive, isFailure, isSlow, runText, stepStates, type FeedRun, type StepState } from "@/lib/feedRuns";
@@ -107,7 +108,7 @@ export function RunStepper({ run, label, phaseMedians, onRetry, onClose }: { run
           {tt("run.slow", { label })}
         </p>
       ) : null}
-      {failed && run.error ? <p className="mt-1 text-sm text-crit">{run.error}</p> : null}
+      {failed && run.error ? <p className="mt-1 text-sm text-crit">{translateServer(run.error)}</p> : null}
       {!isActive(run) && (onRetry || onClose) ? (
         <div className="mt-2 flex flex-wrap gap-2">
           {failed && onRetry ? (

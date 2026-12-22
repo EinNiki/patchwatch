@@ -10,6 +10,7 @@ import { ErrorNote, Loading } from "@/components/States";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Mono } from "@/components/Version";
 import { useT } from "@/i18n";
+import { translateServer } from "@/i18n/serverMessages";
 
 export default function NotificationsPage() {
   const t = useT();
@@ -64,7 +65,7 @@ export default function NotificationsPage() {
                     </td>
                     <td data-label={t("monitoring.notif.lastResult")}>
                       {ch?.last_error ? (
-                        <span className="text-warn">{t("monitoring.notif.error", { error: ch.last_error })}</span>
+                        <span className="text-warn">{t("monitoring.notif.error", { error: translateServer(ch.last_error) })}</span>
                       ) : ch?.last_ok_at ? (
                         <span>
                           {t("monitoring.notif.sent")} <RelTime iso={ch.last_ok_at} />

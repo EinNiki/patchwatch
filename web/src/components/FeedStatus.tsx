@@ -1,5 +1,6 @@
 import { absTime } from "@/lib/format";
 import { tr } from "@/i18n/dict";
+import { translateServer } from "@/i18n/serverMessages";
 import type { StatusInfo } from "@/lib/status";
 import type { Feed } from "@/lib/types";
 
@@ -21,7 +22,7 @@ export function feedSummary(feeds: Feed[] | undefined): { info: StatusInfo; labe
   const incomplete = active.filter((f) => f.state === "incomplete");
   if (incomplete.length > 0 && stale.length === 0) {
     const f = incomplete[0]!;
-    return { info: { label: "", tone: "warn", icon: "clock", rank: 0 }, label: tr("cves.feedStatus.incomplete", { name: f.label, progress: f.backfill?.progress ?? tr("cves.feedStatus.running") }), ok: false };
+    return { info: { label: "", tone: "warn", icon: "clock", rank: 0 }, label: tr("cves.feedStatus.incomplete", { name: f.label, progress: f.backfill ? translateServer(f.backfill.progress) : tr("cves.feedStatus.running") }), ok: false };
   }
   if (stale.length > 0) {
     const f = stale[0]!;

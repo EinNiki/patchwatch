@@ -3,6 +3,7 @@
 import { Switch } from "@/components/Controls";
 import { dependents, type PermGroup } from "@/lib/roles";
 import { useT } from "@/i18n";
+import { translateServer } from "@/i18n/serverMessages";
 
 /**
  * Rechte als Schalter, nach Gruppen. Einschalten nimmt Voraussetzungen mit, Ausschalten abhängige Rechte (Logik in `lib/roles`).
@@ -28,7 +29,7 @@ export function PermissionSwitches({
     <div className="flex flex-col gap-3">
       {groups.map((g) => (
         <fieldset key={g.title} className="m-0 min-w-0 border-0 p-0">
-          <legend className="mb-0.5 p-0 text-xs font-semibold text-fg2">{g.title}</legend>
+          <legend className="mb-0.5 p-0 text-xs font-semibold text-fg2">{translateServer(g.title)}</legend>
           <div className="flex flex-col divide-y divide-line">
             {g.permissions.map((p) => {
               const on = value.includes(p.name);
@@ -39,8 +40,8 @@ export function PermissionSwitches({
               return (
                 <Switch
                   key={p.name}
-                  label={p.label}
-                  hint={p.description}
+                  label={translateServer(p.label)}
+                  hint={translateServer(p.description)}
                   note={notes.length > 0 ? notes.join(" ") : undefined}
                   className="pr-4"
                   checked={on}

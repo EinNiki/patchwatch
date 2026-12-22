@@ -15,6 +15,7 @@ import { ErrorNote, Loading } from "@/components/States";
 import { Mono } from "@/components/Version";
 import { useT } from "@/i18n";
 import type { Key } from "@/i18n/de";
+import { translateServer } from "@/i18n/serverMessages";
 
 interface FieldDef {
   key: string;
@@ -251,7 +252,7 @@ function Form({ kind, ch, secretStorage, reload }: { kind: ChannelKind; ch: Chan
       {ch.last_error ? (
         <p role="status" className="mb-4 flex max-w-prose items-start gap-2 border-l-4 border-warn bg-warn-soft px-3 py-2 text-warn">
           <Icon name="warn" />
-          {t("monitoring.ch.lastFailed", { error: ch.last_error })}
+          {t("monitoring.ch.lastFailed", { error: translateServer(ch.last_error) })}
         </p>
       ) : null}
       {error ? <div className="mb-4 max-w-prose"><ErrorNote message={error} /></div> : null}
@@ -392,7 +393,7 @@ function Form({ kind, ch, secretStorage, reload }: { kind: ChannelKind; ch: Chan
           {t("monitoring.ch.result")}
         </h2>
         {ch.last_error ? (
-          <p className="text-warn">{t("monitoring.ch.resultError", { error: ch.last_error })}</p>
+          <p className="text-warn">{t("monitoring.ch.resultError", { error: translateServer(ch.last_error) })}</p>
         ) : ch.last_ok_at ? (
           <p>
             {t("monitoring.ch.resultOk")} <RelTime iso={ch.last_ok_at} />.

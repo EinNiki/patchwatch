@@ -8,6 +8,7 @@ import { Button, Field, Select, Switch, TextInput } from "@/components/Controls"
 import { ErrorNote, Loading } from "@/components/States";
 import type { LdapSettings as Settings } from "@/lib/types";
 import { useT } from "@/i18n";
+import { translateServer } from "@/i18n/serverMessages";
 
 /** LDAP-Anmeldung mit festem Muster für den Bind-DN. Verbindung immer verschlüsselt (LDAPS oder StartTLS). */
 export function LdapSettings() {
@@ -46,7 +47,7 @@ function Form({ s, reload }: { s: Settings; reload: () => void }) {
     setTest(null);
     try {
       const r = await api.post<{ ok: boolean; url?: string; message?: string }>("/settings/ldap/test", {}, { silent: true });
-      setTest({ ok: r.ok, message: r.ok ? t("auth.ldap.testOk", { url: r.url ?? "" }) : (r.message ?? t("auth.ldap.testFailed")) });
+      setTest({ ok: r.ok, message: r.ok ? t("auth.ldap.testOk", { url: r.url ?? "" }) : (r.message ? translateServer(r.message) : t("auth.ldap.testFailed")) });
     } catch (err) {
       setTest({ ok: false, message: err instanceof ApiError ? err.message : t("auth.testFailed") });
     }

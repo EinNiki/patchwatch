@@ -5,6 +5,7 @@ import type { Feed, FeedBulk, FeedRunStats } from "./types.ts";
 import type { StatusInfo } from "./status.ts";
 import { activeLang, num, tr } from "@/i18n/dict";
 import type { Key } from "@/i18n/de";
+import { translateServer } from "@/i18n/serverMessages";
 
 /** Dezimalzahl mit Komma (de) bzw. Punkt (en). */
 const dec = (x: string): string => (activeLang() === "en" ? x : x.replace(".", ","));
@@ -14,10 +15,13 @@ export function stripNextAttempt(text: string): string {
   return text.replace(/,\s*nächster Versuch.*$/i, "").trim();
 }
 
+/** A text of the server without the next attempt, in the language of the UI. */
+const serverText = (text: string): string => translateServer(stripNextAttempt(text));
+
 /** Fehlerzeile im Klartext (z. B. "Ubuntu meldet 503"), nie der Antwort-Inhalt; `null`, wenn es keinen Fehler gibt. */
 export function errorLine(f: Pick<Feed, "last_error" | "error_text" | "failed_runs" | "consecutive_failures">): string | null {
   if (!f.last_error) return null;
-  const text = stripNextAttempt(f.error_text ?? f.last_error);
+  const text = serverText(f.error_text ?? f.last_error);
   const n = f.failed_runs ?? f.consecutive_failures;
   return n > 1 ? tr("cves.feed.inRow", { text, n }) : text;
 }
@@ -53,7 +57,7 @@ export function bulkLines(bulk: FeedBulk): DetailLine[] {
     tone: r.state === "ok" ? "muted" : "warn",
     release: r.release,
     text: join([
-      stripNextAttempt(r.result_text),
+      serverText(r.result_text),
       r.verified_at && tr("cves.feed.verified", { t: absTime(r.verified_at) }),
       r.imported_at && tr("cves.feed.imported", { t: absTime(r.imported_at) }),
       r.bytes !== null && size(r.bytes),
@@ -72,8 +76,8 @@ export function bulkLines(bulk: FeedBulk): DetailLine[] {
       h.retry_after_secs ? tr("cves.feed.retryAfter", { s: h.retry_after_secs }) : "",
     ]),
   });
-  if (h.error_text) out.push({ key: "hourly-err", tone: "warn", text: stripNextAttempt(h.error_text) });
-  if (h.hint) out.push({ key: "hint", tone: "warn", text: h.hint });
+  if (h.error_text) out.push({ key: "hourly-err", tone: "warn", text: serverText(h.error_text) });
+  if (h.hint) out.push({ key: "hint", tone: "warn", text: translateServer(h.hint) });
   if (!bulk.complete) out.push({ key: "incomplete", tone: "warn", text: tr("cves.feed.notComplete") });
   return out;
 }
@@ -161,7 +165,7 @@ export function transferLines(stats: FeedRunStats): DetailLine[] {
 /** Alle Detailzeilen einer Quelle; leer, wenn es nichts Neutrales zu zeigen gibt (dann bleibt die Zelle leer). */
 export function detailLines(f: Pick<Feed, "backfill" | "bulk"> & { run_stats?: FeedRunStats; type?: Feed["type"] }): DetailLine[] {
   const out: DetailLine[] = runStatLines(f.run_stats, f.type === "ubuntu");
-  if (f.backfill) out.push({ key: "backfill", tone: "warn", text: f.backfill.progress });
+  if (f.backfill) out.push({ key: "backfill", tone: "warn", text: translateServer(f.backfill.progress) });
   if (f.bulk) out.push(...bulkLines(f.bulk));
   return out;
 }

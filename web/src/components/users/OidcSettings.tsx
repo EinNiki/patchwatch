@@ -12,6 +12,7 @@ import { useAuth } from "@/components/AuthProvider";
 import type { OidcSettings as Settings } from "@/lib/types";
 import type { RolesResponse } from "@/lib/roles";
 import { useT } from "@/i18n";
+import { translateServer } from "@/i18n/serverMessages";
 
 /** Ruhiger Hinweiskasten (neutral, kein Warn- oder Fehlerton): erklärt einen Zustand, ohne Alarm zu schlagen. */
 function InfoBox({ children }: { children: React.ReactNode }) {
@@ -202,7 +203,7 @@ function Form({ s, roles, reload }: { s: Settings; roles: RolesResponse | undefi
       {test ? (
         <p role="status" className={`m-0 flex items-center gap-2 ${test.ok ? "text-ok" : "text-crit"}`}>
           <Icon name={test.ok ? "ok" : "crit"} />
-          {test.ok ? t("auth.oidc.testOk", { n: test.keys ?? 0 }) : t("auth.oidc.testFailed", { message: test.message ?? "" })}
+          {test.ok ? t("auth.oidc.testOk", { n: test.keys ?? 0 }) : t("auth.oidc.testFailed", { message: translateServer(test.message ?? "") })}
         </p>
       ) : null}
       <div className="flex flex-wrap justify-end gap-2">

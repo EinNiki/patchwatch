@@ -70,7 +70,7 @@ export default function HostDetailPage() {
         <p className="mb-3">
           <Link href="/">{t("hosts.detail.back")}</Link>
         </p>
-        <ErrorNote message={host.error === "nicht gefunden" ? t("hosts.detail.gone") : host.error} />
+        <ErrorNote message={host.error === t("api.404") ? t("hosts.detail.gone") : host.error} />
       </>
     );
   }

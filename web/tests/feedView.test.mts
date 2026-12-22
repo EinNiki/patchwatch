@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { byteSize, transferLines, duration, runStatLines, detailLines, errorChip, errorLine, stripNextAttempt, VISIBLE_DETAIL_LINES } from "../src/lib/feedView.ts";
 import type { Feed, FeedBulk } from "../src/lib/types.ts";
+import { setActiveLang } from "../src/i18n/dict.ts";
 
 const bulk = (o: Partial<FeedBulk> = {}): FeedBulk => ({
   complete: true,
@@ -98,4 +99,18 @@ test("a 304 shows zero transferred; unknown wire size is said so, never guessed"
   const un = transferLines(stats({ bytes_wire: null, bytes_unpacked: 88_000_000, rows_written: 5 }) as never).map((l) => l.text);
   assert.equal(un[0], "Übertragen: nicht messbar (entpackt 83,9 MB)");
   assert.ok(!transferLines({ last: null } as never).length);
+});
+
+test("die englische Oberfläche zeigt die Texte des Servers auf Englisch", () => {
+  setActiveLang("en");
+  try {
+    const failed = { last_error: "HTTP 503", error_text: "Ubuntu meldet 503, nächster Versuch in 3 Minuten", failed_runs: 1, consecutive_failures: 1 };
+    assert.equal(errorLine(failed), "Ubuntu reports 503");
+    const hourly = { ...bulk().hourly, failures: 1, error_text: "Ubuntu meldet 503, nächster Versuch in 5 Minuten" };
+    const lines = detailLines({ backfill: null, bulk: bulk({ hourly }) }).map((l) => l.text);
+    assert.ok(lines[0]!.startsWith("imported · "), lines[0]);
+    assert.ok(lines.includes("Ubuntu reports 503"));
+  } finally {
+    setActiveLang("de");
+  }
 });

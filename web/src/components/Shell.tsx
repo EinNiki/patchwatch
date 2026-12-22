@@ -17,6 +17,7 @@ import { feedSummary } from "./FeedStatus";
 import { useAreas, type Areas } from "@/lib/areas";
 import { tr, useT } from "@/i18n";
 import type { Key } from "@/i18n/de";
+import { translateServer } from "@/i18n/serverMessages";
 import { Icon, Logo, NavIcon, type NavIconName } from "./Icons";
 import { AlertsBell } from "./AlertsBell";
 import { CommandPalette, usePaletteShortcut, useShortcutLabel, type PaletteLink } from "./CommandPalette";
@@ -63,7 +64,7 @@ function pageName(pathname: string, t: (k: Key) => string): string {
 /** Zustand eines Kanals für die Seitenleiste: Symbol plus Text, nie nur Farbe. */
 function channelState(ch: ChannelView | undefined): { icon: "ok" | "warn" | "pending"; tone: string; text: string } | null {
   if (!ch) return null;
-  if (ch.last_error) return { icon: "warn", tone: "text-warn", text: tr("shell.channel.error", { msg: ch.last_error }) };
+  if (ch.last_error) return { icon: "warn", tone: "text-warn", text: tr("shell.channel.error", { msg: translateServer(ch.last_error) }) };
   if (ch.enabled) return { icon: "ok", tone: "text-ok", text: tr("shell.channel.on") };
   return { icon: "pending", tone: "text-fg3", text: tr("shell.channel.off") };
 }

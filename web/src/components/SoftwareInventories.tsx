@@ -15,6 +15,7 @@ import { useApi } from "@/lib/useApi";
 import type { SoftwareResponse } from "@/lib/software";
 import type { Key } from "@/i18n/de";
 import { useT } from "@/i18n";
+import { translateServer } from "@/i18n/serverMessages";
 
 interface Inventory {
   id: number; host_id: number; host_name: string; inventory_key: string; label: string;
@@ -104,7 +105,7 @@ export function SoftwareInventories({ hosts, hostFilter, onChanged }: {
             <p className="font-semibold">{item.label} <span className="text-xs font-normal text-fg3">{KINDS[item.kind] ? t(KINDS[item.kind]) : item.kind} · {item.host_name}</span></p>
             {item.identity ? <p className="mono text-xs text-fg2">{item.identity}</p> : null}
             <p className="text-xs text-fg3">{t("containers.inv.components", { n: item.component_count, format: item.format, spec: item.spec_version })} · {t("containers.inv.import")} <RelTime iso={item.imported_at} /> · {item.scanned_at ? <>{t("containers.inv.scan")} <RelTime iso={item.scanned_at} /></> : t("containers.inv.notScanned")}</p>
-            {item.scan_error ? <p className="mt-1 text-xs text-warn">{item.scan_error}</p> : null}
+            {item.scan_error ? <p className="mt-1 text-xs text-warn">{translateServer(item.scan_error)}</p> : null}
           </div>
           <div className="flex flex-wrap gap-2">
             {mayScan ? <Button busy={busy === `scan:${item.id}`} disabled={busy !== null && busy !== `scan:${item.id}` || !inventories.data?.osv_ready} onClick={() => void scan(item)}>{t("containers.inv.scanButton")}</Button> : null}

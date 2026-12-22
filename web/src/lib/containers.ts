@@ -2,6 +2,7 @@
 import type { StatusInfo } from "./status.ts";
 import { tr } from "@/i18n/dict";
 import type { Key } from "@/i18n/de";
+import { translateServer } from "@/i18n/serverMessages";
 import type { ContainerItem, ContainerSbom, ContainerVerdict, HostContainersResponse, SbomJob } from "./types.ts";
 
 /** Gruppen für den Filter: was der Nutzer unterscheiden will (aktuell, neues Image, neue Version, gepinnt, nicht prüfbar, Fehler). */
@@ -96,7 +97,7 @@ export function verdictView(v: ContainerVerdict): VerdictView {
     case "pinned":
       return { info: chip(tr("containers.verdict.pinned"), "unknown", "pending", 5), detail: tr("containers.verdict.pinnedDetail") };
     case "error":
-      return { info: chip(tr("containers.verdict.error"), "warn", "warn", 2), detail: v.text };
+      return { info: chip(tr("containers.verdict.error"), "warn", "warn", 2), detail: translateServer(v.text) };
     case "no_local_digest":
       return { info: chip(tr("containers.verdict.localBuild"), "unknown", "pending", 4), detail: reasonText("no_local_digest") };
     case "not_public":
@@ -161,7 +162,7 @@ export function securityView(sbom: ContainerSbom | null): SecurityView {
   if (!sbom) return { info: chip(tr("containers.sec.noSbom"), "unknown", "pending", 3), detail: tr("containers.sec.noSbomDetail") };
   const n = sbom.vulnerable;
   if (n > 0) return { info: chip(tr("containers.sec.vulnerable", { n }), "crit", "crit", 0), detail: tr(n === 1 ? "containers.sec.vulnerableOne" : "containers.sec.vulnerableMany", { n }) };
-  if (sbom.scan_error) return { info: chip(tr("containers.sec.incomplete"), "unknown", "pending", 2), detail: sbom.scan_error };
+  if (sbom.scan_error) return { info: chip(tr("containers.sec.incomplete"), "unknown", "pending", 2), detail: translateServer(sbom.scan_error) };
   if (!sbom.scanned_at) return { info: chip(tr("containers.sec.notScanned"), "unknown", "pending", 2), detail: tr("containers.sec.notScannedDetail") };
   if (sbom.assessed === 0) return { info: chip(tr("containers.sec.notAssessable"), "unknown", "pending", 2), detail: tr("containers.sec.notAssessableDetail", { n: sbom.components }) };
   const rest = sbom.components - sbom.assessed;

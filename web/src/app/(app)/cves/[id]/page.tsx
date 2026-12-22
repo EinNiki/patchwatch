@@ -15,6 +15,7 @@ import { Empty, ErrorNote, Loading } from "@/components/States";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Mono } from "@/components/Version";
 import { useT } from "@/i18n";
+import { translateServer } from "@/i18n/serverMessages";
 
 const CVE_RE = /^CVE-\d{4}-\d{4,7}$/;
 
@@ -26,11 +27,12 @@ export default function CveDetailPage({ params }: { params: Promise<{ id: string
 
   if (!valid) return <ErrorNote message={t("cves.detail.invalid")} />;
   if (d.error && !d.data) {
+    if (d.error !== t("api.404")) return <><Back /><ErrorNote message={d.error} /></>;
     return (
       <>
         <Back />
         <Empty title={t("cves.detail.notFound")}>
-          {d.error}. {t("cves.detail.notFoundA")} <Link href="/cves">{t("cves.list.listH")}</Link>{t("cves.detail.notFoundB")}
+          {t("cves.detail.notFoundA")} <Link href="/cves">{t("cves.list.listH")}</Link>{t("cves.detail.notFoundB")}
         </Empty>
       </>
     );
@@ -110,7 +112,7 @@ export default function CveDetailPage({ params }: { params: Promise<{ id: string
                       <StatusBadge info={CVE_STATUS[h.status] ?? CVE_STATUS.unknown} />
                     </td>
                     <td data-label={t("cves.detail.colReason")} className="max-w-[40rem] text-fg2">
-                      {h.reason}
+                      {translateServer(h.reason)}
                     </td>
                   </tr>
                 ))}

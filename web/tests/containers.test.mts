@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { countOutdated, dockerNotice, matchesFilter, securityView, sbomSteps, verdictGroup, verdictView } from "../src/lib/containers.ts";
 import type { ContainerItem, ContainerVerdict } from "../src/lib/types.ts";
+import { setActiveLang } from "../src/i18n/dict.ts";
 
 const kinds: ContainerVerdict[] = [
   { status: "current" },
@@ -88,4 +89,13 @@ test("sbomSteps: wartend, laufend, fertig und der Fehlerschritt", () => {
   assert.deepEqual(states("done", "Fertig"), ["done", "done", "done", "done"]);
   // Ein Fehler markiert genau den Schritt, an dem es hakte.
   assert.deepEqual(states("failed", "Image wird bei der Registry gelesen"), ["done", "failed", "todo", "todo"]);
+});
+
+test("Fehlertexte des Servers erscheinen in der englischen Oberfläche auf Englisch", () => {
+  setActiveLang("en");
+  try {
+    assert.equal(verdictView({ status: "error", text: "Image oder Tag bei der Registry nicht gefunden" }).detail, "Image or tag not found in the registry");
+  } finally {
+    setActiveLang("de");
+  }
 });

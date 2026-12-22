@@ -9,6 +9,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { Mono } from "@/components/Version";
 import { stateInfo, type Service } from "@/lib/monitoring";
 import { activeLang, useT } from "@/i18n";
+import { translateServer } from "@/i18n/serverMessages";
 
 /** Zustand eines Checks als Chip (Icon + Text + Farbe) plus Marker für Soft-Zustand, Bestätigung, Wartung und Flattern. */
 export function ServiceState({ s }: { s: Service }) {
@@ -105,7 +106,7 @@ export function ChecksTable({ items, caption, showHost = true }: { items: Servic
                   {s.attempt}/{s.max_attempts}
                   {s.state !== null && s.state > 0 ? <span className="ml-1 text-xs text-fg3">{s.state_type === "hard" ? t("monitoring.tbl.hard") : t("monitoring.tbl.soft")}</span> : null}
                 </td>
-                <td data-label={t("monitoring.tbl.colInfo")} className="min-w-[12rem] [overflow-wrap:break-word] stacked:flex-[1_0_100%]">{s.output ? <Mono className="[word-break:normal]!">{s.output}</Mono> : <span className="text-fg3">–</span>}</td>
+                <td data-label={t("monitoring.tbl.colInfo")} className="min-w-[12rem] [overflow-wrap:break-word] stacked:flex-[1_0_100%]">{s.output ? <Mono className="[word-break:normal]!">{translateServer(s.output)}</Mono> : <span className="text-fg3">–</span>}</td>
               </tr>
             );
           })}

@@ -12,6 +12,7 @@ import { sbomSteps } from "@/lib/containers";
 import type { ContainerItem, SbomJob, SbomWorker } from "@/lib/types";
 import type { Key } from "@/i18n/de";
 import { useT } from "@/i18n";
+import { translateServer } from "@/i18n/serverMessages";
 
 /** Was beim Erzeugen passiert. Steht vor dem Start im Fenster, damit niemand ahnungslos einen Abruf auslöst. */
 const WARNINGS: { title: Key; text: Key }[] = [
@@ -120,7 +121,7 @@ export function SbomDialog({
             {job?.status === "queued" && !online ? (
               <p className="text-sm text-warn">{t("containers.sbom.noWorkerPre")} <Mono>sbom-worker</Mono> {t("containers.sbom.noWorkerPost")}</p>
             ) : null}
-            {job?.status === "failed" ? <p className="text-sm text-crit">{job.error ?? t("containers.sbom.failed")}</p> : null}
+            {job?.status === "failed" ? <p className="text-sm text-crit">{job.error ? translateServer(job.error) : t("containers.sbom.failed")}</p> : null}
             {job?.status === "done" ? (
               <div className="flex flex-col gap-1 text-sm">
                 <p>
@@ -130,7 +131,7 @@ export function SbomDialog({
                       ? t("containers.sbom.foundVuln", { n: job.components ?? 0, v: job.vulnerable })
                       : t("containers.sbom.foundClean", { n: job.components ?? 0 })}
                 </p>
-                {job.error ? <p className="text-warn">{job.error}</p> : null}
+                {job.error ? <p className="text-warn">{translateServer(job.error)}</p> : null}
               </div>
             ) : null}
             {job ? (

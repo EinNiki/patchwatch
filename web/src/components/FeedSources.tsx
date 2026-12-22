@@ -26,6 +26,7 @@ import { VISIBLE_DETAIL_LINES, detailLines, errorChip, errorLine } from "@/lib/f
 import { Mono } from "@/components/Version";
 import { tr, useT } from "@/i18n";
 import type { Key } from "@/i18n/de";
+import { translateServer } from "@/i18n/serverMessages";
 
 export const FEED_STATE: Record<Feed["state"], StatusInfo> = {
   ok: { get label() { return tr("cves.state.ok"); }, tone: "ok", icon: "ok", rank: 0 },
@@ -163,7 +164,7 @@ export function FeedSources() {
         toast.warning(t("cves.src.partial", { name }));
       } else if (isFailure(r)) {
         runFailToast.current.set(r.source, Date.now());
-        toast.error(r.error ? t("cves.src.failedWith", { name, error: r.error }) : t("cves.src.failed", { name }));
+        toast.error(r.error ? t("cves.src.failedWith", { name, error: translateServer(r.error) }) : t("cves.src.failed", { name }));
       }
     }
     // Asynchron gesetzt (kein setState direkt im Effekt).
