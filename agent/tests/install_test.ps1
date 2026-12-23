@@ -95,7 +95,7 @@ try {
         Start-Sleep -Milliseconds 200
     }
 
-    & $install -ServerUrl $url -InsecureHttp -TokenFile $tokenFile -ExePath $Exe -SwitchPath $switchScript
+    & $install -ServerUrl $url -InsecureHttp -TokenFile $tokenFile -ExePath $Exe -SwitchPath $switchScript 3>&1 | ForEach-Object { Write-Step "install.ps1: $_" }
     $report = [IO.File]::ReadAllText("$work\report.json") | ConvertFrom-Json
     Write-Host "Bericht: $($report.os.pretty_name), $(@($report.packages).Count) Programme, Updates: $(if ($null -eq $report.updates) { 'unbekannt' } else { @($report.updates).Count })"
     Assert ($report.os.id -eq 'windows') 'der Bericht nennt Windows'
@@ -115,12 +115,13 @@ try {
     Assert (Test-Path "$work\checkin") 'der Agent fragt von selbst nach'
 
     Remove-Item "$work\report.json"
-    & $install -ExePath $Exe -SwitchPath $switchScript
+    & $install -ExePath $Exe -SwitchPath $switchScript 3>&1 | ForEach-Object { Write-Step "install.ps1: $_" }
     Assert (Test-Path "$work\report.json") 'nach dem Update meldet er mit den bisherigen Einstellungen'
 
     # --- Write: ohne ausdrücklichen Wunsch gibt es ihn nicht, dann arbeitet er wirklich als System ---
     Assert (-not (Get-ScheduledTask -TaskName 'patchwatch-agent-write' -ErrorAction SilentlyContinue)) 'von Haus aus read-only'
     # So, wie es Anwender aufrufen: über den Befehl, den der Installer bereitgelegt hat.
+    Assert (Test-Path "$dir\switch.cmd") 'der Befehl zum Wechseln liegt bereit'
     & "$dir\switch.cmd" write -ExePath $WriteExe
     Assert ((Get-ScheduledTask -TaskName 'patchwatch-agent-write').Principal.UserId -in 'SYSTEM', 'S-1-5-18') 'der Write-Agent läuft als System'
     $acl = (Get-Acl "$dir\write-state").Access | ForEach-Object {
@@ -144,7 +145,7 @@ try {
     Assert ($result.ok -and $result.reason -eq 'nothing_to_do') 'ein zweites Mal gibt es nichts zu tun'
 
     [IO.File]::WriteAllText("$dir\write.toml", 'allow = ["install", "remove"]')
-    & $install -ExePath $Exe -SwitchPath $switchScript
+    & $install -ExePath $Exe -SwitchPath $switchScript 3>&1 | ForEach-Object { Write-Step "install.ps1: $_" }
     & "$dir\switch.cmd" write -ExePath $WriteExe
     Assert ([IO.File]::ReadAllText("$dir\write.toml") -eq 'allow = ["install", "remove"]') 'Updates beider Agents lassen die Freigabe stehen'
     $result = Invoke-Order 'remove' 'WinMerge.WinMerge'

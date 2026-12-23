@@ -149,8 +149,8 @@ try {
 }
 
 # Befehl zum Wechseln zwischen "nur lesen" und "auch installieren". Er tut nichts, bis ihn jemand aufruft.
-$switch = Join-Path $Dir 'switch.ps1'
-$newSwitch = "$switch.new"
+$switchFile = Join-Path $Dir 'switch.ps1'
+$newSwitch = "$switchFile.new"
 try {
     if ($SwitchPath) {
         Copy-Item -LiteralPath $SwitchPath -Destination $newSwitch
@@ -159,7 +159,7 @@ try {
         if ((Get-FileHash -LiteralPath $newSwitch -Algorithm SHA256).Hash -ne $SwitchSha256) { throw 'Die Prüfsumme von switch.ps1 stimmt nicht.' }
     }
     if (Test-Path -LiteralPath $newSwitch) {
-        Move-Item -LiteralPath $newSwitch -Destination $switch -Force
+        Move-Item -LiteralPath $newSwitch -Destination $switchFile -Force
         [IO.File]::WriteAllText((Join-Path $Dir 'switch.cmd'),
             "@powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"%~dp0switch.ps1`" %*`r`n")
     }
