@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::query::QueryAs;
 use sqlx::{FromRow, PgConnection, Postgres};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 #[derive(Deserialize)]
 pub struct SoftwareQuery {
@@ -399,6 +399,72 @@ pub async fn list(
         hosts,
         counts,
     }))
+}
+
+/// Vulnerable items of one host.
+#[derive(Serialize)]
+pub struct HostFindings {
+    host_id: i64,
+    /// Packages of the distribution, without the running kernel.
+    system: i64,
+    /// Components of containers and applications.
+    components: i64,
+}
+
+/// GET /software/by-host: how many vulnerable items each host has, by the same verdicts as the list. Hosts without any are
+/// left out; without the right to see CVEs the list is empty.
+pub async fn by_host(
+    user: Authed<authz::p::HostsRead>,
+    State(st): State<AppState>,
+) -> ApiResult<Json<Vec<HostFindings>>> {
+    if !user.0.can(authz::Permission::CvesRead) {
+        return Ok(Json(Vec::new()));
+    }
+    let stale_after = crate::schedule::stale_after(&st.pool, st.cfg.stale_after_hours).await;
+    let now = Utc::now();
+    let mut tx = st.pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        .execute(&mut *tx)
+        .await?;
+    let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM hosts")
+        .fetch_all(&mut *tx)
+        .await?;
+    let scope = Scope {
+        host_id: None,
+        needle: "",
+        kind: "",
+        reported_since: now - stale_after,
+        checked_since: now - Duration::hours(FRESH_HOURS),
+        without_source: hosts_without_cve_source(&mut tx, &ids, now)
+            .await?
+            .into_iter()
+            .collect(),
+        id: "",
+    };
+    let mut groups: Vec<Group> = scope
+        .query(&format!("{SCOPE} {GROUPS}"))
+        .fetch_all(&mut *tx)
+        .await?;
+    assess(&mut tx, &mut groups).await?;
+    tx.commit().await?;
+    let mut hosts: BTreeMap<i64, (i64, i64)> = BTreeMap::new();
+    for g in groups.iter().filter(|g| bucket(g.status) == "vulnerable") {
+        // One entry per item, so a host appears as often as it has one.
+        for host in &g.hosts {
+            let n = hosts.entry(*host).or_default();
+            *(if g.osv.is_none() { &mut n.0 } else { &mut n.1 }) += 1;
+        }
+    }
+    Ok(Json(
+        hosts
+            .into_iter()
+            .map(|(host_id, (system, components))| HostFindings {
+                host_id,
+                system,
+                components,
+            })
+            .collect(),
+    ))
 }
 
 /// One page of the items that pass the status and the update filter, and their total number: vulnerable ones first, then

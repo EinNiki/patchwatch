@@ -809,6 +809,21 @@ dialog[open]::backdrop {
   }
 }
 
+/* Fenster neben der Seite (Dialog `floating`): links bleiben die Namen der Liste frei, rechts ihre Knöpfe. */
+dialog.pw-floating {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  margin: auto 24px auto auto;
+  border-color: var(--accent);
+  box-shadow: 0 12px 48px rgb(0 0 0 / 0.45);
+}
+@media (min-width: 1280px) {
+  dialog.pw-floating {
+    margin-right: 12rem;
+  }
+}
+
 /* Aufklappbare Bereiche: Trefferfläche wie Buttons (32 px, Touch 44 px). */
 summary {
   cursor: pointer;
@@ -992,13 +1007,14 @@ button[data-select] {
   --hit-y: 2px;
 }
 @media (hover: hover) {
-  button:not(:disabled):active {
+  /* Not for selects: as wide as their window, the grown hit area below would stick out and make it scroll sideways. */
+  button:not(:disabled, [data-select]):active {
     transform: scale(0.98);
   }
   /* The pressed button shrinks by 2 %, so its extended hit area would no longer contain the press point and the
      click would land on the parent (mouseup target differs). Grow the pseudo-element by the lost share (percent of
      own width/height) so mousedown and mouseup stay on the button. */
-  button:not(:disabled):active::before {
+  button:not(:disabled, [data-select]):active::before {
     inset: calc(var(--hit-y) * -1 - var(--bw, 1px) - 1.2%) calc(var(--hit-x) * -1 - var(--bw, 1px) - 1.2%);
   }
 }

@@ -215,8 +215,9 @@ export function HostCves({ host, initialFilter, notice, details }: { host: Host;
       ) : null}
       {head.error && !head.data ? <ErrorNote message={head.error} /> : null}
 
+      <OtherFindings hostId={host.id} />
       {/* Entscheidungshilfe: ein Satz, gestapelter Balken, vier große Kacheln (je eine Liste), Manuell prüfen nur bei Proxmox.
-          Die Kacheln bewerten den laufenden Kernel; Pakete und Container stehen darunter (OtherFindings). */}
+          Die Kacheln bewerten den laufenden Kernel; Pakete und Container stehen darüber (OtherFindings). */}
       <p className="m-0 mb-1 text-xs font-semibold uppercase tracking-wide text-fg3">{t("hosts.cves.scopeKernel")}</p>
       <p className="mb-1.5 text-base font-semibold" aria-live="polite">
         {sentence}
@@ -252,7 +253,6 @@ export function HostCves({ host, initialFilter, notice, details }: { host: Host;
           <span>{kernelLine(running ?? null, newest ?? null, Boolean(rebootNeeded))}</span>
         </span>
       </div>
-      <OtherFindings hostId={host.id} />
       {details}
       <div ref={sentinel} aria-hidden="true" className="h-px" />
 
@@ -342,7 +342,7 @@ export function HostCves({ host, initialFilter, notice, details }: { host: Host;
         )}
       </div>
 
-      <Dialog open={detail !== null} title={detail?.cve_id ?? "CVE"} onClose={() => setDetail(null)}>
+      <Dialog open={detail !== null} floating sizeKey="cve-detail" title={detail?.cve_id ?? "CVE"} onClose={() => setDetail(null)}>
         {detail ? <Detail c={detail} host={host} running={running ?? null} busy={busy === detail.cve_id} onReview={(v) => void toggleReview(detail, v)} /> : null}
       </Dialog>
     </section>

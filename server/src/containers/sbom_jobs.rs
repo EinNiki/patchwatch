@@ -53,6 +53,10 @@ pub fn target_for(
     variant: Option<&str>,
     private_hosts: &[String],
 ) -> Result<Target, &'static str> {
+    // Docker names an image by its bare ID once a newer one has taken its tag. Nobody can say where that one came from.
+    if image_ref.starts_with("sha256:") {
+        return Err("Das Image hat auf dem Host keinen Namen mehr, weil ein neueres ihn übernommen hat. Erstelle den Container neu, zum Beispiel mit „docker compose up -d --force-recreate“, dann geht es.");
+    }
     let r = reference::parse(image_ref).ok_or("Die Image-Angabe ist nicht lesbar.")?;
     if !r.supported() && !private_hosts.contains(&r.registry) {
         return Err("Nur Images von Docker Hub, ghcr.io, quay.io und eingetragenen privaten Registries sind möglich.");
@@ -174,6 +178,13 @@ pub async fn latest_jobs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_image_without_a_name_says_how_to_get_one() {
+        let id = format!("sha256:{}", "a".repeat(64));
+        let why = target_for(&id, &[], Some("linux"), Some("amd64"), None, &[]).unwrap_err();
+        assert!(why.contains("--force-recreate"), "{why}");
+    }
 
     const D: &str = "sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99";
 

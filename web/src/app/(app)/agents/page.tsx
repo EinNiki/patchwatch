@@ -14,7 +14,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { CodeField } from "@/components/CopyButton";
 import { Dialog } from "@/components/Dialog";
 import { FilterGroup } from "@/components/FilterGroup";
-import { SET_TOKEN_COMMAND, WINDOWS_TOKEN_COMMAND, WINDOWS_UPDATE_COMMAND, installHere, windowsInstallHere } from "@/lib/agentCommands";
+import { SET_TOKEN_COMMAND, WINDOWS_TOKEN_COMMAND, WINDOWS_UPDATE_COMMAND, installHere, switchCommand, windowsInstallHere } from "@/lib/agentCommands";
 import { agentMode, type AgentMode } from "@/lib/patch";
 import { writeFailure } from "@/lib/apiErrors";
 import { toast } from "@/lib/toastStore";
@@ -70,7 +70,7 @@ function ModeChoice({ value, onChange }: { value: AgentMode; onChange: (mode: Ag
 function TokenStep({ name, token, system, rotated, mode = "read-only", onDone }: { name: string; token: string; system: System; rotated?: boolean; mode?: AgentMode; onDone: () => void }) {
   const t = useT();
   const windows = system === "windows";
-  const cmd = windows ? (rotated ? WINDOWS_TOKEN_COMMAND : windowsInstallHere(mode)) : rotated ? SET_TOKEN_COMMAND : installHere(mode);
+  const cmd = windows ? (rotated ? WINDOWS_TOKEN_COMMAND : windowsInstallHere()) : rotated ? SET_TOKEN_COMMAND : installHere();
   return (
     <>
       <p className="mb-3 border-l-4 border-warn bg-warn-soft px-3 py-2 text-warn">
@@ -97,6 +97,12 @@ function TokenStep({ name, token, system, rotated, mode = "read-only", onDone }:
           <Mono>{SET_TOKEN_COMMAND}</Mono>.
         </p>
       )}
+      {mode === "write" && !rotated ? (
+        <>
+          <p className="mb-1 text-xs font-semibold text-fg2">{t("hosts.agents.writeStep")}</p>
+          <CodeField className="mb-4" text={switchCommand("write", windows)} label={t("common.copyCommand")} />
+        </>
+      ) : null}
       <div className="flex justify-end">
         <Button variant="primary" onClick={onDone}>
           {t("hosts.agents.done")}

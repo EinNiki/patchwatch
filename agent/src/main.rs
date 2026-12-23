@@ -30,9 +30,6 @@ mod dist_tests {
         assert!(script.contains(include_str!("../dist/patchwatch-agent-checkin.timer")));
         assert!(script.contains(include_str!("../dist/patchwatch-agent-checks.service")));
         assert!(script.contains(include_str!("../dist/patchwatch-agent-checks.timer")));
-        assert!(script.contains(include_str!("../dist/patchwatch-agent-write.service")));
-        assert!(script.contains(include_str!("../dist/patchwatch-agent-write.timer")));
-        assert!(script.contains(include_str!("../dist/write.toml")));
         for plugin in [
             include_str!("../dist/plugins/check_pw_load"),
             include_str!("../dist/plugins/check_pw_mem"),

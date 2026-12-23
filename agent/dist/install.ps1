@@ -4,15 +4,10 @@
 #   powershell -ExecutionPolicy Bypass -File install.ps1 -ServerUrl https://patchwatch.example.org
 #   powershell -ExecutionPolicy Bypass -File install.ps1              (aktualisieren; Einstellungen und Token bleiben)
 #   powershell -ExecutionPolicy Bypass -File install.ps1 -NewToken    (nach "Token erneuern")
-#   powershell -ExecutionPolicy Bypass -File install.ps1 -Mode write  (oder: -Mode read-only)
 #   powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 #
-# Zwei Arten, mit -Mode wählbar (ohne Angabe bleibt die bisherige, bei einer Neuinstallation read-only):
-#   read-only  Der Agent meldet nur: Windows-Version, installierte Software, offene Updates, ausstehender Neustart. Er
-#              ändert nichts und läuft ohne Administratorrechte (Konto "Lokaler Dienst") über zwei geplante Aufgaben.
-#   write      Zusätzlich läuft patchwatch-agent-write.exe als System. Es installiert Updates und Software, aber nur, was
-#              write.toml im Programmordner erlaubt.
-# Beide öffnen keinen Port.
+# Der Agent meldet nur: Windows-Version, installierte Software, offene Updates, ausstehender Neustart. Er ändert nichts am
+# System, öffnet keinen Port und läuft ohne Administratorrechte (Konto "Lokaler Dienst") über zwei geplante Aufgaben.
 # Der Token wird ohne Anzeige abgefragt oder mit -TokenFile aus einer Datei gelesen, nie als Argument angenommen.
 #Requires -Version 5.1
 #Requires -RunAsAdministrator
@@ -23,11 +18,10 @@ param(
     [string]$TokenFile,
     # Den gespeicherten Token ersetzen.
     [switch]$NewToken,
-    [ValidateSet('read-only', 'write')]
-    [string]$Mode,
-    # Selbst gebaute Programme statt der veröffentlichten.
+    # Selbst gebautes Programm statt des veröffentlichten.
     [string]$ExePath,
-    [string]$WriteExePath,
+    # Dazu passendes switch.ps1 (sonst fehlt der Befehl zum Wechseln).
+    [string]$SwitchPath,
     # http:// erlauben (nur für Tests).
     [switch]$InsecureHttp,
     [switch]$Uninstall
@@ -35,10 +29,10 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-# Alle drei trägt der Release-Lauf ein: Wer diesem Skript vertraut, bekommt genau die dazugehörigen Programme.
+# Das trägt der Release-Lauf ein: Wer diesem Skript vertraut, bekommt genau das dazugehörige Programm.
 $Version = ''
 $ExeSha256 = ''
-$WriteSha256 = ''
+$SwitchSha256 = ''
 
 $Dir = Join-Path $env:ProgramW6432 'patchwatch'
 $Exe = Join-Path $Dir 'patchwatch-agent.exe'
@@ -47,24 +41,6 @@ $Token = Join-Path $Dir 'token'
 $State = Join-Path $Dir 'state'
 $ReportTask = 'patchwatch-agent'
 $CheckinTask = 'patchwatch-agent-checkin'
-$WriteExe = Join-Path $Dir 'patchwatch-agent-write.exe'
-$Policy = Join-Path $Dir 'write.toml'
-# Eigener Ordner: In "state" darf das Konto des Lese-Agents schreiben, dort hätte ein Programm mit Systemrechten nichts verloren.
-$WriteState = Join-Path $Dir 'write-state'
-$WriteTask = 'patchwatch-agent-write'
-$DefaultPolicy = @'
-# Was patchwatch auf diesem Host tun darf. Diese Datei entscheidet, nicht der Server.
-# Mögliche Aktionen:
-#   refresh           nach Updates suchen
-#   upgrade_security  nur Sicherheitsupdates von Windows installieren
-#   upgrade_all       alle Windows-Updates installieren
-#   install           Software aus der Quelle von winget installieren oder aktualisieren
-#   remove            Software entfernen (von Haus aus nicht erlaubt)
-allow = ["refresh", "upgrade_security", "upgrade_all", "install"]
-
-# Nur diese Software darf installiert oder entfernt werden. Ohne die Zeile ist es alles aus der Quelle von winget.
-# packages = ["7zip.7zip", "Mozilla.Firefox"]
-'@
 
 # Konten über ihre SID, weil die Namen von der Sprache des Systems abhängen.
 $LocalService = 'S-1-5-19'
@@ -89,48 +65,20 @@ function Stop-Agent {
         ForEach-Object { Stop-Process -InputObject $_ -Force; $_.WaitForExit(10000) | Out-Null }
 }
 
-# Hält den Write-Agent an, aber nie mitten in einem Auftrag.
-function Stop-Writer {
-    if (-not (Get-ScheduledTask -TaskName $WriteTask -ErrorAction SilentlyContinue)) { return }
-    Disable-ScheduledTask -TaskName $WriteTask | Out-Null
-    # Er fragt minütlich kurz nach. Dauert es länger, arbeitet er.
-    $deadline = (Get-Date).AddSeconds(30)
-    while (Get-Process -Name 'patchwatch-agent-write' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $WriteExe }) {
-        if ((Get-Date) -gt $deadline) {
-            Enable-ScheduledTask -TaskName $WriteTask | Out-Null
-            throw 'Auf diesem Host läuft gerade ein Auftrag. Bitte danach erneut versuchen. Es wurde nichts geändert.'
-        }
-        Start-Sleep -Seconds 1
-    }
-}
-
-# Zurück auf read-only. write.toml bleibt für später liegen; ohne das Programm hat sie keine Wirkung.
-function Remove-Writer {
-    Stop-Writer
-    if (Test-Path -LiteralPath $WriteExe) {
-        & $WriteExe sign-off
-        if ($LASTEXITCODE -ne 0) { Write-Warning 'Abmelden beim Server fehlgeschlagen. Die Weboberfläche zeigt den Host weiter als Write an.' }
-    }
-    Unregister-ScheduledTask -TaskName $WriteTask -Confirm:$false -ErrorAction SilentlyContinue
-    foreach ($path in $WriteExe, $WriteState) {
-        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
-    }
-}
-
-function Get-Program([string]$Target, [string]$Own, [string]$Name, [string]$Sha256) {
-    if ($Own) {
-        Copy-Item -LiteralPath $Own -Destination $Target
+function Get-Program([string]$Target) {
+    if ($ExePath) {
+        Copy-Item -LiteralPath $ExePath -Destination $Target
         return
     }
-    if (-not $Version -or $Sha256 -notmatch '^[0-9a-f]{64}$') {
-        throw 'Dieses Skript stammt nicht aus einem Release. install.ps1 von der Release-Seite laden oder -ExePath (und -WriteExePath) angeben.'
+    if (-not $Version -or $ExeSha256 -notmatch '^[0-9a-f]{64}$') {
+        throw 'Dieses Skript stammt nicht aus einem Release. install.ps1 von der Release-Seite laden oder -ExePath angeben.'
     }
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     # Die Fortschrittsanzeige bremst den Download in Windows PowerShell stark.
     $ProgressPreference = 'SilentlyContinue'
-    $url = "https://github.com/EinNiki/patchwatch/releases/download/$Version/$Name-x86_64-windows.exe"
+    $url = "https://github.com/EinNiki/patchwatch/releases/download/$Version/patchwatch-agent-x86_64-windows.exe"
     Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $Target
-    if ((Get-FileHash -LiteralPath $Target -Algorithm SHA256).Hash -ne $Sha256) {
+    if ((Get-FileHash -LiteralPath $Target -Algorithm SHA256).Hash -ne $ExeSha256) {
         throw 'Die Prüfsumme des Programms stimmt nicht. Es wurde nichts installiert.'
     }
 }
@@ -147,25 +95,23 @@ function Read-Token {
     $text
 }
 
-function Register-Agent([string]$Name, [string]$Description, [string]$Arguments, $Triggers, [switch]$Write) {
-    if ($Write) {
-        $program = $WriteExe; $account = 'S-1-5-18'; $level = 'Highest'; $limit = New-TimeSpan -Hours 2
-    } else {
-        $program = $Exe; $account = $LocalService; $level = 'Limited'; $limit = New-TimeSpan -Minutes 10
-    }
-    $action = @{ Execute = $program; WorkingDirectory = $Dir }
+function Register-Agent([string]$Name, [string]$Description, [string]$Arguments, $Triggers) {
+    $action = @{ Execute = $Exe; WorkingDirectory = $Dir }
     if ($Arguments) { $action.Argument = $Arguments }
     $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries `
-        -DontStopIfGoingOnBatteries -ExecutionTimeLimit $limit
+        -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
     Register-ScheduledTask -TaskName $Name -Description $Description -Force `
         -Action (New-ScheduledTaskAction @action) `
         -Trigger $Triggers `
-        -Principal (New-ScheduledTaskPrincipal -UserId $account -LogonType ServiceAccount -RunLevel $level) `
+        -Principal (New-ScheduledTaskPrincipal -UserId $LocalService -LogonType ServiceAccount -RunLevel Limited) `
         -Settings $settings | Out-Null
 }
 
 if ($Uninstall) {
-    Remove-Writer
+    # Im selben Ordner kann ein zweites, unabhängiges Programm liegen. Es räumt selbst auf.
+    if (Get-ScheduledTask -TaskName 'patchwatch-agent-write' -ErrorAction SilentlyContinue) {
+        throw 'Zuerst den Write-Agent entfernen: switch.cmd read'
+    }
     Stop-Agent
     foreach ($name in $ReportTask, $CheckinTask) {
         Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
@@ -174,15 +120,6 @@ if ($Uninstall) {
     Write-Host 'patchwatch-agent ist entfernt. Den Host in der Weboberfläche unter Agents löschen.'
     return
 }
-
-$writing = [bool](Get-ScheduledTask -TaskName $WriteTask -ErrorAction SilentlyContinue)
-if ($Mode -eq 'read-only' -and $writing) {
-    # Der Rückweg braucht keinen Download.
-    Remove-Writer
-    Write-Host 'Modus: Read-only. Der Write-Agent ist entfernt.'
-    return
-}
-if (-not $Mode) { $Mode = if ($writing) { 'write' } else { 'read-only' } }
 
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'Der Agent braucht ein 64-Bit-Windows.' }
 if ($ServerUrl) {
@@ -201,21 +138,35 @@ Set-Access $Dir "${Admins}:(OI)(CI)F", "${System}:(OI)(CI)F", '*S-1-5-32-545:(OI
 Set-Access $State "${Admins}:(OI)(CI)F", "${System}:(OI)(CI)F", "*${LocalService}:(OI)(CI)M"
 
 $new = "$Exe.new"
-$newWrite = "$WriteExe.new"
 try {
-    # Erst alles laden und prüfen, dann etwas ändern.
-    Get-Program $new $ExePath 'patchwatch-agent' $ExeSha256
-    if ($Mode -eq 'write') {
-        Get-Program $newWrite $WriteExePath 'patchwatch-agent-write' $WriteSha256
-        Stop-Writer
-    }
+    Get-Program $new
     Stop-Agent
     Move-Item -LiteralPath $new -Destination $Exe -Force
-    if ($Mode -eq 'write') { Move-Item -LiteralPath $newWrite -Destination $WriteExe -Force }
 } finally {
-    Remove-Item -LiteralPath $new, $newWrite -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $new -Force -ErrorAction SilentlyContinue
     # Bricht ein Update ab, läuft der bisherige Agent weiter.
-    Get-ScheduledTask -TaskName $ReportTask, $CheckinTask, $WriteTask -ErrorAction SilentlyContinue | Enable-ScheduledTask | Out-Null
+    Get-ScheduledTask -TaskName $ReportTask, $CheckinTask -ErrorAction SilentlyContinue | Enable-ScheduledTask | Out-Null
+}
+
+# Befehl zum Wechseln zwischen "nur lesen" und "auch installieren". Er tut nichts, bis ihn jemand aufruft.
+$switch = Join-Path $Dir 'switch.ps1'
+$newSwitch = "$switch.new"
+try {
+    if ($SwitchPath) {
+        Copy-Item -LiteralPath $SwitchPath -Destination $newSwitch
+    } elseif (-not $ExePath) {
+        Invoke-WebRequest -UseBasicParsing -OutFile $newSwitch -Uri "https://github.com/EinNiki/patchwatch/releases/download/$Version/switch.ps1"
+        if ((Get-FileHash -LiteralPath $newSwitch -Algorithm SHA256).Hash -ne $SwitchSha256) { throw 'Die Prüfsumme von switch.ps1 stimmt nicht.' }
+    }
+    if (Test-Path -LiteralPath $newSwitch) {
+        Move-Item -LiteralPath $newSwitch -Destination $switch -Force
+        [IO.File]::WriteAllText((Join-Path $Dir 'switch.cmd'),
+            "@powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"%~dp0switch.ps1`" %*`r`n")
+    }
+} catch {
+    Write-Warning "Der Befehl zum Wechseln fehlt: $_"
+} finally {
+    Remove-Item -LiteralPath $newSwitch -Force -ErrorAction SilentlyContinue
 }
 
 if ($ServerUrl) {
@@ -242,18 +193,6 @@ $start.Delay = 'PT2M'
 Register-Agent $ReportTask 'Meldet installierte Software und offene Updates an patchwatch.' '' @($daily, $start)
 Register-Agent $CheckinTask 'Fragt patchwatch, ob ein neuer Bericht gewünscht ist.' 'checkin' `
     (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1))
-
-if ($Mode -eq 'write') {
-    New-Item -ItemType Directory -Force -Path $WriteState | Out-Null
-    Set-Access $WriteState "${Admins}:(OI)(CI)F", "${System}:(OI)(CI)F"
-    # Eigene Freigaben überstehen jedes Update.
-    if (-not (Test-Path -LiteralPath $Policy)) { [IO.File]::WriteAllText($Policy, $DefaultPolicy) }
-    Register-Agent $WriteTask 'Installiert Updates und Software, wenn patchwatch einen Auftrag hat und write.toml ihn erlaubt.' '' `
-        (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1)) -Write
-    Write-Host "Modus: Write. Was erlaubt ist, steht in $Policy"
-} else {
-    Write-Host 'Modus: Read-only.'
-}
 
 Write-Host 'Installiert. Der erste Bericht wird gesendet, das kann einige Minuten dauern ...'
 $result = Join-Path $State 'last-report.txt'

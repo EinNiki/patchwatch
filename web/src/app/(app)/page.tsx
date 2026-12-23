@@ -9,6 +9,7 @@ import { prefetchApi, useApi } from "@/lib/useApi";
 import { patchHostRows } from "@/lib/hostsLive";
 import type { Feed, Host, HostStatus } from "@/lib/types";
 import { HOST_STATUS, HOST_STATUS_ORDER } from "@/lib/status";
+import { HOST_FINDINGS_LIVE, HOST_FINDINGS_PATH, findingsOf, shownStatus, type HostFindings } from "@/lib/hostFindings";
 import { kernelBase } from "@/lib/format";
 import { Uptime } from "@/components/Uptime";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -62,6 +63,11 @@ const SORTERS: Record<SortKey, (a: Host, b: Host) => number> = {
   cve: (a, b) => cveWeight(a) - cveWeight(b),
 };
 
+const hasKernelCves = (h: Host) => h.cve_vulnerable + h.cve_fix_pending + h.cve_reboot > 0;
+
+/** Any known CVE, in the kernel, a package or a container. */
+const hasCves = (h: Host, all: HostFindings[] | undefined) => h.status === "cve_vulnerable" || findingsOf(all, h.id) !== null;
+
 function haystack(h: Host) {
   return [h.name, h.hostname, h.pretty_name, h.os_codename, h.running_kernel, h.kernel_package_version].filter(Boolean).join(" ").toLowerCase();
 }
@@ -73,12 +79,14 @@ function HostsView() {
   const params = useSearchParams();
   const hosts = useApi<Host[]>("/hosts", 30_000, ["report_received", "host_status", "host_cve_status"], patchHostRows);
   const feeds = useApi<Feed[]>("/feeds", 60_000);
+  const findings = useApi<HostFindings[]>(HOST_FINDINGS_PATH, 60_000, HOST_FINDINGS_LIVE);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const q = params.get("q") ?? "";
   const status = (params.get("status") ?? "") as HostStatus | "";
   const rebootOnly = params.get("reboot") === "1";
   const updatesOnly = params.get("updates") === "1";
+  const cveOnly = params.get("cves") === "1";
   const sort = (params.get("sort") ?? "status") as SortKey;
   const dir = params.get("dir") === "desc" ? "desc" : "asc";
 
@@ -101,12 +109,13 @@ function HostsView() {
         (!needle || haystack(h).includes(needle)) &&
         (!status || h.status === status) &&
         (!rebootOnly || h.reboot_needed) &&
-        (!updatesOnly || (h.updates_pending ?? 0) > 0),
+        (!updatesOnly || (h.updates_pending ?? 0) > 0) &&
+        (!cveOnly || hasCves(h, findings.data)),
     );
     const cmp = SORTERS[sort] ?? SORTERS.status;
     const sorted = [...filtered].sort((a, b) => cmp(a, b) || a.name.localeCompare(b.name, "de", { numeric: true }));
     return dir === "desc" ? sorted.reverse() : sorted;
-  }, [all, q, status, rebootOnly, updatesOnly, sort, dir]);
+  }, [all, findings.data, q, status, rebootOnly, updatesOnly, cveOnly, sort, dir]);
 
   const flashed = useFlash(
     all,
@@ -117,19 +126,19 @@ function HostsView() {
   const kpis = useMemo<Kpi[]>(() => {
     const n = (f: (h: Host) => boolean) => (all ?? []).filter(f).length;
     const list: Kpi[] = [
-      { id: "vuln", label: t("hosts.list.kpiVuln"), icon: "crit", tone: "text-crit", count: n((h) => h.status === "cve_vulnerable"), param: { status: "cve_vulnerable" } },
+      { id: "vuln", label: t("hosts.list.kpiVuln"), icon: "crit", tone: "text-crit", count: n((h) => hasCves(h, findings.data)), param: { cves: "1" } },
       { id: "sec", label: t("hosts.list.kpiSec"), icon: "crit", tone: "text-crit", count: n((h) => h.status === "security_updates"), param: { status: "security_updates" } },
       { id: "updates", label: t("hosts.list.kpiUpdates"), icon: "warn", tone: "text-warn", count: n((h) => (h.updates_pending ?? 0) > 0), param: { updates: "1" } },
       { id: "reboot", label: t("hosts.list.kpiReboot"), icon: "reboot", tone: "text-warn", count: n((h) => h.reboot_needed), param: { reboot: "1" } },
       { id: "stale", label: t("hosts.list.kpiStale"), icon: "clock", tone: "text-unknown", count: n((h) => h.status === "stale"), param: { status: "stale" } },
     ];
     return list;
-  }, [all, t]);
+  }, [all, findings.data, t]);
 
   const lastReport = useMemo(() => (all ?? []).reduce<string | null>((m, h) => (h.last_report_at && (!m || h.last_report_at > m) ? h.last_report_at : m), null), [all]);
 
   const feedOk = feedSummary(feeds.data)?.ok ?? false;
-  const activeFilters = [q.trim(), status, rebootOnly, updatesOnly].filter(Boolean).length;
+  const activeFilters = [q.trim(), status, rebootOnly, updatesOnly, cveOnly].filter(Boolean).length;
   const filtering = activeFilters > 0;
 
   if (hosts.error && !all) return <ErrorNote message={hosts.error} />;
@@ -275,7 +284,7 @@ function HostsView() {
                 </thead>
                 <tbody key={`${sort}|${dir}|${status}|${rebootOnly}|${updatesOnly}|${q}`}>
                   {rows.map((h) => (
-                    <HostRow key={h.id} h={h} feedOk={feedOk} flash={flashed.has(h.id)} />
+                    <HostRow key={h.id} h={h} findings={findingsOf(findings.data, h.id)} feedOk={feedOk} flash={flashed.has(h.id)} />
                   ))}
                 </tbody>
               </table>
@@ -287,7 +296,7 @@ function HostsView() {
   );
 }
 
-function HostRow({ h, feedOk, flash }: { h: Host; feedOk: boolean; flash: boolean }) {
+function HostRow({ h, findings, feedOk, flash }: { h: Host; findings: HostFindings | null; feedOk: boolean; flash: boolean }) {
   const t = useT();
   const newer = h.newest_kernel && h.running_kernel && h.newest_kernel !== h.running_kernel;
   const stale = h.status === "stale";
@@ -357,12 +366,13 @@ function HostRow({ h, feedOk, flash }: { h: Host; feedOk: boolean; flash: boolea
         ) : null}
       </td>
       <td className="cell-status" data-href={`/hosts/${h.id}?cve=${h.cve_vulnerable > 0 || h.cve_fix_pending > 0 ? "open" : h.cve_reboot > 0 ? "reboot" : "fixed"}`}>
-        <CveCell h={h} feedOk={feedOk} />
+        {findings ? <OtherCves h={h} f={findings} /> : null}
+        {findings && !hasKernelCves(h) ? null : <CveCell h={h} feedOk={feedOk} />}
       </td>
       <td className="cell-status lead">
         {/* Abstand zwischen Status und Neustart-Hinweis: nebeneinander mit Luft, bei wenig Platz untereinander. */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <StatusBadge key={h.status} info={HOST_STATUS[h.status]} />
+          <StatusBadge key={h.status} info={shownStatus(h.status, findings)} />
           {h.reboot_needed && h.status !== "reboot_required" ? (
             <div className="inline-flex items-center gap-1 text-xs text-warn">
               <Icon name="reboot" /> {t("hosts.list.rebootNeeded")}
@@ -373,6 +383,26 @@ function HostRow({ h, feedOk, flash }: { h: Host; feedOk: boolean; flash: boolea
       <td className="mono whitespace-nowrap max-xl:hidden"><Uptime lastReportAt={h.last_report_at} seconds={h.uptime_seconds} /></td>
       <td className="mono max-wide:hidden">{h.agent_version ? `v${h.agent_version}` : "–"}</td>
     </tr>
+  );
+}
+
+/** Vulnerable packages and container components of a host; each number leads to its list. */
+function OtherCves({ h, f }: { h: Host; f: HostFindings }) {
+  const t = useT();
+  const rows = [
+    { n: f.system, to: `/software?host_id=${h.id}&kind=system&status=vulnerable`, text: f.system === 1 ? "hosts.list.cvePackage" : "hosts.list.cvePackages" },
+    { n: f.components, to: `/software?host_id=${h.id}&status=vulnerable`, text: f.components === 1 ? "hosts.list.cveComponent" : "hosts.list.cveComponents" },
+  ] as const;
+  return (
+    <div className="flex flex-col items-start max-md:flex-row max-md:flex-wrap max-md:gap-x-3">
+      {rows.map((r) =>
+        r.n > 0 ? (
+          <Link key={r.text} href={r.to} title={t("hosts.list.cveOtherTip")} className="inline-flex min-h-6 items-center gap-1.5 whitespace-nowrap text-[0.8125rem] font-semibold tabular-nums text-crit no-underline hover:underline max-md:min-h-11">
+            <Icon name="crit" /> {t(r.text, { n: num(r.n) })}
+          </Link>
+        ) : null,
+      )}
+    </div>
   );
 }
 
@@ -411,7 +441,8 @@ function CveCell({ h, feedOk }: { h: Host; feedOk: boolean }) {
           <Icon name="unknown" /> {translateServer(h.cve_source_issue)}
         </span>
       );
-    return feedOk ? (
+    // Für Debian und Ubuntu steht ein Problem der eigenen Quelle schon in `cve_source_issue`; andere Feeds zählen hier nicht.
+    return feedOk || h.os_id === "debian" || h.os_id === "ubuntu" ? (
       <span className="inline-flex items-center gap-1 text-fg2">
         <Icon name="ok" /> {t("hosts.list.noneOpen")}
       </span>

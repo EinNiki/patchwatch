@@ -321,6 +321,7 @@ fn matrix() -> Vec<(Method, &'static str, Permission, bool)> {
         ),
         (Method::GET, "/api/v1/cves", CvesRead, true),
         (Method::GET, "/api/v1/software", HostsRead, true),
+        (Method::GET, "/api/v1/software/by-host", HostsRead, true),
         (Method::GET, "/api/v1/software/inventories", HostsRead, true),
         (
             Method::PUT,

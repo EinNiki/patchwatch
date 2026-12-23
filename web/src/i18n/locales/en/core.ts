@@ -111,6 +111,7 @@ export const core = {
   "status.host.reboot_required": "Reboot required",
   "status.host.updates_pending": "Updates pending",
   "status.host.pending": "No data yet",
+  "status.host.known_cves": "Known CVEs",
   "status.host.ok": "Up to date",
   "status.cve.vulnerable": "Vulnerable",
   "status.cve.fixed_installed_reboot_required": "Fix installed, reboot required",

@@ -181,7 +181,7 @@ pub async fn create(
             .ok_or(ApiError::NotFound)?;
     let Some(allow) = allow else {
         return Err(ApiError::Conflict(
-            "Dieser Host ist nur lesend angebunden (Read-only-Agent).".into(),
+            "Auf diesem Host läuft kein Write-Agent.".into(),
         ));
     };
     if !allow.contains(&b.action) {

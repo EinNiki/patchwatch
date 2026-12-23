@@ -73,27 +73,32 @@ jobs:
             (cd dist && sha256sum "$name" > "$name.sha256")
           done
       # Jedes Installationsskript wird genau einmal veröffentlicht.
-      - name: install.sh bereitstellen
+      - name: Installationsskripte für Linux bereitstellen
         if: matrix.suffix == 'x86_64-linux'
         run: |
-          cp agent/dist/install.sh dist/install.sh
-          (cd dist && sha256sum install.sh > install.sh.sha256)
-      # Windows bringt kein minisign mit: install.ps1 trägt stattdessen Version und Prüfsummen der Programme in sich.
-      - name: install.ps1 bereitstellen
+          cp agent/dist/install.sh agent-write/dist/switch.sh dist/
+          (cd dist && for f in install.sh switch.sh; do sha256sum "$f" > "$f.sha256"; done)
+      # Windows bringt kein minisign mit: Jedes Skript trägt stattdessen Version und Prüfsumme seines Programms in sich.
+      - name: Installationsskripte für Windows bereitstellen
         if: matrix.suffix == 'x86_64-windows'
         run: |
-          hash="$(cut -d' ' -f1 dist/patchwatch-agent-x86_64-windows.exe.sha256)"
-          write="$(cut -d' ' -f1 dist/patchwatch-agent-write-x86_64-windows.exe.sha256)"
-          sed -e "s/^\$Version = ''/\$Version = '$GITHUB_REF_NAME'/" -e "s/^\$ExeSha256 = ''/\$ExeSha256 = '$hash'/" \
-            -e "s/^\$WriteSha256 = ''/\$WriteSha256 = '$write'/" \
-            agent/dist/install.ps1 > dist/install.ps1
-          grep -qF "\$Version = '$GITHUB_REF_NAME'" dist/install.ps1
-          grep -qF "\$ExeSha256 = '$hash'" dist/install.ps1
-          grep -qF "\$WriteSha256 = '$write'" dist/install.ps1
-          (cd dist && sha256sum install.ps1 > install.ps1.sha256)
+          fill() {
+            hash="$(cut -d' ' -f1 "dist/$2-x86_64-windows.exe.sha256")"
+            out="dist/$(basename "$1")"
+            sed -e "s/^\$Version = ''/\$Version = '$GITHUB_REF_NAME'/" -e "s/^\$ExeSha256 = ''/\$ExeSha256 = '$hash'/" "$1" > "$out"
+            grep -qF "\$Version = '$GITHUB_REF_NAME'" "$out"
+            grep -qF "\$ExeSha256 = '$hash'" "$out"
+            (cd dist && sha256sum "$(basename "$1")" > "$(basename "$1").sha256")
+          }
+          fill agent-write/dist/switch.ps1 patchwatch-agent-write
+          # install.ps1 legt switch.ps1 auf dem PC ab und kennt deshalb dessen Prüfsumme.
+          switch="$(cut -d' ' -f1 dist/switch.ps1.sha256)"
+          sed -i "s/^\$SwitchSha256 = ''/\$SwitchSha256 = '$switch'/" agent/dist/install.ps1
+          grep -qF "\$SwitchSha256 = '$switch'" agent/dist/install.ps1
+          fill agent/dist/install.ps1 patchwatch-agent
       # Signatur (minisign). VORAUSSETZUNG, einmalig: Geheimnis MINISIGN_SECRET_KEY im Repository anlegen (siehe
       # README, "Release-Signatur einrichten"). Fehlt es, bricht der Release ab: ungeprüfte Artefakte gibt es nicht.
-      - name: Binaries signieren
+      - name: Binaries und switch.sh signieren
         env:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
         run: |
@@ -114,8 +119,10 @@ jobs:
            fi)
           # Schlüssel ohne Passwort (minisign -G -W). Fehlermeldungen von minisign bleiben sichtbar (sie enthalten
           # keinen Schlüsselinhalt); nur die Standardausgabe wird unterdrückt.
-          for bin in ${{ matrix.bins }}; do
+          for bin in ${{ matrix.bins }} switch.sh; do
             file="dist/$bin-${{ matrix.suffix }}${{ matrix.exe }}"
+            # Läuft auf den Hosts als root und wird deshalb wie ein Programm signiert; liegt nur beim x86_64-Lauf.
+            if [ "$bin" = switch.sh ]; then file=dist/switch.sh; [ -e "$file" ] || continue; fi
             minisign -S -s "$keyfile" -m "$file" -x "$file.minisig" -t "patchwatch ${{ github.ref_name }}" </dev/null >/dev/null \
               || { echo "::error::Signieren fehlgeschlagen: MINISIGN_SECRET_KEY muss der komplette Inhalt von patchwatch.key sein (beide Zeilen, ohne Passwort erzeugt mit minisign -G -W)"; exit 1; }
           done
@@ -123,8 +130,10 @@ jobs:
       - name: Signatur mit öffentlichem Schlüssel prüfen
         run: |
           pub="$(sed -n 's/^PW_PUBKEY="\(.*\)"$/\1/p' agent/dist/install.sh)"
-          for bin in ${{ matrix.bins }}; do
+          for bin in ${{ matrix.bins }} switch.sh; do
             file="dist/$bin-${{ matrix.suffix }}${{ matrix.exe }}"
+            # Läuft auf den Hosts als root und wird deshalb wie ein Programm signiert; liegt nur beim x86_64-Lauf.
+            if [ "$bin" = switch.sh ]; then file=dist/switch.sh; [ -e "$file" ] || continue; fi
             minisign -V -P "$pub" -m "$file" -x "$file.minisig" \
               || { echo "::error::Geheimer Schlüssel (Geheimnis) und PW_PUBKEY in install.sh gehören nicht zusammen"; exit 1; }
           done

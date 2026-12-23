@@ -2,7 +2,8 @@
 
 use super::messages::{
     cve_change_message, feed_failing_message, host_cve_message, image_update_message,
-    security_update_message, service_message, status_change_message, Message,
+    security_update_message, service_message, software_update_message, status_change_message,
+    Message,
 };
 use serde_json::Value;
 use std::collections::HashSet;
@@ -14,10 +15,12 @@ pub const FIX_AVAILABLE: &str = "fix_available";
 pub const FEED_FAILING: &str = "feed_failing";
 pub const DAILY_SUMMARY: &str = "daily_summary";
 pub const SECURITY_UPDATE_NEW: &str = "security_update_new";
+pub const SOFTWARE_UPDATE: &str = "software_update";
 pub const IMAGE_UPDATE: &str = "image_update";
 pub const SERVICE_STATE: &str = "service_state";
 
-pub const ALL: [&str; 9] = [
+/// All of them are preselected for a channel that is set up for the first time.
+pub const ALL: [&str; 10] = [
     HOST_STATUS,
     AGENT_SILENT,
     WATCHLIST_CVE,
@@ -25,12 +28,10 @@ pub const ALL: [&str; 9] = [
     FEED_FAILING,
     DAILY_SUMMARY,
     SECURITY_UPDATE_NEW,
+    SOFTWARE_UPDATE,
     IMAGE_UPDATE,
     SERVICE_STATE,
 ];
-
-/// Ereignisarten, die für neu angelegte Kanäle nicht vorausgewählt sind (sie können häufig auftreten).
-pub const DEFAULT_OFF: [&str; 2] = [SECURITY_UPDATE_NEW, IMAGE_UPDATE];
 
 fn str_of<'a>(v: &'a Value, k: &str) -> &'a str {
     v.get(k).and_then(Value::as_str).unwrap_or("")
@@ -87,6 +88,7 @@ pub fn route(
         }
         "feed_failing" => Some((FEED_FAILING, feed_failing_message(payload))),
         "security_updates_new" => Some((SECURITY_UPDATE_NEW, security_update_message(payload))),
+        "software_updates_new" => Some((SOFTWARE_UPDATE, software_update_message(payload))),
         "image_update" => Some((IMAGE_UPDATE, image_update_message(payload))),
         "service_notification" => Some((SERVICE_STATE, service_message(payload))),
         _ => None,
@@ -204,7 +206,7 @@ mod tests {
     }
 
     #[test]
-    fn new_security_updates_have_their_own_category_and_are_off_by_default() {
+    fn new_security_updates_have_their_own_category() {
         let ev = json!({"host_id": 1, "name": "web1", "count": 7,
             "packages": ["a", "b", "c", "d", "e"]});
         let (cat, m) = route("security_updates_new", &ev, false).unwrap();
@@ -217,11 +219,21 @@ mod tests {
             m.body
         );
         assert!(ALL.contains(&SECURITY_UPDATE_NEW));
-        assert_eq!(DEFAULT_OFF, [SECURITY_UPDATE_NEW, IMAGE_UPDATE]);
     }
 
     #[test]
-    fn new_images_have_their_own_category_and_are_off_by_default() {
+    fn new_versions_of_software_have_their_own_category() {
+        let ev = json!({"host_id": 1, "name": "web1", "count": 1, "packages": ["nginx 1.27.5"]});
+        let (cat, m) = route("software_updates_new", &ev, false).unwrap();
+        assert_eq!(cat, SOFTWARE_UPDATE);
+        assert_eq!(m.title, "Neue Updates auf Host web1");
+        assert_eq!(m.body, "1 neues Update: nginx 1.27.5");
+        assert!(m.priority < 4, "less urgent than a security update");
+        assert!(ALL.contains(&SOFTWARE_UPDATE));
+    }
+
+    #[test]
+    fn new_images_have_their_own_category() {
         let ev = json!({"image": "nginx:1.27.3", "containers": 3, "hosts": ["a", "b"], "hosts_count": 2,
             "newer": "1.27.5"});
         let (cat, m) = route("image_update", &ev, false).unwrap();
@@ -233,11 +245,11 @@ mod tests {
             m.body
         );
         assert!(m.body.contains("1.27.5"), "{}", m.body);
-        assert!(ALL.contains(&IMAGE_UPDATE) && DEFAULT_OFF.contains(&IMAGE_UPDATE));
+        assert!(ALL.contains(&IMAGE_UPDATE));
     }
 
     #[test]
-    fn service_notifications_are_on_by_default_and_read_well() {
+    fn service_notifications_read_well() {
         let ev = |t: &str, s: &str, host: Value| {
             json!({"service_id": 1, "service": "backup-home", "host": host, "type": t, "state": s,
                 "output": "CRITICAL - Noch nie gemeldet", "category": "backup", "kind": "passive"})
@@ -249,7 +261,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(cat, SERVICE_STATE);
-        assert!(!DEFAULT_OFF.contains(&SERVICE_STATE));
         assert_eq!(m.title, "nas/backup-home: CRITICAL");
         assert_eq!(m.body, "CRITICAL - Noch nie gemeldet");
         assert_eq!(m.priority, 5);

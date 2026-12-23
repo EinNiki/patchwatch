@@ -9,6 +9,7 @@ import { useApi } from "@/lib/useApi";
 import { absTime } from "@/lib/format";
 import { HostDetails } from "@/components/HostDetails";
 import { HOST_STATUS } from "@/lib/status";
+import { HOST_FINDINGS_LIVE, HOST_FINDINGS_PATH, findingsOf, shownStatus, type HostFindings } from "@/lib/hostFindings";
 import type { Feed, HistoryRow, Host } from "@/lib/types";
 import { HostCves, parseCveFilter } from "@/components/HostCves";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -64,6 +65,7 @@ export default function HostDetailPage() {
   const tab: TabId = [picked, wanted as TabId | null].find((x): x is TabId => !!x && tabs.some((y) => y.id === x)) ?? tabs[0]!.id;
   const history = useApi<HistoryRow[]>(`/hosts/${id}/history?limit=30`, 60_000, LIVE);
   const feeds = useApi<Feed[]>("/feeds", 60_000);
+  const findings = useApi<HostFindings[]>(HOST_FINDINGS_PATH, 60_000, HOST_FINDINGS_LIVE);
 
   if (host.error && !host.data) {
     return (
@@ -79,7 +81,7 @@ export default function HostDetailPage() {
   if (!h) return <Loading what={t("hosts.detail.loading")} />;
 
   const windows = h.os_id === "windows";
-  const info = HOST_STATUS[h.status];
+  const info = shownStatus(h.status, findingsOf(findings.data, h.id));
   const notice = feedNotice(feeds.data, h.os_id, h.os_codename, h.cve_source_issue ? translateServer(h.cve_source_issue) : null);
 
   return (

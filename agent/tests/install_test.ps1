@@ -4,6 +4,7 @@
 param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$WriteExe)
 $ErrorActionPreference = 'Stop'
 $install = Join-Path $PSScriptRoot '..\dist\install.ps1'
+$switchScript = Join-Path $PSScriptRoot '..\..\agent-write\dist\switch.ps1'
 $Exe = (Resolve-Path $Exe).ProviderPath
 $WriteExe = (Resolve-Path $WriteExe).ProviderPath
 $work = Join-Path $env:TEMP "patchwatch-test-$PID"
@@ -94,7 +95,7 @@ try {
         Start-Sleep -Milliseconds 200
     }
 
-    & $install -ServerUrl $url -InsecureHttp -TokenFile $tokenFile -ExePath $Exe
+    & $install -ServerUrl $url -InsecureHttp -TokenFile $tokenFile -ExePath $Exe -SwitchPath $switchScript
     $report = [IO.File]::ReadAllText("$work\report.json") | ConvertFrom-Json
     Write-Host "Bericht: $($report.os.pretty_name), $(@($report.packages).Count) Programme, Updates: $(if ($null -eq $report.updates) { 'unbekannt' } else { @($report.updates).Count })"
     Assert ($report.os.id -eq 'windows') 'der Bericht nennt Windows'
@@ -114,12 +115,13 @@ try {
     Assert (Test-Path "$work\checkin") 'der Agent fragt von selbst nach'
 
     Remove-Item "$work\report.json"
-    & $install -ExePath $Exe
+    & $install -ExePath $Exe -SwitchPath $switchScript
     Assert (Test-Path "$work\report.json") 'nach dem Update meldet er mit den bisherigen Einstellungen'
 
     # --- Write: ohne ausdrücklichen Wunsch gibt es ihn nicht, dann arbeitet er wirklich als System ---
     Assert (-not (Get-ScheduledTask -TaskName 'patchwatch-agent-write' -ErrorAction SilentlyContinue)) 'von Haus aus read-only'
-    & $install -ExePath $Exe -WriteExePath $WriteExe -Mode write
+    # So, wie es Anwender aufrufen: über den Befehl, den der Installer bereitgelegt hat.
+    & "$dir\switch.cmd" write -ExePath $WriteExe
     Assert ((Get-ScheduledTask -TaskName 'patchwatch-agent-write').Principal.UserId -in 'SYSTEM', 'S-1-5-18') 'der Write-Agent läuft als System'
     $acl = (Get-Acl "$dir\write-state").Access | ForEach-Object {
         $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
@@ -142,16 +144,20 @@ try {
     Assert ($result.ok -and $result.reason -eq 'nothing_to_do') 'ein zweites Mal gibt es nichts zu tun'
 
     [IO.File]::WriteAllText("$dir\write.toml", 'allow = ["install", "remove"]')
-    & $install -ExePath $Exe -WriteExePath $WriteExe
-    Assert ([IO.File]::ReadAllText("$dir\write.toml") -eq 'allow = ["install", "remove"]') 'ein Update lässt Modus und Freigabe stehen'
+    & $install -ExePath $Exe -SwitchPath $switchScript
+    & "$dir\switch.cmd" write -ExePath $WriteExe
+    Assert ([IO.File]::ReadAllText("$dir\write.toml") -eq 'allow = ["install", "remove"]') 'Updates beider Agents lassen die Freigabe stehen'
     $result = Invoke-Order 'remove' 'WinMerge.WinMerge'
     Assert ($result.ok -and -not (& $installed)) 'WinMerge ist wieder entfernt'
 
-    & $install -Mode read-only *>&1 | ForEach-Object { Write-Step "install.ps1: $_" }
+    $refused = $false
+    try { & $install -Uninstall } catch { $refused = $true }
+    Assert ($refused -and (Test-Path "$dir\token")) 'der Read-Agent lässt sich nicht unter dem Write-Agent weg entfernen'
+    & "$dir\switch.cmd" read *>&1 | ForEach-Object { Write-Step "switch: $_" }
     Write-Step "zuletzt gemeldet: $([IO.File]::ReadAllText("$work\offer.json"))"
     Assert (([IO.File]::ReadAllText("$work\offer.json") -replace '\s') -eq '{"allow":[]}') 'der Host hat sich als Write abgemeldet'
     Assert (-not (Test-Path "$dir\patchwatch-agent-write.exe") -and -not (Get-ScheduledTask -TaskName 'patchwatch-agent-write' -ErrorAction SilentlyContinue)) 'der Write-Agent ist weg'
-    Assert ([bool](Get-ScheduledTask -TaskName 'patchwatch-agent')) 'der Lese-Agent bleibt'
+    Assert ([bool](Get-ScheduledTask -TaskName 'patchwatch-agent')) 'der Read-Agent bleibt'
 
     & $install -Uninstall
     Assert (-not (Test-Path $dir)) 'der Programmordner ist weg'

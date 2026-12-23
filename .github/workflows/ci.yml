@@ -46,7 +46,8 @@ jobs:
       - name: Installer (Prüfsumme, Signatur, Update)
         run: |
           sh agent/tests/install_test.sh
-          shellcheck -s sh -S warning agent/dist/install.sh
+          sh agent-write/tests/switch_test.sh
+          shellcheck -s sh -S warning agent/dist/install.sh agent-write/dist/switch.sh
 
   # Derselbe Build wie im Release (windows-gnu), hier auf echtem Windows getestet und samt Aufgabenplanung installiert.
   windows:

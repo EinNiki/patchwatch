@@ -28,7 +28,7 @@ export const channelLabel = (kind: string): string => CHANNELS.find((c) => c.kin
 export const isChannelKind = (kind: string): kind is ChannelKind => CHANNELS.some((c) => c.kind === kind);
 
 /** Ereignisarten wie im Server (notify/events.rs) mit Erklärung für die UI. */
-const EVENT_IDS = ["host_status", "agent_silent", "watchlist_cve", "fix_available", "feed_failing", "daily_summary", "image_update", "security_update_new", "service_state"] as const;
+const EVENT_IDS = ["host_status", "agent_silent", "watchlist_cve", "fix_available", "feed_failing", "daily_summary", "software_update", "security_update_new", "image_update", "service_state"] as const;
 
 /** `label` und `hint` liefern beim Lesen den Text der aktuellen Sprache. */
 export const EVENTS: readonly { id: string; readonly label: string; readonly hint: string }[] = EVENT_IDS.map((id) => ({

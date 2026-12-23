@@ -13,7 +13,7 @@ import { Empty, ErrorNote, Loading } from "@/components/States";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Mono } from "@/components/Version";
 import { useT } from "@/i18n";
-import { installHere, modeCommand, windowsModeCommand } from "@/lib/agentCommands";
+import { switchCommand, switchDownloadHere } from "@/lib/agentCommands";
 import { api } from "@/lib/api";
 import { JOB_STATUS, PATCH_ACTIONS, actionLabel, hasOutput, isOpen, parsePackages, reasonHint, reasonText, type PatchAction, type PatchJob, type PatchState } from "@/lib/patch";
 import { can } from "@/lib/roles";
@@ -106,7 +106,7 @@ export function HostPatch({ host }: { host: Host }) {
             <details className="mt-1">
               <summary className="min-h-6 cursor-pointer max-md:min-h-11">{t("hosts.patch.back")}</summary>
               <p className="m-0 my-1">{t(windows ? "hosts.patch.ro.step1Windows" : "hosts.patch.ro.step1")}</p>
-              <CodeField text={windows ? windowsModeCommand("read-only") : modeCommand("read-only")} label={t("common.copyCommand")} />
+              <CodeField text={switchCommand("read", windows)} label={t("common.copyCommand")} />
             </details>
           </div>
         </>
@@ -140,15 +140,12 @@ function Migrate({ windows }: { windows: boolean }) {
             <li>{t("hosts.patch.ro.step2")}</li>
             <li>{t("hosts.patch.ro.step3")}</li>
           </ol>
-          <CodeField text={windows ? windowsModeCommand("write") : modeCommand("write")} label={t("common.copyCommand")} />
-          {windows ? (
-            <p className="m-0 mt-2 text-xs text-fg2">{t("hosts.patch.ro.releaseWindows")}</p>
-          ) : (
-            <>
-              <p className="m-0 mt-3 mb-1 text-xs text-fg2">{t("hosts.patch.ro.older")}</p>
-              <CodeField text={installHere("write")} label={t("common.copyCommand")} />
-            </>
-          )}
+          <CodeField text={switchCommand("write", windows)} label={t("common.copyCommand")} />
+          <details className="mt-2 text-xs text-fg2">
+            <summary className="cursor-pointer max-md:min-h-11">{t("hosts.patch.ro.unknown")}</summary>
+            <p className="m-0 my-1">{t("hosts.patch.ro.release")}</p>
+            <CodeField text={switchDownloadHere(windows)} label={t("common.copyCommand")} />
+          </details>
         </>
       ) : (
         <Button variant="primary" onClick={() => setShown(true)}>{t("hosts.patch.ro.show")}</Button>
@@ -269,7 +266,7 @@ function Jobs({ windows, items, mayPatch, reload }: { windows: boolean; items: P
           </table>
         </div>
       )}
-      <Dialog open={shown !== null} wide sizeKey="patch-output" title={shown ? t("hosts.patch.outputOf", { action: actionLabel(shown.action, windows) }) : ""} onClose={() => setShown(null)}>
+      <Dialog open={shown !== null} wide floating sizeKey="patch-output" title={shown ? t("hosts.patch.outputOf", { action: actionLabel(shown.action, windows) }) : ""} onClose={() => setShown(null)}>
         {shown ? <Output id={shown.id} /> : null}
       </Dialog>
     </>

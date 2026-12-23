@@ -523,7 +523,7 @@ async fn store_updates(
     host_id: i64,
     items: Option<&[UpdateItemIn]>,
     now: chrono::DateTime<Utc>,
-    announce_new_security: bool,
+    announce: bool,
 ) -> ApiResult<()> {
     let Some(items) = items else {
         sqlx::query("DELETE FROM host_updates WHERE host_id = $1")
@@ -539,18 +539,29 @@ async fn store_updates(
         .filter(|i| seen.insert(i.name.as_str()))
         .collect();
     // Sicherheitsupdates, die vor diesem Report noch nicht als solche bekannt waren (neu oder jetzt als Sicherheit
-    // eingestuft). Nur diese lösen das Ereignis aus; ein gleichbleibender Stand meldet nichts erneut.
-    let known_security: std::collections::HashSet<String> =
-        sqlx::query_scalar("SELECT name FROM host_updates WHERE host_id = $1 AND security")
-            .bind(host_id)
-            .fetch_all(&mut *tx)
-            .await?
-            .into_iter()
-            .collect();
-    let fresh_security: Vec<&str> = items
-        .iter()
-        .filter(|i| i.security && i.kind() != "remove" && !known_security.contains(&i.name))
-        .map(|i| i.name.as_str())
+    // eingestuft), und sonstige Updates, die neu sind oder inzwischen eine noch neuere Version anbieten. Ein
+    // gleichbleibender Stand meldet nichts erneut.
+    let known: std::collections::HashMap<String, (Option<String>, bool)> =
+        sqlx::query_as::<_, (String, Option<String>, bool)>(
+            "SELECT name, candidate, security FROM host_updates WHERE host_id = $1",
+        )
+        .bind(host_id)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .map(|(name, candidate, security)| (name, (candidate, security)))
+        .collect();
+    let offered = || items.iter().filter(|i| i.kind() != "remove");
+    let fresh_security: Vec<String> = offered()
+        .filter(|i| i.security && !known.get(&i.name).is_some_and(|k| k.1))
+        .map(|i| i.name.clone())
+        .collect();
+    let fresh_software: Vec<String> = offered()
+        .filter(|i| !i.security && known.get(&i.name).is_none_or(|k| k.0 != i.to))
+        .map(|i| match &i.to {
+            Some(version) => format!("{} {version}", i.name),
+            None => i.name.clone(),
+        })
         .collect();
     let col = |f: fn(&UpdateItemIn) -> Option<&str>| items.iter().map(|i| f(i)).collect::<Vec<_>>();
     sqlx::query(
@@ -576,16 +587,23 @@ async fn store_updates(
         .bind(now)
         .execute(&mut *tx)
         .await?;
-    if announce_new_security && !fresh_security.is_empty() {
+    for (kind, fresh) in [
+        ("security_updates_new", fresh_security),
+        ("software_updates_new", fresh_software),
+    ] {
+        if !announce || fresh.is_empty() {
+            continue;
+        }
         // Höchstens fünf Namen in der Nutzlast; die Zahl nennt den vollen Umfang.
         sqlx::query(
             "INSERT INTO events (kind, payload) \
-             SELECT 'security_updates_new', jsonb_build_object('host_id', id, 'name', name, 'count', $2::int, 'packages', $3::jsonb) \
+             SELECT $4, jsonb_build_object('host_id', id, 'name', name, 'count', $2::int, 'packages', $3::jsonb) \
              FROM hosts WHERE id = $1",
         )
         .bind(host_id)
-        .bind(fresh_security.len() as i32)
-        .bind(serde_json::json!(fresh_security.iter().take(5).collect::<Vec<_>>()))
+        .bind(fresh.len() as i32)
+        .bind(serde_json::json!(fresh.iter().take(5).collect::<Vec<_>>()))
+        .bind(kind)
         .execute(&mut *tx)
         .await?;
         sqlx::query("SELECT pg_notify('pw_events', '')")

@@ -12,13 +12,14 @@ import { softwareStatus } from "@/lib/software";
 import { Button } from "@/components/Controls";
 import type { ContainerItem, SbomWorker } from "@/lib/types";
 import { useT } from "@/i18n";
+import { translateServer } from "@/i18n/serverMessages";
 
 /** Pop-out-Fenster zu einem Container: Image, Version gegen die Registry (mit Befehl zum Kopieren) und alle CVEs. */
 export function ContainerDialog({ item, onClose, onSbom, onEdit, worker }: { item: ContainerItem | null; onClose: () => void; onSbom?: (c: ContainerItem) => void; onEdit?: (c: ContainerItem) => void; worker?: SbomWorker }) {
   const t = useT();
   const sec = item ? securityView(item.sbom) : null;
   return (
-    <Dialog open={!!item} wide tall sizeKey="container-details" title={item ? t("containers.dlg.title", { name: item.name }) : t("containers.dlg.titleBare")} onClose={onClose}>
+    <Dialog open={!!item} wide tall floating sizeKey="container-details" title={item ? t("containers.dlg.title", { name: item.name }) : t("containers.dlg.titleBare")} onClose={onClose}>
       {item && sec ? (
         <div className="flex flex-col gap-5">
           <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
@@ -58,7 +59,7 @@ export function ContainerDialog({ item, onClose, onSbom, onEdit, worker }: { ite
             </div>
             <div className="mb-2 flex flex-col items-start gap-1">
               {item.sbom_blocked ? (
-                <p className="max-w-prose text-xs text-fg2">{t("containers.dlg.blockedPre", { reason: item.sbom_blocked })} <Link href="/software">{t("containers.dlg.software")}</Link>{t("containers.dlg.blockedPost")}</p>
+                <p className="max-w-prose text-xs text-fg2">{t("containers.dlg.blockedPre", { reason: translateServer(item.sbom_blocked) })} <Link href="/software">{t("containers.dlg.software")}</Link>{t("containers.dlg.blockedPost")}</p>
               ) : onSbom || (item.sbom && onEdit) ? (
                 <div className="flex flex-wrap gap-2">
                   {onSbom ? (

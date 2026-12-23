@@ -5,6 +5,7 @@ import { useModal } from "@/components/useModal";
 import { Button } from "@/components/Controls";
 import { NavIcon } from "@/components/Icons";
 import { useT } from "@/i18n";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 
 /**
  * Modaler Dialog auf Basis von <dialog> (Fokusfalle, Klick auf den Hintergrund und Esc schließen, Scrollsperre, Fokus zurück; siehe `useModal`).
@@ -17,6 +18,7 @@ export function Dialog({
   dismissible = true,
   wide = false,
   tall = false,
+  floating: canFloat = false,
   sizeKey,
   footer,
   footerRef,
@@ -30,6 +32,8 @@ export function Dialog({
   wide?: boolean;
   /** Hohes Fenster (44 rem) mit scrollendem Inhalt, z. B. für lange Tabellen. */
   tall?: boolean;
+  /** For looking something up: from 768 px on the page behind stays usable, the window can be moved and stays open. */
+  floating?: boolean;
   /** Schlüssel, unter dem die gewählte Größe gemerkt wird (Standard: der Titel). Fenster mit wechselndem Titel setzen ihn fest. */
   sizeKey?: string;
   /** Feste Fußleiste (z. B. Abbrechen/Speichern): Kopf und Fuß bleiben stehen, nur der Inhalt dazwischen scrollt (genau ein Scrollbereich). */
@@ -41,7 +45,8 @@ export function Dialog({
   const ref = useRef<HTMLDialogElement>(null);
   const t = useT();
   const titleId = useId();
-  useModal(ref, open, onClose, dismissible);
+  const floating = useMediaQuery("(min-width: 768px)") && canFloat;
+  useModal(ref, open, onClose, dismissible, floating);
   const pos = useRef({ x: 0, y: 0 });
   const storeKey = `pw-dialog-size:${sizeKey ?? title}`;
   // Verschieben und Größe ändern gibt es nur auf großen Bildschirmen; unter 768 px ist der Dialog ein Bottom-Sheet.
@@ -104,14 +109,15 @@ export function Dialog({
   }
   const cls = [
     "w-full",
-    wide ? "max-w-[64rem] md:w-[min(64rem,95vw)]" : "max-w-[40rem] md:w-[min(40rem,95vw)]",
+    floating ? "md:w-[min(44rem,60vw)]" : wide ? "max-w-[64rem] md:w-[min(64rem,95vw)]" : "max-w-[40rem] md:w-[min(40rem,95vw)]",
     // Ab 768 px: Größe änderbar (Ecke unten rechts) und bis 95 % des Fensters erweiterbar.
     "md:max-h-[95dvh] md:min-h-48 md:min-w-72 md:max-w-[95vw] md:resize md:overflow-auto",
     tall ? "md:h-[min(44rem,90dvh)] open:flex flex-col md:overflow-hidden" : "",
+    floating ? "pw-floating" : "",
     footer || footerRef ? "max-h-[calc(100dvh-2rem)] flex-col overflow-hidden open:flex" : "",
   ].join(" ");
   return (
-    <dialog ref={ref} aria-labelledby={titleId} aria-modal="true" onPointerDown={onDialogPointerDown} className={cls}>
+    <dialog ref={ref} aria-labelledby={titleId} aria-modal={!floating} onPointerDown={onDialogPointerDown} className={cls}>
       <div onPointerDown={startDrag} className="mb-3 flex shrink-0 items-start justify-between gap-3 md:cursor-move md:touch-none md:select-none">
         <h2 id={titleId} className="text-lg font-semibold">
           {title}
@@ -125,7 +131,7 @@ export function Dialog({
       </div>
       {footer || footerRef ? (
         <>
-          <div data-dialog-body className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+          <div data-dialog-body className="-mx-1 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-1">
             {children}
           </div>
           <div ref={footerRef} className="mt-3 shrink-0 border-t border-line pt-3">

@@ -138,23 +138,25 @@ Server-Container gibt es bewusst nicht: Ein Container sieht die Paketdatenbank, 
 Hosts nicht, und sie hineinzureichen würde dem Server mehr Zugriff geben als nötig. Der Agent läuft getrennt, nur lesend
 und mit eigenem Token.
 
-### Read-only oder Write: zwei Agents zur Auswahl
+### Read-Agent und Write-Agent: zwei getrennte Programme
 
-| | Read-only (Standard) | Write |
+| | Read-Agent | Write-Agent (nur, wenn du ihn willst) |
 |---|---|---|
-| Programm | `patchwatch-agent`, ohne besondere Rechte | dasselbe **plus** `patchwatch-agent-write`, ein eigenes Programm mit vollen Rechten (Linux: root, Windows: System) |
-| Aufgabe | meldet Pakete, Updates, Container, Checks | installiert zusätzlich Updates und Software, wenn du es in der Oberfläche anforderst |
+| Programm | `patchwatch-agent`, ohne besondere Rechte | `patchwatch-agent-write`, mit vollen Rechten (Linux: root, Windows: System) |
+| Aufgabe | meldet Pakete, Updates, Container, Checks | installiert Updates und Software, wenn du es in der Oberfläche anforderst |
 | Führt etwas vom Server aus | nie | nur fünf feste Aktionen, nie Befehle, Pfade oder Skripte |
 
-`install.sh` fragt bei der Erstinstallation nach der Art, ohne Terminal gilt Read-only. Vorgeben: `--mode read-only|write`.
-
-**Umstellen** geht jederzeit und in beide Richtungen; Token, Verlauf und Einstellungen bleiben:
+**Wechseln** geht jederzeit mit einem Befehl auf dem Host:
 
 ```sh
-sudo patchwatch-agent-update --mode write       # oder: --mode read-only
+sudo patchwatch-switch write    # Write-Agent dazu einrichten (nochmal ausführen: aktualisieren)
+sudo patchwatch-switch read     # Write-Agent wieder entfernen
 ```
 
-Kennt ein älterer Agent die Option noch nicht, einmal den Installationsbefehl mit `--mode write` ausführen.
+Unter Windows in einer PowerShell „Als Administrator“: `& "$env:ProgramFiles\patchwatch\switch.cmd" write` (oder `read`).
+
+Der Read-Agent bleibt dabei immer derselbe und kann selbst nie etwas installieren; Token, Verlauf und Einstellungen bleiben.
+Fehlt der Befehl (Agent aus einem älteren Release), einmal `switch.sh` aus dem Release laden: `sudo sh switch.sh write`.
 
 **Patchmanagement** (Host-Seite → Reiter *Patchmanagement*; Debian und Ubuntu mit apt, [Windows](#windows) mit winget): Paketlisten aktualisieren,
 Sicherheitsupdates oder alle Updates installieren, Software installieren oder entfernen. Nötig sind das Recht
@@ -164,7 +166,7 @@ Der Agent holt Aufträge selbst ab (kein offener Port am Host) und meldet Ergebn
 - **Der Host entscheidet:** `/etc/patchwatch/write.toml` nennt die erlaubten Aktionen (`allow`; Entfernen ist von Haus aus aus) und auf
   Wunsch die erlaubten Pakete (`packages`). Der Server kann die Datei nicht ändern und den Write-Agent nicht einschalten.
 - **Risiko:** Wer den Server übernimmt, kann auf Write-Hosts jedes Paket aus deren eingerichteten Paketquellen installieren. Eine
-  `packages`-Liste begrenzt das. Für Hosts, auf denen das nicht vertretbar ist, bei Read-only bleiben.
+  `packages`-Liste begrenzt das. Für Hosts, auf denen das nicht vertretbar ist, den Write-Agent nicht einrichten.
 - **Neustarts:** Updates können Dienste neu starten, Docker-Pakete auch Container. Den Host selbst startet patchwatch nie neu.
 - Zieht das Entfernen andere Pakete mit, wird der Auftrag abgelehnt. Nicht abgeholte Aufträge verfallen nach einem Tag.
 
@@ -177,13 +179,12 @@ angezeigten Befehl in einer PowerShell „Als Administrator“ ausführen; er l�
 powershell -ExecutionPolicy Bypass -File install.ps1 -ServerUrl https://patchwatch.example.org
 powershell -ExecutionPolicy Bypass -File install.ps1              # aktualisieren (dafür das neue install.ps1 laden)
 powershell -ExecutionPolicy Bypass -File install.ps1 -NewToken    # nach „Token erneuern“
-powershell -ExecutionPolicy Bypass -File install.ps1 -Mode write  # umstellen, oder: -Mode read-only
 powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 ```
 
 - **Meldet:** Windows-Version und Build, installierte Software (für alle Benutzer), offene Updates, ausstehender Neustart. Er
-  öffnet keinen Port, und der Read-only-Agent ändert nichts.
-- **Rechte (Read-only):** zwei geplante Aufgaben unter dem Konto „Lokaler Dienst“, ohne Administratorrechte. Alles liegt in
+  öffnet keinen Port, und der Read-Agent ändert nichts.
+- **Rechte (Read-Agent):** zwei geplante Aufgaben unter dem Konto „Lokaler Dienst“, ohne Administratorrechte. Alles liegt in
   `C:\Program Files\patchwatch`; den Token lesen nur System, Administratoren und dieses Konto.
 - **Updates:** Der Agent fragt nur den Zwischenstand der letzten Windows-Suche ab und löst selbst keine Suche aus. Hat Windows
   noch nie gesucht, gelten die Updates als unbekannt, nicht als „keine“.
@@ -191,7 +192,8 @@ powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 - **Echtheit:** `install.ps1` enthält die SHA-256-Summe des dazugehörigen Programms und bricht bei Abweichung ab. Die
   minisign-Signatur (`.minisig`) liegt für eine Prüfung von Hand im Release.
 - **Fehlersuche:** `C:\Program Files\patchwatch\state\last-report.txt` und `last-checkin.txt` nennen das letzte Ergebnis.
-- **Mit `-Mode write`** kommt `patchwatch-agent-write.exe` dazu, eine geplante Aufgabe unter dem Systemkonto. Erlaubt ist, was in
+- **Write-Agent:** `switch.cmd write` richtet ihn ein, `switch.cmd read` entfernt ihn. Er ist eine geplante Aufgabe unter dem
+  Systemkonto. Erlaubt ist, was in
   `C:\Program Files\patchwatch\write.toml` steht; Entfernen ist auch hier von Haus aus aus.
   - **Software** kommt aus der Quelle von `winget`, mit der genauen ID (`7zip.7zip`; `winget search 7zip` zeigt sie), immer für alle
     Benutzer. Ist sie schon da, wird sie aktualisiert. Programme, die es nur je Benutzer gibt, lehnt der Agent ab.
@@ -307,7 +309,7 @@ Ein zweiter systemd-Timer (`patchwatch-agent-checkin.timer`, minütlich) startet
 wartet per Long-Poll (`checkin_wait_secs`, Standard 40): „Daten jetzt abrufen“ erreicht den Agent so binnen Sekunden. Mit `checkin_wait_secs = 0` gilt stattdessen das Intervall aus `agent.toml` (`checkin_interval_secs`, Standard 300, 60–86400; `checkin_enabled = false`
 schaltet ihn ab) und fragt `POST /api/v1/agent/checkin`. Die Antwort ist ausschließlich `{"report_requested": true|false}`:
 **keine Befehle, Pfade oder Skripte vom Server, kein offener Port am Host.** Nur bei `true` sendet der Agent einen Report.
-(Paketaufträge holt nur das getrennte Programm des Write-Agents, siehe „Read-only oder Write“.)
+(Paketaufträge holt nur das getrennte Programm des Write-Agents, siehe „Read-Agent und Write-Agent“.)
 In der UI (Seite „Agents“) fordert „Daten jetzt abrufen“ bzw. „Alle Daten abrufen“ vollständige Daten an; ein „Ja“ wird pro
 Anforderung genau einmal ausgegeben (Wiederholung nach 10 Minuten ohne Report), pro Host höchstens eine Anforderung je Minute.
 

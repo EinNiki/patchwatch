@@ -119,26 +119,6 @@ for c in sh cat sed cut sha256sum awk sort wc grep printf tr basename; do
 done
 expect_fail "minisign nicht installiert" env PATH="$T/nobin" sh -c ". '$T/lib.sh'; PW_PUBKEY='$KEY'; pw_verify_signature '$T/dl/$NAME' '$SIG'"
 
-# --- Herunterladen: nur, was Summe UND Signatur besteht, bleibt liegen ---
-mkdir "$T/get" "$T/dlbin"
-cat > "$T/dlbin/curl" <<'STUB'
-#!/bin/sh
-# Attrappe: liefert die Dateien aus $SERVE.
-while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2 ;; https://*) url="$1"; shift ;; *) shift ;; esac; done
-cp "$SERVE/${url##*/}" "$out" 2>/dev/null
-STUB
-chmod +x "$T/dlbin/curl"
-get() { env PATH="$T/dlbin:$T/bin:$PATH" SERVE="$T/dl" sh -c ". '$T/lib.sh'; PW_PUBKEY='$KEY'; pw_download https://example.invalid/v1 '$NAME' '$T/get'"; }
-sums "$GOOD  $NAME"
-printf 'sig:%s:%s' "$KEY" "$GOOD" > "$SIG"
-expect_ok "Download mit gültiger Summe und Signatur" get
-cmp -s "$T/get/$NAME" "$T/dl/$NAME" && ok || bad "heruntergeladene Datei fehlt"
-printf 'kaputt' > "$SIG"
-expect_fail "Download mit falscher Signatur" get
-[ ! -e "$T/get/$NAME" ] && ok || bad "ungeprüfte Datei bleibt liegen"
-rm -f "$SIG"
-expect_fail "Download ohne Signatur" get
-
 # --- Austausch mit Sicherung und Rückfall ---
 mkdir "$T/inst"
 cat > "$T/inst/patchwatch-agent" <<'OLD'
@@ -214,70 +194,6 @@ SVC="$(sed -n "/> \/etc\/systemd\/system\/patchwatch-agent.service <<'EOF'/,/^EO
 printf '%s' "$SVC" | grep -q '^StateDirectory=patchwatch-agent' && ok || bad "Hauptdienst ohne StateDirectory"
 grep -q '^StateDirectory=patchwatch-agent' "$HERE/../dist/patchwatch-agent.service" && ok || bad "Unit-Datei ohne StateDirectory"
 
-# --- Read-only oder Write: umschalten in beide Richtungen (PW_ROOT verlegt alle Pfade ins Testverzeichnis) ---
-R="$T/root"; mkdir -p "$R/etc/patchwatch" "$R/etc/systemd/system" "$R/usr/local/bin" "$T/modebin"
-printf 'auto_update=no\nmajor=0\n' > "$R/etc/patchwatch/update.conf"
-printf 'geheim\n' > "$R/etc/patchwatch/token"
-cat > "$T/modebin/systemctl" <<'STUB'
-#!/bin/sh
-echo "systemctl $*" >> "$CALLS"
-[ "$1" != show ] || printf '%s\n' "${FAKE_STATE:-inactive}"
-STUB
-printf '#!/bin/sh\n' > "$T/modebin/sleep"
-cat > "$T/write-new" <<'NEW'
-#!/bin/sh
-[ -z "${CALLS:-}" ] || echo "write $*" >> "$CALLS"
-[ "${1:-}" != sign-off ] || { echo "token $(cat "$CREDENTIALS_DIRECTORY/token")" >> "$CALLS"; exit "${FAKE_SIGN_OFF:-0}"; }
-NEW
-chmod +x "$T/modebin/systemctl" "$T/modebin/sleep"
-CALLS="$T/calls"
-mode() { env PATH="$T/modebin:$PATH" CALLS="$CALLS" FAKE_STATE="${FAKE_STATE:-}" FAKE_SIGN_OFF="${FAKE_SIGN_OFF:-}" \
-  sh -c ". '$T/lib.sh'; PW_ROOT='$R'; $1" >/dev/null 2>&1; }
-conf() { grep "^$1=" "$R/etc/patchwatch/update.conf"; }
-W="$R/usr/local/bin/patchwatch-agent-write"
-POLICY="$R/etc/patchwatch/write.toml"
-
-mode '[ "$(pw_mode)" = read-only ]' && ok || bad "ohne Angabe ist ein Host nicht read-only"
-printf 'mode=quatsch\n' >> "$R/etc/patchwatch/update.conf"
-mode '[ "$(pw_mode)" = read-only ]' && ok || bad "unbekannter Modus zählt nicht als read-only"
-: > "$CALLS"
-mode 'pw_disable_write' && [ ! -s "$CALLS" ] && ok || bad "read-only ohne Write-Agent darf nichts anstoßen"
-
-mode "pw_enable_write '$T/write-new'" && ok || bad "Write einschalten"
-[ -x "$W" ] && [ "$(conf mode)" = mode=write ] && ok || bad "Write-Agent oder Modus fehlt"
-mode '[ "$(pw_mode)" = write ]' && ok || bad "Modus write wird nicht gelesen"
-grep -q '^systemctl enable --now patchwatch-agent-write.timer' "$CALLS" && ok || bad "Write-Timer nicht aktiviert"
-cmp -s "$R/etc/systemd/system/patchwatch-agent-write.service" "$HERE/../dist/patchwatch-agent-write.service" && ok || bad "Write-Dienst weicht ab"
-cmp -s "$R/etc/systemd/system/patchwatch-agent-write.timer" "$HERE/../dist/patchwatch-agent-write.timer" && ok || bad "Write-Timer weicht ab"
-cmp -s "$POLICY" "$HERE/../dist/write.toml" && ok || bad "Freigabe weicht ab"
-[ "$(stat -c %a "$POLICY")" = 644 ] && ok || bad "Freigabe hat falsche Rechte"
-grep '^allow' "$POLICY" | grep -q remove && bad "Entfernen ist von Haus aus erlaubt" || ok
-
-# Eigene Freigaben überstehen Update, Rückweg und erneutes Einschalten.
-printf 'allow = ["refresh"]\n' > "$POLICY"
-mode "pw_enable_write '$T/write-new'"
-[ "$(cat "$POLICY")" = 'allow = ["refresh"]' ] && ok || bad "eigene Freigabe überschrieben"
-mode "pw_enable_write '$T/new-broken'" && bad "defekter Write-Agent angenommen" || ok
-
-# Läuft ein Auftrag, bleibt alles, wie es ist.
-FAKE_STATE=activating mode 'pw_disable_write' && bad "Rückweg trotz laufendem Auftrag" || ok
-[ -x "$W" ] && [ "$(conf mode)" = mode=write ] && ok || bad "abgelehnter Rückweg hat etwas verändert"
-[ "$(tail -n 1 "$CALLS")" = "systemctl start patchwatch-agent-write.timer" ] && ok || bad "Timer läuft nach abgelehntem Rückweg nicht weiter"
-
-# Zurück: erst abmelden, dann entfernen. Ein nicht erreichbarer Server hält das nicht auf.
-: > "$CALLS"
-FAKE_SIGN_OFF=1 mode 'pw_disable_write' && ok || bad "Rückweg ohne Server"
-grep -q '^write sign-off' "$CALLS" && ok || bad "Abmeldung beim Server fehlt"
-grep -q '^token geheim' "$CALLS" && ok || bad "Abmeldung findet den Token nicht"
-[ -z "$(ls "$R/usr/local/bin" "$R/etc/systemd/system" | grep write)" ] && ok || bad "Reste des Write-Agents"
-[ "$(conf mode)" = mode=read-only ] && [ "$(conf major)" = major=0 ] && ok || bad "update.conf nach dem Rückweg"
-[ "$(cat "$POLICY" "$R/etc/patchwatch/token")" = 'allow = ["refresh"]
-geheim' ] && ok || bad "Freigabe oder Token verändert"
-
-# Gefragt wird nur bei einer Neuinstallation; ohne Antwort bleibt es bei read-only.
-grep -q '^MODE=""' "$INSTALLER" && ok || bad "Modus ist nicht offen vorbelegt"
-grep -q -- '--mode) ' "$INSTALLER" && printf '%s' "$UPD" | grep -q -- '--mode) ' && ok || bad "--mode fehlt in Installer oder Updater"
-
 # --- Eigenschaften des Installers selbst ---
 grep -Eq 'sha256sum +-c|ignore-missing' "$INSTALLER" && bad "sha256sum -c / --ignore-missing im Installer" || ok
 grep -q 'latest/download/install.sh' "$INSTALLER" && bad "Installer lädt ein Skript aus latest" || ok
@@ -288,8 +204,8 @@ grep -q 'patchwatch-agent-update --scheduled' "$INSTALLER" && ok || bad "Timer r
 grep -q '"\\\$SCHEDULED" = yes \] && \[ "\\\$(conf auto_update)" != yes' "$INSTALLER" && ok || bad "geplanter Lauf prüft auto_update nicht"
 # Der Timer wird nur auf ausdrücklichen Wunsch aktiviert.
 grep -q 'if \[ "\$AUTO_UPDATE" = "yes" \]; then systemctl enable --now patchwatch-agent-update.timer' "$INSTALLER" && ok || bad "Update-Timer wird nicht nur auf Wunsch aktiviert"
-# Heruntergeladen wird nur über pw_download (Summe und Signatur, unten geprüft).
-[ "$(grep -c 'curl -fsSL.* -o "\$' "$INSTALLER")" -eq 1 ] && ok || bad "Download an pw_download vorbei"
+# Der Installer verlangt Signatur-Datei und Signaturprüfung.
+grep -q 'pw_verify_all "\$TMP/\$NAME"' "$INSTALLER" && ok || bad "Installer prüft nicht Summe und Signatur"
 
 # --- Docker-Abfrage: Standard nein, nur Loopback-Endpunkte, kein stilles usermod ---
 sed -n '/^# --- docker-begin ---/,/^# --- docker-end ---/p' "$INSTALLER" | sed -n '/^pw_docker_endpoint_ok/,/^pw_yes/p' > "$T/docker.sh"

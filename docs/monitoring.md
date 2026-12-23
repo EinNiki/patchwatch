@@ -192,7 +192,7 @@ Aktivitätsprotokoll (`monitoring.*`), ohne Tokens.
 1. **Der Server schickt dem Agent nie Befehle.** Die Antwort auf `POST /api/v1/agent/checks` ist nur `{"accepted": n}`; der Agent
    liest sie nicht einmal aus. Was ausgeführt wird, steht ausschließlich in root-eigenen Dateien auf dem Host. Ein kompromittierter
    Server kann also keine Plugins starten, keine Argumente ändern und keine neuen Checks anlegen.
-   (Paketaufträge gibt es nur auf Hosts mit dem Write-Agent, siehe README „Read-only oder Write“.)
+   (Paketaufträge gibt es nur auf Hosts mit dem Write-Agent, siehe README „Read-Agent und Write-Agent“.)
 2. **Der Agent bleibt, wie er war:** kein offener Port, kein Root, Host-Token, signierte Updates. Der Check-Modus nutzt denselben
    Token und dieselbe Härtung.
 3. **Passive Tokens** sind je Check getrennt (`pwp_…`, nur der Hash liegt in der Datenbank) und können nur diesen einen Check melden,

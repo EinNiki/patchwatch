@@ -580,6 +580,20 @@ async fn every_state_of_a_component_has_its_own_reason(pool: PgPool) {
         listed["counts"],
         json!({"all": 21, "vulnerable": 3, "fixed": 3, "unknown": 15, "hosts_vulnerable": 1})
     );
+    // The host list counts by the same verdicts.
+    let (status, by_host, _) = call(
+        &app,
+        Method::GET,
+        "/api/v1/software/by-host",
+        Some(&s),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(by_host.as_array().unwrap().len(), 1);
+    assert_eq!(by_host[0]["system"], 0);
+    assert_eq!(by_host[0]["components"], 3);
     let rows = listed["items"].as_array().unwrap();
     for ((_, name, ..), _, (status, reason)) in STATES {
         let row = rows.iter().find(|v| v["name"] == name).unwrap();

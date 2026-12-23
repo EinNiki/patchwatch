@@ -122,7 +122,7 @@ mod tests {
 
     #[test]
     fn the_installed_default_allows_everything_but_removing() {
-        let (f, trust) = setup("default", include_str!("../../agent/dist/write.toml"));
+        let (f, trust) = setup("default", include_str!("../dist/write.toml"));
         let p = Policy::load(&f, &trust).unwrap().unwrap();
         for a in [
             Action::Refresh,

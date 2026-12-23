@@ -13,7 +13,7 @@ import { useApi } from "@/lib/useApi";
 export function FindingsDialog({ item, onClose }: { item: SoftwareItem | null; onClose: () => void }) {
   const t = useT();
   return (
-    <Dialog open={!!item} wide tall sizeKey="software-cves" title={item ? t("cves.dialog.title", { name: item.name }) : t("cves.dialog.titleBare")} onClose={onClose}>
+    <Dialog open={!!item} wide tall floating sizeKey="software-cves" title={item ? t("cves.dialog.title", { name: item.name }) : t("cves.dialog.titleBare")} onClose={onClose}>
       {item ? <Findings key={item.id} item={item} /> : null}
     </Dialog>
   );

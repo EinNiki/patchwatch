@@ -202,8 +202,8 @@ pub fn service_message(p: &serde_json::Value) -> Message {
     }
 }
 
-/// Neue Sicherheitsupdates auf einem Host (je Report gebündelt, höchstens fünf Namen).
-pub fn security_update_message(p: &serde_json::Value) -> Message {
+/// Number of packages and up to five of them by name.
+fn named_packages(p: &serde_json::Value) -> (i64, String) {
     let count = p
         .get("count")
         .and_then(serde_json::Value::as_i64)
@@ -218,6 +218,12 @@ pub fn security_update_message(p: &serde_json::Value) -> Message {
     if more > 0 {
         list.push_str(&format!(" und {more} weitere"));
     }
+    (count, list)
+}
+
+/// Neue Sicherheitsupdates auf einem Host (je Report gebündelt, höchstens fünf Namen).
+pub fn security_update_message(p: &serde_json::Value) -> Message {
+    let (count, list) = named_packages(p);
     Message {
         title: format!("Neue Sicherheitsupdates auf Host {}", str_of(p, "name")),
         body: format!(
@@ -227,6 +233,21 @@ pub fn security_update_message(p: &serde_json::Value) -> Message {
         ),
         priority: 4,
         tags: vec!["warning"],
+    }
+}
+
+/// New versions of installed software that are no security updates (one message per report).
+pub fn software_update_message(p: &serde_json::Value) -> Message {
+    let (count, list) = named_packages(p);
+    Message {
+        title: format!("Neue Updates auf Host {}", str_of(p, "name")),
+        body: format!(
+            "{count} neue{} Update{}: {list}",
+            if count == 1 { "s" } else { "" },
+            if count == 1 { "" } else { "s" }
+        ),
+        priority: 3,
+        tags: vec!["package"],
     }
 }
 

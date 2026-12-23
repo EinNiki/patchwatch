@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SET_TOKEN_COMMAND, installCommand, modeCommand, windowsCommand } from "../src/lib/agentCommands.ts";
+import { SET_TOKEN_COMMAND, installCommand, switchCommand, switchDownloadCommand, windowsCommand } from "../src/lib/agentCommands.ts";
 
 test("set-token command never contains a token argument", () => {
   assert.equal(SET_TOKEN_COMMAND, "sudo patchwatch-agent set-token");
@@ -13,16 +13,14 @@ test("install command carries the server url but no token", () => {
   assert.ok(!c.includes("pw_") && !/--token(\s|=)/.test(c));
 });
 
-test("install command names the write agent; without it the installer takes read-only", () => {
-  const base = ["https://pw.example.org", "https://x/releases/latest/download"] as const;
-  assert.ok(installCommand(...base, "write").endsWith(" --mode write"));
-  assert.ok(!installCommand(...base, "read-only").includes("--mode"));
-  assert.equal(installCommand(...base), installCommand(...base, "read-only"));
-});
-
-test("switching an installed agent works in both directions", () => {
-  assert.equal(modeCommand("write"), "sudo patchwatch-agent-update --mode write");
-  assert.equal(modeCommand("read-only"), "sudo patchwatch-agent-update --mode read-only");
+test("switching is one short command in both directions", () => {
+  assert.equal(switchCommand("write", false), "sudo patchwatch-switch write");
+  assert.equal(switchCommand("read", false), "sudo patchwatch-switch read");
+  assert.equal(switchCommand("write", true), '& "$env:ProgramFiles\\patchwatch\\switch.cmd" write');
+  assert.ok(switchDownloadCommand("https://x", false).endsWith("sudo sh switch.sh write"));
+  assert.ok(switchDownloadCommand("https://x", true).endsWith("switch.ps1 write"));
+  // Installing the reading agent never brings the other one along.
+  assert.ok(!/write/i.test(installCommand("https://pw.example.org", "https://x") + windowsCommand("https://x", { server: "https://y" })));
 });
 
 test("windows commands download the script of the latest release and never carry a token", () => {
@@ -35,8 +33,5 @@ test("windows commands download the script of the latest release and never carry
   assert.ok(renew.endsWith(" -NewToken"));
   const update = windowsCommand("https://x");
   assert.ok(update.endsWith("install.ps1"));
-  const write = windowsCommand("https://x", { server: "https://pw.example.org", mode: "write" });
-  assert.ok(write.endsWith(" -ServerUrl https://pw.example.org -Mode write"));
-  assert.ok(windowsCommand("https://x", { mode: "read-only" }).endsWith("install.ps1 -Mode read-only"));
-  for (const c of [install, renew, update, write]) assert.ok(!c.includes("-TokenFile") && !c.includes("pw_"));
+  for (const c of [install, renew, update]) assert.ok(!c.includes("-TokenFile") && !c.includes("pw_"));
 });

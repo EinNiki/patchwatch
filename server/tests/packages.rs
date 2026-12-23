@@ -714,20 +714,53 @@ async fn only_newly_appearing_security_updates_raise_the_event(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
-async fn a_new_channel_does_not_subscribe_to_the_security_update_event(pool: PgPool) {
+async fn a_new_channel_subscribes_to_updates_of_software_and_images(pool: PgPool) {
     let st = state(pool.clone());
     let all = patchwatch_server::notify::store::load_all(&pool, &st.cfg)
         .await
         .unwrap();
     assert!(!all.is_empty());
     for ch in all {
-        assert!(!ch.subscribes("security_update_new"), "{}", ch.kind);
-        assert!(!ch.subscribes("image_update"), "{}", ch.kind);
-        assert!(
-            ch.subscribes("host_status"),
-            "andere Ereignisse bleiben vorausgewählt"
-        );
+        for event in [
+            "security_update_new",
+            "software_update",
+            "image_update",
+            "host_status",
+        ] {
+            assert!(ch.subscribes(event), "{} {event}", ch.kind);
+        }
     }
+}
+
+/// Told once per package and version, not with every report, and not again as "software" if it is a security update.
+#[sqlx::test(migrations = "./migrations")]
+async fn a_new_version_of_software_is_announced_once(pool: PgPool) {
+    let app = router(state(pool.clone()));
+    add_host(&pool, "web1").await;
+    let item = |name: &str, to: &str, security: bool| json!({"name": name, "kind": "upgrade", "from": "1", "to": to, "origin": "Debian", "security": security});
+    let told = || async {
+        sqlx::query_scalar::<_, Value>(
+            "SELECT payload->'packages' FROM events WHERE kind = 'software_updates_new' ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let send_items = |items: Value| send(&app, report(None, None, Some(items)));
+    // What is already open when a host reports for the first time is no news.
+    send_items(json!([item("a", "2", false)])).await;
+    assert_eq!(told().await, Vec::<Value>::new());
+    for _ in 0..2 {
+        send_items(json!([
+            item("a", "2", false),
+            item("b", "5", false),
+            item("s", "9", true)
+        ]))
+        .await;
+        assert_eq!(told().await, [json!(["b 5"])]);
+    }
+    send_items(json!([item("a", "3", false), item("b", "5", false)])).await;
+    assert_eq!(told().await, [json!(["b 5"]), json!(["a 3"])]);
 }
 
 /// The software page shows the pending updates of the last report, like the package list does.
