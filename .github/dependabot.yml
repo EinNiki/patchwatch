@@ -8,12 +8,21 @@ updates:
     groups:
       cargo-minor:
         update-types: [minor, patch]
+    # Only for tests. Has to be the version axum uses, otherwise it would be built twice.
+    ignore:
+      - dependency-name: tokio-tungstenite
   - package-ecosystem: npm
     directory: /web
     schedule: { interval: weekly }
     groups:
       npm-minor:
         update-types: [minor, patch]
+    # The lint plugins (typescript-eslint, eslint-config-next) do not support these yet. Remove once they do.
+    ignore:
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      - dependency-name: eslint
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }

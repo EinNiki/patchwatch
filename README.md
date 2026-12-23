@@ -547,7 +547,7 @@ Image) holt wieder das GHCR-Image und überschreibt den lokal gebauten Tag.
 
 
 Server und Web-Oberfläche laufen auch als normale systemd-Dienste (`patchwatch-server`, `patchwatch-web`, zusammengefasst im
-`patchwatch.target`). Voraussetzungen: systemd, Node.js 22 (nur für die Oberfläche), PostgreSQL 15+, ein Reverse-Proxy mit TLS.
+`patchwatch.target`). Voraussetzungen: systemd, Node.js 22 oder neuer (nur für die Oberfläche), PostgreSQL 15+, ein Reverse-Proxy mit TLS.
 
 ```bash
 cargo build --release --locked -p patchwatch-server       # als normaler Benutzer im Repository

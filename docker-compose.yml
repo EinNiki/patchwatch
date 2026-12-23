@@ -1,9 +1,11 @@
 # patchwatch: Postgres, Server und Web-Oberfläche. Alle Einstellungen stehen in der Datei .env
-# (Vorlage: .env.example). Es wird nichts lokal gebaut, die Images kommen aus ghcr.io.
+# (Vorlage: .env.example). Es wird nichts lokal gebaut: Die Images baut GitHub, sie kommen fertig aus ghcr.io.
 #
 # Ein Reverse-Proxy ist nicht enthalten: Er muss /api/* an Port 8080 (Server) und alles andere
 # an Port 3000 (Web-Oberfläche) weiterleiten. Beispiel: README, Abschnitt "Betrieb mit TLS".
-# Update: Tag bei "image:" ändern, dann `docker compose pull && docker compose up -d`.
+# Update: `docker compose pull && docker compose up -d` (vorher die Datenbank sichern).
+# Tags bei "image:", bei allen patchwatch-Diensten derselbe: latest = Stand von main, dev = Entwicklungsstand,
+# 1.2.3 = feste Version (https://github.com/EinNiki/patchwatch/releases).
 services:
   postgres:
     image: postgres:17-alpine
@@ -27,8 +29,7 @@ services:
     security_opt: ["no-new-privileges:true"]
 
   server:
-    # ANPASSEN: gewünschte Version (Tags: https://github.com/EinNiki/patchwatch/releases)
-    image: ghcr.io/einniki/patchwatch-server:0.2.2
+    image: ghcr.io/einniki/patchwatch-server:latest
     restart: unless-stopped
     depends_on:
       postgres:
@@ -50,7 +51,7 @@ services:
   # er kennt nur die Server-Adresse und PATCHWATCH_SBOM_WORKER_TOKEN (muss auch im Server gesetzt sein, mind. 32 Zeichen).
   sbom-worker:
     profiles: ["sbom"]
-    image: ghcr.io/einniki/patchwatch-sbom-worker:0.2.2
+    image: ghcr.io/einniki/patchwatch-sbom-worker:latest
     restart: unless-stopped
     depends_on: [server]
     environment:
@@ -65,8 +66,7 @@ services:
     security_opt: ["no-new-privileges:true"]
 
   web:
-    # ANPASSEN: dieselbe Version wie beim Server
-    image: ghcr.io/einniki/patchwatch-web:0.2.2
+    image: ghcr.io/einniki/patchwatch-web:latest
     restart: unless-stopped
     depends_on:
       - server
