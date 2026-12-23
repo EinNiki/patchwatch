@@ -24,7 +24,7 @@ jobs:
             echo "present=true" >> "$GITHUB_OUTPUT"
           else
             echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::MINISIGN_SECRET_KEY fehlt: Agent-Binaries und GitHub Release werden übersprungen (README, Release-Signatur einrichten)"
+            echo "::warning::MINISIGN_SECRET_KEY fehlt: Agent-Binaries und GitHub Release werden übersprungen (docs/technik.md, Release-Signatur einrichten)"
           fi
 
   agent:
@@ -97,13 +97,13 @@ jobs:
           grep -qF "\$SwitchSha256 = '$switch'" agent/dist/install.ps1
           fill agent/dist/install.ps1 patchwatch-agent
       # Signatur (minisign). VORAUSSETZUNG, einmalig: Geheimnis MINISIGN_SECRET_KEY im Repository anlegen (siehe
-      # README, "Release-Signatur einrichten"). Fehlt es, bricht der Release ab: ungeprüfte Artefakte gibt es nicht.
+      # docs/technik.md, "Release-Signatur einrichten"). Fehlt es, bricht der Release ab: ungeprüfte Artefakte gibt es nicht.
       - name: Binaries und switch.sh signieren
         env:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
         run: |
           if [ -z "$MINISIGN_SECRET_KEY" ]; then
-            echo "::error::Geheimnis MINISIGN_SECRET_KEY fehlt - Release-Signatur nicht eingerichtet (README)"
+            echo "::error::Geheimnis MINISIGN_SECRET_KEY fehlt - Release-Signatur nicht eingerichtet (docs/technik.md)"
             exit 1
           fi
           sudo apt-get update -qq && sudo apt-get install -y -qq minisign

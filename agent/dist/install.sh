@@ -11,7 +11,7 @@
 # innerhalb der installierten Hauptversion.
 #
 # Voraussetzung: das Paket `minisign` (apt install minisign) und ein in dieses Skript eingetragener
-# öffentlicher Schlüssel (PW_PUBKEY, siehe README "Release-Signatur einrichten").
+# öffentlicher Schlüssel (PW_PUBKEY, siehe docs/technik.md, "Release-Signatur einrichten").
 # Der Token steht nie im Befehl (sichtbar in `ps` und in der Shell-History): Er wird ohne Echo
 # abgefragt (Standard), aus einer Datei gelesen (--token-file) oder per Umgebungsvariable
 # PATCHWATCH_TOKEN übergeben (nur für Automatisierung). Gespeichert wird er als
@@ -164,7 +164,7 @@ pw_verify_checksum() {
 # $1 = Datei, $2 = .minisig. Ohne eingetragenen Schlüssel oder ohne minisign schlägt die Prüfung fehl (nie überspringen).
 pw_verify_signature() {
   case "$PW_PUBKEY" in
-    __MINISIGN_PUBLIC_KEY_NOT_CONFIGURED__) echo "Signaturprüfung nicht eingerichtet: PW_PUBKEY fehlt (README: Release-Signatur einrichten)" >&2; return 1 ;;
+    __MINISIGN_PUBLIC_KEY_NOT_CONFIGURED__) echo "Signaturprüfung nicht eingerichtet: PW_PUBKEY fehlt (docs/technik.md: Release-Signatur einrichten)" >&2; return 1 ;;
   esac
   command -v minisign >/dev/null 2>&1 || { echo "minisign fehlt (apt install minisign)" >&2; return 1; }
   [ -s "$2" ] || { echo "Signaturdatei fehlt: $(basename "$2")" >&2; return 1; }

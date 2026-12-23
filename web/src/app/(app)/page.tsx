@@ -406,7 +406,7 @@ function OtherCves({ h, f }: { h: Host; f: HostFindings }) {
   );
 }
 
-/** Höchstens vier sichtbare Plätze in der CVE-Zelle; bei mehr Einträgen steht auf dem vierten Platz „+N“ (siehe README, „Anzeige“). */
+/** Höchstens vier sichtbare Plätze in der CVE-Zelle; bei mehr Einträgen steht auf dem vierten Platz „+N“ (siehe docs/technik.md, „Anzeige“). */
 const CVE_SLOTS = 4;
 
 type CveEntry = { key: string; to: string; tone: string; icon: "crit" | "warn" | "reboot" | "unknown" | "ok"; num: number | null; word: Key; full: Key };

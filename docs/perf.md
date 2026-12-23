@@ -17,7 +17,7 @@ Mit `next dev` (Port 3100). Das ist der größte Einzelfaktor, wenn man die UI s
 | Stern: Klick bis Zustand | 84 | 20 |
 
 Der Dev-Server liefert die UI also 1,5–2,5× langsamer. Produktionsbuild starten: `cd web && npm run build && npm run start:prod`
-(siehe README, „UI als Produktionsbuild starten“; `start:prod` ersetzt lokal den Reverse-Proxy und reicht auch den
+(siehe technik.md, „UI als Produktionsbuild starten“; `start:prod` ersetzt lokal den Reverse-Proxy und reicht auch den
 Live-WebSocket durch).
 
 ## 1. Ursachen nach Größe (vor den Änderungen)

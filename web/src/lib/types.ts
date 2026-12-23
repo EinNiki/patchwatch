@@ -447,7 +447,7 @@ export interface PackagesResponse {
   };
 }
 
-/** Bewertung eines Containers (`status` benennt die Art; siehe README „Bewertungsregeln“). */
+/** Bewertung eines Containers (`status` benennt die Art; siehe docs/technik.md „Bewertungsregeln“). */
 export type ContainerVerdict =
   | { status: "pinned" | "unsupported" | "pending" | "deferred" | "current" | "incomparable" | "incomplete" | "no_local_digest" | "not_public" }
   | { status: "error"; text: string }

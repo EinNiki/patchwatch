@@ -746,7 +746,7 @@ function Detail({ c, host, running, busy, onReview }: { c: HostCve; host: Host; 
 
 /**
  * Funde aus dem Software-Inventar (OSV) für diesen Host: Systempakete und Komponenten in Container-Images. Sie zählen
- * bewusst nicht zu „Offen“ (die Kacheln bewerten den laufenden Kernel, siehe README „Bewertungsregeln“), stehen aber
+ * bewusst nicht zu „Offen“ (die Kacheln bewerten den laufenden Kernel, siehe docs/technik.md „Bewertungsregeln“), stehen aber
  * hier, damit 0 offene Kernel-CVEs nicht wie „keine CVEs auf dem Host“ wirkt. Je Zeile ein Link auf die gefilterte Liste.
  */
 function OtherFindings({ hostId }: { hostId: number }) {
