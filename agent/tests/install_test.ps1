@@ -147,7 +147,8 @@ try {
     $result = Invoke-Order 'remove' 'WinMerge.WinMerge'
     Assert ($result.ok -and -not (& $installed)) 'WinMerge ist wieder entfernt'
 
-    & $install -Mode read-only
+    & $install -Mode read-only *>&1 | ForEach-Object { Write-Step "install.ps1: $_" }
+    Write-Step "zuletzt gemeldet: $([IO.File]::ReadAllText("$work\offer.json"))"
     Assert ([IO.File]::ReadAllText("$work\offer.json") -eq '{"allow":[]}') 'der Host hat sich als Write abgemeldet'
     Assert (-not (Test-Path "$dir\patchwatch-agent-write.exe") -and -not (Get-ScheduledTask -TaskName 'patchwatch-agent-write' -ErrorAction SilentlyContinue)) 'der Write-Agent ist weg'
     Assert ([bool](Get-ScheduledTask -TaskName 'patchwatch-agent')) 'der Lese-Agent bleibt'
