@@ -14,9 +14,16 @@ $tokenFile = Join-Path $work 'token'
 $token = 'ci-token-0123456789abcdef'
 [IO.File]::WriteAllText($tokenFile, $token)
 
+# Was bisher geschah; bei einem Fehler steht es als Hinweis am CI-Lauf, auch für Leser ohne Zugriff auf das Protokoll.
+$script:story = New-Object Collections.Generic.List[string]
+function Write-Step([string]$Text) {
+    $script:story.Add($Text)
+    Write-Host $Text
+}
+
 function Assert([bool]$Condition, [string]$Message) {
     if (-not $Condition) { throw "FEHLER: $Message" }
-    Write-Host "ok: $Message"
+    Write-Step "ok: $Message"
 }
 
 # Gibt dem Write-Agent einen Auftrag und wartet auf das Ergebnis, das er unter dem Systemkonto erreicht hat.
@@ -28,14 +35,18 @@ function Invoke-Order([string]$Action, [string[]]$Packages = @()) {
     $deadline = (Get-Date).AddMinutes(15)
     while (-not (Test-Path "$work\result.json")) {
         if ((Get-Date) -gt $deadline) {
-            Get-Content "$dir\write-state\*" -ErrorAction SilentlyContinue | Out-Host
+            Get-ChildItem "$dir\write-state" -File | ForEach-Object {
+                Write-Step "$($_.Name): $(Get-Content $_.FullName -Raw -ErrorAction SilentlyContinue)"
+            }
+            Get-Process | Where-Object { $_.ProcessName -match 'winget|patchwatch|msi|WinMerge|powershell' } |
+                ForEach-Object { Write-Step "Prozess: $($_.ProcessName) $($_.Id)" }
             throw "kein Ergebnis für $Action"
         }
         Start-Sleep -Seconds 1
     }
     $result = [IO.File]::ReadAllText("$work\result.json") | ConvertFrom-Json
-    Write-Host "--- $Action $Packages -> ok=$($result.ok) code=$($result.exit_code) reason=$($result.reason) $($result.detail)"
-    Write-Host $result.output
+    Write-Step "--- $Action $Packages -> ok=$($result.ok) code=$($result.exit_code) reason=$($result.reason) $($result.detail)"
+    Write-Step $result.output
     $result
 }
 
@@ -144,6 +155,11 @@ try {
     & $install -Uninstall
     Assert (-not (Test-Path $dir)) 'der Programmordner ist weg'
     Assert (-not (Get-ScheduledTask -TaskName 'patchwatch-agent*' -ErrorAction SilentlyContinue)) 'die Aufgaben sind weg'
+} catch {
+    $text = "$_`n$($_.ScriptStackTrace)`n" + ($script:story -join "`n")
+    if ($text.Length -gt 3500) { $text = "$_`n[...]`n" + $text.Substring($text.Length - 3000) }
+    Write-Host "::error title=Installer-Test::$($text.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A'))"
+    throw
 } finally {
     Stop-Job $server
     Remove-Job $server -Force
