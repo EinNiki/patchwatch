@@ -550,6 +550,7 @@ fn every_registered_route_is_in_the_matrix_or_explicitly_exempt() {
         "/auth/profile",
         "/auth/passkey/login/start",
         "/auth/passkey/login/finish",
+        "/auth/passkey/confirm/start",
         "/auth/passkeys",
         "/auth/passkeys/register/start",
         "/auth/passkeys/register/finish",

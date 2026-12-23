@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
 
 concurrency:
@@ -62,12 +62,12 @@ jobs:
         with:
           targets: x86_64-pc-windows-gnu
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo test --locked -p patchwatch-agent --target x86_64-pc-windows-gnu
-      - run: cargo build --release --locked -p patchwatch-agent --target x86_64-pc-windows-gnu
+      - run: cargo test --locked -p patchwatch-agent -p patchwatch-agent-write --target x86_64-pc-windows-gnu
+      - run: cargo build --release --locked -p patchwatch-agent -p patchwatch-agent-write --target x86_64-pc-windows-gnu
       # Windows PowerShell 5.1, weil Anwender das Skript damit starten.
-      - name: Installer (Bericht, Rechte, Update, Entfernen)
+      - name: Installer (Bericht, Rechte, Write mit echter Installation, Update, Entfernen)
         shell: powershell
-        run: agent/tests/install_test.ps1 -Exe target/x86_64-pc-windows-gnu/release/patchwatch-agent.exe
+        run: agent/tests/install_test.ps1 -Exe target/x86_64-pc-windows-gnu/release/patchwatch-agent.exe -WriteExe target/x86_64-pc-windows-gnu/release/patchwatch-agent-write.exe
 
   web:
     name: web (lint, typecheck, build)

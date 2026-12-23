@@ -1,9 +1,12 @@
-//! What this host allows: `/etc/patchwatch/write.toml`. The file belongs to root and is the last word: whatever the server
-//! asks for, an action or a package that is not listed here is refused.
+//! What this host allows: `/etc/patchwatch/write.toml`, on Windows `write.toml` next to the program. Only root or an
+//! administrator can change it, and it is the last word: whatever the server asks for, an action or a package that is not
+//! listed here is refused.
+#[cfg(unix)]
 use patchwatch_agent::checks::defs::Trust;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+#[cfg(unix)]
 pub const DEFAULT_PATH: &str = "/etc/patchwatch/write.toml";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,12 +26,13 @@ pub struct Policy {
     /// Nothing listed, nothing allowed.
     #[serde(default)]
     pub allow: Vec<Action>,
-    /// Packages that may be installed or removed. Without this list every package of the configured apt sources counts.
+    /// Packages that may be installed or removed. Without this list every package of the configured sources counts.
     pub packages: Option<Vec<String>>,
 }
 
 impl Policy {
     /// `None` if the file does not exist: then this host is not set up for writing.
+    #[cfg(unix)]
     pub fn load(path: &Path, trust: &Trust) -> Result<Option<Self>, String> {
         if !path.exists() {
             return Ok(None);
@@ -39,10 +43,22 @@ impl Policy {
             Some(Ok(d)) => trust.dirs_ok(&d)?,
             _ => return Err(format!("{}: Verzeichnis nicht lesbar", path.display())),
         }
-        let text = trust.read(path, "Freigabe")?;
-        toml::from_str(&text)
-            .map(Some)
-            .map_err(|e| format!("{}: {e}", path.display()))
+        Self::parse(path, &trust.read(path, "Freigabe")?).map(Some)
+    }
+
+    /// The installer puts the file next to the program, where only administrators may write. Whoever could change it there
+    /// could replace the program as well, so there is nothing more to check.
+    #[cfg(windows)]
+    pub fn load(path: &Path) -> Result<Option<Self>, String> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => Self::parse(path, &text).map(Some),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("{}: {e}", path.display())),
+        }
+    }
+
+    fn parse(path: &Path, text: &str) -> Result<Self, String> {
+        toml::from_str(text).map_err(|e| format!("{}: {e}", path.display()))
     }
 
     pub fn allows(&self, action: Action) -> bool {
@@ -56,7 +72,7 @@ impl Policy {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};

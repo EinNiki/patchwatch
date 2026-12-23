@@ -2240,7 +2240,16 @@ async fn osv_works_off_a_backlog(pool: PgPool) {
         .unwrap()
     };
     // An answer that belongs to another CVE is an error; the ones before it stay.
-    let broken = "UBUNTU-CVE-2026-2030".to_owned();
+    // Which 50 come first changes every six hours (see `gaps` in refresh.rs); they are asked in the order of their IDs.
+    let id: String = sqlx::query_scalar(
+        "SELECT id FROM (SELECT id FROM cves \
+           ORDER BY md5(id || floor(extract(epoch FROM now()) / 21600)::text), id LIMIT 50) run \
+         ORDER BY id COLLATE \"C\" OFFSET 9 LIMIT 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let broken = format!("UBUNTU-{id}");
     mock.lock()
         .unwrap()
         .osv_vulns
@@ -2248,7 +2257,7 @@ async fn osv_works_off_a_backlog(pool: PgPool) {
     let out = refresh_all(&st).await;
     assert!(matches!(out[0].1, Outcome::Updated { .. }), "{out:?}");
     let first = known().await;
-    assert!((1..50).contains(&first), "{first}");
+    assert_eq!(first, 9);
 
     mock.lock().unwrap().osv_vulns.remove(&broken);
     for _ in 0..2 {

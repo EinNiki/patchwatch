@@ -45,11 +45,10 @@ jobs:
             packages: musl-tools
             bins: patchwatch-agent patchwatch-agent-write
             suffix: aarch64-linux
-          # Windows: nur der Lese-Agent.
           - target: x86_64-pc-windows-gnu
             runner: ubuntu-latest
             packages: gcc-mingw-w64-x86-64
-            bins: patchwatch-agent
+            bins: patchwatch-agent patchwatch-agent-write
             suffix: x86_64-windows
             exe: .exe
     steps:
@@ -79,15 +78,18 @@ jobs:
         run: |
           cp agent/dist/install.sh dist/install.sh
           (cd dist && sha256sum install.sh > install.sh.sha256)
-      # Windows bringt kein minisign mit: install.ps1 trägt stattdessen Version und Prüfsumme des Programms in sich.
+      # Windows bringt kein minisign mit: install.ps1 trägt stattdessen Version und Prüfsummen der Programme in sich.
       - name: install.ps1 bereitstellen
         if: matrix.suffix == 'x86_64-windows'
         run: |
           hash="$(cut -d' ' -f1 dist/patchwatch-agent-x86_64-windows.exe.sha256)"
+          write="$(cut -d' ' -f1 dist/patchwatch-agent-write-x86_64-windows.exe.sha256)"
           sed -e "s/^\$Version = ''/\$Version = '$GITHUB_REF_NAME'/" -e "s/^\$ExeSha256 = ''/\$ExeSha256 = '$hash'/" \
+            -e "s/^\$WriteSha256 = ''/\$WriteSha256 = '$write'/" \
             agent/dist/install.ps1 > dist/install.ps1
           grep -qF "\$Version = '$GITHUB_REF_NAME'" dist/install.ps1
           grep -qF "\$ExeSha256 = '$hash'" dist/install.ps1
+          grep -qF "\$WriteSha256 = '$write'" dist/install.ps1
           (cd dist && sha256sum install.ps1 > install.ps1.sha256)
       # Signatur (minisign). VORAUSSETZUNG, einmalig: Geheimnis MINISIGN_SECRET_KEY im Repository anlegen (siehe
       # README, "Release-Signatur einrichten"). Fehlt es, bricht der Release ab: ungeprüfte Artefakte gibt es nicht.

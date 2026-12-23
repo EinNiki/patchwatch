@@ -35,5 +35,8 @@ test("windows commands download the script of the latest release and never carry
   assert.ok(renew.endsWith(" -NewToken"));
   const update = windowsCommand("https://x");
   assert.ok(update.endsWith("install.ps1"));
-  for (const c of [install, renew, update]) assert.ok(!c.includes("-TokenFile") && !c.includes("pw_"));
+  const write = windowsCommand("https://x", { server: "https://pw.example.org", mode: "write" });
+  assert.ok(write.endsWith(" -ServerUrl https://pw.example.org -Mode write"));
+  assert.ok(windowsCommand("https://x", { mode: "read-only" }).endsWith("install.ps1 -Mode read-only"));
+  for (const c of [install, renew, update, write]) assert.ok(!c.includes("-TokenFile") && !c.includes("pw_"));
 });

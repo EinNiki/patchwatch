@@ -252,6 +252,41 @@ pub(super) async fn reauth(
     Ok(())
 }
 
+/// One way to show that it is really you. Flattened into the body of a request.
+#[derive(Deserialize, Default)]
+pub struct Proof {
+    confirm_password: Option<String>,
+    /// Current code of the authenticator app.
+    confirm_code: Option<String>,
+    confirm_passkey: Option<super::passkey::Assertion>,
+}
+
+/// Like [`reauth`], but a passkey or the code of the app will do as well. For actions on hosts; what opens a way into an
+/// account keeps asking for the password. Both also work for accounts without a password here (OIDC, LDAP).
+pub(super) async fn reauth_any(st: &AppState, me: &Admin, proof: &Proof) -> ApiResult<()> {
+    let attempts = format!("reauth:{}", me.id);
+    let window = Duration::from_secs(600);
+    let (right, wrong) = if let Some(assertion) = &proof.confirm_passkey {
+        st.limiter.check(&attempts, 5, window)?;
+        let right = super::passkey::confirm(st, me.id, assertion).await?;
+        (right, "Der Passkey wurde nicht bestätigt")
+    } else if let Some(code) = &proof.confirm_code {
+        st.limiter.check(&attempts, 5, window)?;
+        let right = super::mfa::confirm(st, me.id, code).await?;
+        (
+            right,
+            "Der Code stimmt nicht oder wurde schon benutzt. Warte auf den nächsten Code.",
+        )
+    } else {
+        return reauth(st, &st.pool, me, proof.confirm_password.as_deref()).await;
+    };
+    if !right {
+        return Err(ApiError::Forbidden(wrong));
+    }
+    st.limiter.clear(&attempts);
+    Ok(())
+}
+
 /// Sperrt die aktiven Benutzer mit dem Recht `users.manage` (Reihenfolge nach ID, damit gleichzeitige Anfragen sich nicht
 /// verklemmen) und liefert (id, Anmeldeart). Wer verwalten darf, hängt von den wirksamen Rechten ab, nicht von der Rolle.
 async fn lock_admins(tx: &mut PgConnection) -> sqlx::Result<Vec<(i64, String)>> {

@@ -154,6 +154,7 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/profile", axum::routing::put(auth::profile_put))
         .route("/auth/passkey/login/start", post(passkey::login_start))
         .route("/auth/passkey/login/finish", post(passkey::login_finish))
+        .route("/auth/passkey/confirm/start", post(passkey::confirm_start))
         .route("/auth/passkeys", get(passkey::list))
         .route(
             "/auth/passkeys/register/start",

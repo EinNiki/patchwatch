@@ -225,6 +225,73 @@ async fn only_known_actions_and_real_package_names_are_accepted(pool: PgPool) {
     assert_eq!(api.jobs(id).await["items"], json!([]));
 }
 
+/// The code of the authenticator app confirms as well, but every code only once and no recovery code.
+#[sqlx::test(migrations = "./migrations")]
+async fn a_job_can_be_confirmed_with_a_two_factor_code(pool: PgPool) {
+    use patchwatch_server::totp;
+    let api = Api::new(pool).await;
+    let id = api.host("web1").await;
+    api.next("web1", &ALL).await;
+    let (status, setup) = api
+        .admin(
+            Method::POST,
+            "/auth/2fa/setup",
+            json!({"confirm_password": PASSWORD}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{setup}");
+    let secret = totp::base32_decode(setup["secret"].as_str().unwrap()).unwrap();
+    let step = u64::try_from(chrono::Utc::now().timestamp()).unwrap() / totp::STEP_SECS;
+    let code = |step| format!("{:06}", totp::code_for_step(&secret, step));
+    let (status, on) = api
+        .admin(
+            Method::POST,
+            "/auth/2fa/enable",
+            json!({"code": code(step - 1)}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{on}");
+    let path = format!("/hosts/{id}/patch-jobs");
+    let order = |code: String| {
+        let body = json!({"action": "upgrade_all", "confirm_code": code});
+        api.admin(Method::POST, &path, body)
+    };
+    let recovery = on["recovery_codes"][0].as_str().unwrap().to_owned();
+    assert_eq!(order(recovery).await.0, StatusCode::FORBIDDEN);
+    let (status, body) = order(code(step)).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    assert_eq!(order(code(step)).await.0, StatusCode::FORBIDDEN);
+}
+
+/// Windows names software by the ID of winget, which would be no package name on Linux and the other way round.
+#[sqlx::test(migrations = "./migrations")]
+async fn a_windows_host_takes_ids_of_winget(pool: PgPool) {
+    let api = Api::new(pool).await;
+    let (win, linux) = (api.host("pc1").await, api.host("web1").await);
+    sqlx::query("UPDATE hosts SET os_id = 'windows' WHERE id = $1")
+        .bind(win)
+        .execute(&api.pool)
+        .await
+        .unwrap();
+    api.next("pc1", &ALL).await;
+    api.next("web1", &ALL).await;
+    for (host, name) in [(win, "htop"), (win, "--id.x"), (linux, "7zip.7Zip")] {
+        let (status, body) = api.order(host, "install", &[name]).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{name} {body}");
+    }
+    let (status, body) = api.order(win, "install", &["Notepad++.Notepad++"]).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let job = api.next("pc1", &ALL).await;
+    assert_eq!(job["packages"], json!(["Notepad++.Notepad++"]));
+    // Codes of winget are negative.
+    let path = format!("{}/result", job["id"]);
+    let mut r = result(false);
+    r["exit_code"] = json!(-1_978_335_216);
+    r["reason"] = json!("no_machine_installer");
+    assert_eq!(api.agent("pc1", &path, r).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(api.jobs(win).await["items"][0]["exit_code"], -1_978_335_216);
+}
+
 /// A stolen session must not be enough to change a host.
 #[sqlx::test(migrations = "./migrations")]
 async fn a_job_needs_the_own_password(pool: PgPool) {
@@ -239,6 +306,23 @@ async fn a_job_needs_the_own_password(pool: PgPool) {
         let (status, _) = api.admin(Method::POST, &path, body).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
     }
+    // No passkey, no second factor: neither can be used to get around the password.
+    for body in [
+        json!({"action": "upgrade_all", "confirm_code": "000000"}),
+        json!({"action": "upgrade_all", "confirm_passkey": {"ceremony": "x", "credential": {
+            "id": "AA", "rawId": "AA", "type": "public-key",
+            "response": {"authenticatorData": "AA", "clientDataJSON": "AA", "signature": "AA"}}}}),
+    ] {
+        let (status, body) = api.admin(Method::POST, &path, body).await;
+        assert!(
+            status == StatusCode::FORBIDDEN || status == StatusCode::BAD_REQUEST,
+            "{status} {body}"
+        );
+    }
+    let (status, _) = api
+        .admin(Method::POST, "/auth/passkey/confirm/start", Value::Null)
+        .await;
+    assert_ne!(status, StatusCode::OK);
     // Reading the package lists anew changes nothing.
     let (status, _) = api
         .admin(Method::POST, &path, json!({"action": "refresh"}))

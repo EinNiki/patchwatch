@@ -1,10 +1,9 @@
 //! One run: hand over a result still waiting, ask the server for a job, run it, hand over its result.
 //!
-//! The state is written before apt starts and before anything is sent. A lost connection or a restart of the host
+//! The state is written before anything starts and before anything is sent. A lost connection or a restart of the host
 //! therefore neither runs a job twice nor hides how it ended.
-use crate::apt::{self, Apply, Done, Job, Reason};
+use crate::order::{Done, Job, Reason};
 use crate::policy::Policy;
-use patchwatch_agent::cmd::Runner;
 use patchwatch_agent::config::Config;
 use patchwatch_agent::error::AgentError;
 use patchwatch_agent::send::http_agent;
@@ -13,7 +12,7 @@ use serde_json::json;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-/// The end of apt's output says how it went; the beginning is package lists.
+/// The end of the output says how it went; the beginning is package lists.
 const MAX_OUTPUT: u64 = 64 * 1024;
 const MAX_ANSWER: u64 = 32 * 1024;
 const STATE: &str = "job.json";
@@ -53,7 +52,7 @@ fn post(
     }
 }
 
-/// End of the output without control characters (colours, progress bars).
+/// End of the output as a terminal would leave it: no control characters, of a progress bar only its last state.
 fn tail(log: &Path) -> String {
     let mut bytes = Vec::new();
     // Nothing readable means no output, not a failed job.
@@ -63,7 +62,12 @@ fn tail(log: &Path) -> String {
         f.take(MAX_OUTPUT).read_to_end(&mut bytes)
     });
     String::from_utf8_lossy(&bytes)
-        .chars()
+        .split_inclusive('\n')
+        .map(|line| {
+            let text = line.trim_end_matches(['\r', '\n']);
+            &line[text.rfind('\r').map_or(0, |i| i + 1)..]
+        })
+        .flat_map(str::chars)
         .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
         .collect()
 }
@@ -122,12 +126,13 @@ pub fn sign_off(cfg: &Config, token: &str) -> Result<(), AgentError> {
     post(cfg, token, "next", &json!({ "allow": [] })).map(|_| ())
 }
 
-pub fn run<S: Runner + Apply>(
+/// `execute` carries out the job and writes what the programs print into the file it is given.
+pub fn run(
     cfg: &Config,
     token: &str,
     policy: &Policy,
     dir: &Path,
-    sys: &S,
+    execute: impl FnOnce(&Job, &Policy, &Path) -> Done,
 ) -> Result<(), AgentError> {
     let lock = std::fs::File::create(dir.join("lock"))
         .map_err(|e| AgentError::Collect(format!("{}: {e}", dir.display())))?;
@@ -170,7 +175,7 @@ pub fn run<S: Runner + Apply>(
         exit_code,
         reason,
         detail,
-    } = apt::run(&job, policy, sys, &log);
+    } = execute(&job, policy, &log);
     println!(
         "Auftrag {}: {}",
         job.id,
@@ -246,26 +251,28 @@ mod tests {
 
     struct Fake {
         dir: PathBuf,
-        /// State of the job file while apt ran.
+        /// State of the job file while the job ran.
         during: RefCell<Vec<String>>,
     }
 
-    impl Runner for Fake {
-        fn run(&self, _: &str, args: &[&str]) -> Option<String> {
-            Some(format!("{}:\n  Candidate: 1\n", args.last()?))
-        }
-    }
-
-    impl Apply for Fake {
-        fn apt_get(&self, args: &[&str], log: &Path) -> std::io::Result<Option<i32>> {
+    impl Fake {
+        fn execute(&self, job: &Job, _: &Policy, log: &Path) -> Done {
             let state = std::fs::read_to_string(self.dir.join(STATE)).unwrap();
             self.during.borrow_mut().push(state);
-            let mut f = std::fs::File::options()
-                .append(true)
-                .create(true)
-                .open(log)?;
-            writeln!(f, "\x1b[1mran\x1b[0m {}\r", args.last().unwrap())?;
-            Ok(Some(0))
+            let text = format!("  1%\r100%\r\x1b[1mran\x1b[0m {}\r\n", job.packages[0]);
+            std::fs::write(log, text).unwrap();
+            Done {
+                ok: true,
+                exit_code: Some(0),
+                reason: None,
+                detail: None,
+            }
+        }
+
+        fn run(&self, cfg: &Config) -> Result<(), AgentError> {
+            run(cfg, "tok", &policy(), &self.dir, |j, p, l| {
+                self.execute(j, p, l)
+            })
         }
     }
 
@@ -292,7 +299,7 @@ mod tests {
     fn a_job_runs_once_and_its_result_is_sent() {
         let (cfg, seen) = mock(vec![(200, JOB), (200, "{}")]);
         let f = fake("once");
-        run(&cfg, "tok", &policy(), &f.dir, &f).unwrap();
+        f.run(&cfg).unwrap();
         let seen = seen.lock().unwrap();
         assert_eq!(seen[0], r#"/api/v1/agent/patch/next {"allow":["install"]}"#);
         let (path, body) = seen[1].split_once(' ').unwrap();
@@ -300,8 +307,8 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(body).unwrap();
         assert_eq!(v["ok"], true);
         assert_eq!(v["exit_code"], 0);
-        assert_eq!(v["output"], "[1mran[0m update\n[1mran[0m jq\n");
-        // Known as running before apt started, gone after the hand-over.
+        assert_eq!(v["output"], "[1mran[0m jq\n");
+        // Known as running before it started, gone after the hand-over.
         assert!(f.during.borrow()[0].contains("\"ok\":null"));
         assert!(!f.dir.join(STATE).exists() && !f.dir.join(LOG).exists());
     }
@@ -310,7 +317,7 @@ mod tests {
     fn nothing_to_do_leaves_no_traces() {
         let (cfg, seen) = mock(vec![(200, r#"{"job":null}"#)]);
         let f = fake("idle");
-        run(&cfg, "tok", &policy(), &f.dir, &f).unwrap();
+        f.run(&cfg).unwrap();
         assert_eq!(seen.lock().unwrap().len(), 1);
         assert!(f.during.borrow().is_empty() && !f.dir.join(STATE).exists());
     }
@@ -324,22 +331,22 @@ mod tests {
             (200, r#"{"job":null}"#),
         ]);
         let f = fake("retry");
-        assert!(run(&cfg, "tok", &policy(), &f.dir, &f).is_err());
+        assert!(f.run(&cfg).is_err());
         assert!(f.dir.join(STATE).exists());
-        run(&cfg, "tok", &policy(), &f.dir, &f).unwrap();
+        f.run(&cfg).unwrap();
         let seen = seen.lock().unwrap();
         assert_eq!(seen[1], seen[2], "the same result");
         assert!(seen[3].starts_with("/api/v1/agent/patch/next"));
-        assert_eq!(f.during.borrow().len(), 2, "update and install, once");
+        assert_eq!(f.during.borrow().len(), 1);
     }
 
     #[test]
     fn a_result_the_server_does_not_want_is_dropped() {
         let (cfg, _) = mock(vec![(200, JOB), (409, ""), (200, r#"{"job":null}"#)]);
         let f = fake("gone");
-        run(&cfg, "tok", &policy(), &f.dir, &f).unwrap();
+        f.run(&cfg).unwrap();
         assert!(!f.dir.join(STATE).exists());
-        run(&cfg, "tok", &policy(), &f.dir, &f).unwrap();
+        f.run(&cfg).unwrap();
     }
 
     #[test]
@@ -352,7 +359,7 @@ mod tests {
         )
         .unwrap();
         std::fs::write(f.dir.join(LOG), "Setting up jq\n").unwrap();
-        run(&cfg, "tok", &policy(), &f.dir, &f).unwrap();
+        f.run(&cfg).unwrap();
         let seen = seen.lock().unwrap();
         assert!(seen[0].starts_with("/api/v1/agent/patch/9/result "));
         assert!(seen[0].contains(r#""ok":false"#) && seen[0].contains(r#""reason":"interrupted""#));
@@ -366,7 +373,7 @@ mod tests {
         let f = fake("nostate");
         // Asked before the state can be written: a full or read-only disk must stop the job.
         std::fs::create_dir_all(f.dir.join(format!("{STATE}.new"))).unwrap();
-        assert!(run(&cfg, "tok", &policy(), &f.dir, &f).is_err());
+        assert!(f.run(&cfg).is_err());
         assert!(f.during.borrow().is_empty());
     }
 
@@ -376,7 +383,7 @@ mod tests {
         let f = fake("lock");
         let held = std::fs::File::create(f.dir.join("lock")).unwrap();
         held.lock().unwrap();
-        run(&cfg, "tok", &policy(), &f.dir, &f).unwrap();
+        f.run(&cfg).unwrap();
         assert!(seen.lock().unwrap().is_empty());
     }
 

@@ -188,6 +188,21 @@ pub fn valid_package(name: &str) -> bool {
         && !name.ends_with('-')
 }
 
+/// Is this the ID of a winget package, such as `7zip.7zip` or `Notepad++.Notepad++`? Two to eight parts of ASCII letters,
+/// digits, `+`, `-` and `_`. Narrower than winget itself; whatever passes can be neither an option nor a path.
+pub fn valid_winget_id(id: &str) -> bool {
+    let word = |b: u8| b.is_ascii_alphanumeric();
+    let part = |p: &str| {
+        (1..=32).contains(&p.len())
+            && p.bytes()
+                .all(|b| word(b) || matches!(b, b'+' | b'-' | b'_'))
+    };
+    id.len() <= 128
+        && id.bytes().next().is_some_and(word)
+        && (2..=8).contains(&id.split('.').count())
+        && id.split('.').all(part)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -307,5 +322,40 @@ mod tests {
             assert!(!valid_package(bad), "{bad:?}");
         }
         assert!(valid_package(&"a".repeat(128)) && !valid_package(&"a".repeat(129)));
+    }
+
+    #[test]
+    fn winget_ids_are_never_options_or_paths() {
+        for ok in [
+            "7zip.7zip",
+            "Notepad++.Notepad++",
+            "Microsoft.VCRedist.2015+.x64",
+            "Python.Python.3.13",
+            "OpenJS.NodeJS.LTS",
+            "Foo_Bar.Baz-1",
+        ] {
+            assert!(valid_winget_id(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "7zip",
+            ".",
+            "a.",
+            ".a",
+            "a..b",
+            "-a.b",
+            "--id.x",
+            "a b.c",
+            "a.b;c",
+            r"a.b\c",
+            "a/b.c",
+            "a.b\n",
+            "a.\"b",
+            "ä.b",
+            "a.b.c.d.e.f.g.h.i",
+        ] {
+            assert!(!valid_winget_id(bad), "{bad:?}");
+        }
+        assert!(!valid_winget_id(&format!("a.{}", "b".repeat(33))));
     }
 }

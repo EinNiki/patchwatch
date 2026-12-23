@@ -142,9 +142,9 @@ und mit eigenem Token.
 
 | | Read-only (Standard) | Write |
 |---|---|---|
-| Programm | `patchwatch-agent`, ohne Root | dasselbe **plus** `patchwatch-agent-write`, ein eigenes Programm mit Root-Rechten |
+| Programm | `patchwatch-agent`, ohne besondere Rechte | dasselbe **plus** `patchwatch-agent-write`, ein eigenes Programm mit vollen Rechten (Linux: root, Windows: System) |
 | Aufgabe | meldet Pakete, Updates, Container, Checks | installiert zusätzlich Updates und Software, wenn du es in der Oberfläche anforderst |
-| Führt etwas vom Server aus | nie | nur fünf feste apt-Aktionen, nie Befehle, Pfade oder Skripte |
+| Führt etwas vom Server aus | nie | nur fünf feste Aktionen, nie Befehle, Pfade oder Skripte |
 
 `install.sh` fragt bei der Erstinstallation nach der Art, ohne Terminal gilt Read-only. Vorgeben: `--mode read-only|write`.
 
@@ -156,9 +156,9 @@ sudo patchwatch-agent-update --mode write       # oder: --mode read-only
 
 Kennt ein älterer Agent die Option noch nicht, einmal den Installationsbefehl mit `--mode write` ausführen.
 
-**Patchmanagement** (Host-Seite → Reiter *Patchmanagement*, nur Debian und Ubuntu): Paketlisten aktualisieren,
+**Patchmanagement** (Host-Seite → Reiter *Patchmanagement*; Debian und Ubuntu mit apt, [Windows](#windows) mit winget): Paketlisten aktualisieren,
 Sicherheitsupdates oder alle Updates installieren, Software installieren oder entfernen. Nötig sind das Recht
-„Patchen“ (`hosts.patch`, von Haus aus nur Administratoren) und das eigene Passwort; jeder Auftrag steht im Protokoll.
+„Patchen“ (`hosts.patch`, von Haus aus nur Administratoren) und zur Bestätigung ein Passkey, der 2FA-Code oder das eigene Passwort; jeder Auftrag steht im Protokoll.
 Der Agent holt Aufträge selbst ab (kein offener Port am Host) und meldet Ergebnis und Ausgabe zurück.
 
 - **Der Host entscheidet:** `/etc/patchwatch/write.toml` nennt die erlaubten Aktionen (`allow`; Entfernen ist von Haus aus aus) und auf
@@ -168,7 +168,7 @@ Der Agent holt Aufträge selbst ab (kein offener Port am Host) und meldet Ergebn
 - **Neustarts:** Updates können Dienste neu starten, Docker-Pakete auch Container. Den Host selbst startet patchwatch nie neu.
 - Zieht das Entfernen andere Pakete mit, wird der Auftrag abgelehnt. Nicht abgeholte Aufträge verfallen nach einem Tag.
 
-### Windows (nur Read-only)
+### Windows
 
 Für 64-Bit-Windows ab Windows 10 / Server 2016. Unter **Agents → Agent hinzufügen** das System *Windows* wählen und den
 angezeigten Befehl in einer PowerShell „Als Administrator“ ausführen; er lädt `install.ps1` und fragt den Token ohne Anzeige ab.
@@ -177,12 +177,13 @@ angezeigten Befehl in einer PowerShell „Als Administrator“ ausführen; er l�
 powershell -ExecutionPolicy Bypass -File install.ps1 -ServerUrl https://patchwatch.example.org
 powershell -ExecutionPolicy Bypass -File install.ps1              # aktualisieren (dafür das neue install.ps1 laden)
 powershell -ExecutionPolicy Bypass -File install.ps1 -NewToken    # nach „Token erneuern“
+powershell -ExecutionPolicy Bypass -File install.ps1 -Mode write  # umstellen, oder: -Mode read-only
 powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 ```
 
 - **Meldet:** Windows-Version und Build, installierte Software (für alle Benutzer), offene Updates, ausstehender Neustart. Er
-  ändert nichts und öffnet keinen Port.
-- **Rechte:** zwei geplante Aufgaben unter dem Konto „Lokaler Dienst“, ohne Administratorrechte. Alles liegt in
+  öffnet keinen Port, und der Read-only-Agent ändert nichts.
+- **Rechte (Read-only):** zwei geplante Aufgaben unter dem Konto „Lokaler Dienst“, ohne Administratorrechte. Alles liegt in
   `C:\Program Files\patchwatch`; den Token lesen nur System, Administratoren und dieses Konto.
 - **Updates:** Der Agent fragt nur den Zwischenstand der letzten Windows-Suche ab und löst selbst keine Suche aus. Hat Windows
   noch nie gesucht, gelten die Updates als unbekannt, nicht als „keine“.
@@ -190,7 +191,14 @@ powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 - **Echtheit:** `install.ps1` enthält die SHA-256-Summe des dazugehörigen Programms und bricht bei Abweichung ab. Die
   minisign-Signatur (`.minisig`) liegt für eine Prüfung von Hand im Release.
 - **Fehlersuche:** `C:\Program Files\patchwatch\state\last-report.txt` und `last-checkin.txt` nennen das letzte Ergebnis.
-- Container, eigene Checks und Patchmanagement gibt es unter Windows noch nicht.
+- **Mit `-Mode write`** kommt `patchwatch-agent-write.exe` dazu, eine geplante Aufgabe unter dem Systemkonto. Erlaubt ist, was in
+  `C:\Program Files\patchwatch\write.toml` steht; Entfernen ist auch hier von Haus aus aus.
+  - **Software** kommt aus der Quelle von `winget`, mit der genauen ID (`7zip.7zip`; `winget search 7zip` zeigt sie), immer für alle
+    Benutzer. Ist sie schon da, wird sie aktualisiert. Programme, die es nur je Benutzer gibt, lehnt der Agent ab.
+  - `winget` ist bei Windows 10 (ab 1809), Windows 11 und Server 2025 dabei. Auf älteren Servern gehen nur Windows-Updates.
+  - **Windows-Updates:** Sicherheitsupdates oder alle. Eine neue Windows-Version und Updates mit Rückfragen lässt er aus.
+  - Neu gestartet wird nie; braucht ein Update einen Neustart, steht das beim Auftrag.
+- Container und eigene Checks gibt es unter Windows noch nicht.
 
 ### Agent einrichten: Schritt für Schritt und Beispiele
 

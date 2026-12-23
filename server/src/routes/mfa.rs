@@ -226,6 +226,18 @@ async fn check_code(st: &AppState, admin_id: i64, input: &str) -> ApiResult<Opti
     Ok(None)
 }
 
+/// Is this the current code of the authenticator app? Recovery codes do not count: they are for signing in without the app.
+pub(super) async fn confirm(st: &AppState, admin_id: i64, code: &str) -> ApiResult<bool> {
+    let digits: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+    if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Ok(false);
+    }
+    Ok(matches!(
+        check_code(st, admin_id, &digits).await?,
+        Some(Used::Totp)
+    ))
+}
+
 // ---------- Anmeldung: zweiter Schritt ----------
 
 #[derive(Deserialize)]

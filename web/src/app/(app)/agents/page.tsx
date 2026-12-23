@@ -70,7 +70,7 @@ function ModeChoice({ value, onChange }: { value: AgentMode; onChange: (mode: Ag
 function TokenStep({ name, token, system, rotated, mode = "read-only", onDone }: { name: string; token: string; system: System; rotated?: boolean; mode?: AgentMode; onDone: () => void }) {
   const t = useT();
   const windows = system === "windows";
-  const cmd = windows ? (rotated ? WINDOWS_TOKEN_COMMAND : windowsInstallHere()) : rotated ? SET_TOKEN_COMMAND : installHere(mode);
+  const cmd = windows ? (rotated ? WINDOWS_TOKEN_COMMAND : windowsInstallHere(mode)) : rotated ? SET_TOKEN_COMMAND : installHere(mode);
   return (
     <>
       <p className="mb-3 border-l-4 border-warn bg-warn-soft px-3 py-2 text-warn">
@@ -157,7 +157,7 @@ function AddDialog({ open, onClose, onCreated }: { open: boolean; onClose: () =>
             <span className="mb-1 block text-xs font-semibold text-fg2" aria-hidden="true">{t("hosts.agents.system")}</span>
             <FilterGroup label={t("hosts.agents.system")} value={system} onChange={setSystem} options={SYSTEMS} />
           </div>
-          {system === "windows" ? <p className="m-0 mb-3 text-xs text-fg2">{t("hosts.agents.winMode")}</p> : <ModeChoice value={mode} onChange={setMode} />}
+          <ModeChoice value={mode} onChange={setMode} />
           {error ? <div className="mb-3"><ErrorNote message={error} /></div> : null}
           <div className="flex justify-end gap-2">
             <Button onClick={close}>{t("common.cancel")}</Button>

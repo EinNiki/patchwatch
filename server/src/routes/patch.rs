@@ -1,10 +1,10 @@
 //! Patch management: jobs for hosts with the write agent (`patchwatch-agent-write`).
 //!
 //! The server cannot switch a host to writing. It learns from the write agent what the file on the host allows, and passes
-//! on nothing but one of the fixed actions and package names. A job is handed out once: whatever happened to it, a change to
+//! on nothing but one of the fixed actions and package names (Windows: IDs of winget). A job is handed out once: whatever happened to it, a change to
 //! a host is never repeated on its own.
 use super::agent::AgentHost;
-use super::users::reauth;
+use super::users::{reauth_any, Proof};
 use crate::audit;
 use crate::authz;
 use crate::error::{ApiError, ApiResult};
@@ -90,7 +90,7 @@ pub async fn list(
     ))
 }
 
-/// GET /patch-jobs/{id}: one job with the end of apt's output.
+/// GET /patch-jobs/{id}: one job with the end of its output.
 pub async fn get(
     _: Authed<authz::p::HostsRead>,
     State(st): State<AppState>,
@@ -114,16 +114,16 @@ pub async fn get(
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct NewJob {
     action: String,
     #[serde(default)]
     packages: Vec<String>,
-    confirm_password: Option<String>,
+    #[serde(flatten)]
+    proof: Proof,
 }
 
 impl NewJob {
-    fn check(&mut self) -> Result<(), &'static str> {
+    fn check(&mut self, windows: bool) -> Result<(), &'static str> {
         if !ACTIONS.contains(&self.action.as_str()) {
             return Err("Unbekannte Aktion");
         }
@@ -139,14 +139,21 @@ impl NewJob {
         if self.packages.is_empty() || self.packages.len() > MAX_PACKAGES {
             return Err("Bitte 1 bis 50 Pakete angeben");
         }
-        if !self.packages.iter().all(|p| debversion::valid_package(p)) {
+        if windows {
+            if !self.packages.iter().all(|p| debversion::valid_winget_id(p)) {
+                return Err(
+                    "Ungültige Paket-ID (gemeint ist die ID von winget, zum Beispiel 7zip.7zip)",
+                );
+            }
+        } else if !self.packages.iter().all(|p| debversion::valid_package(p)) {
             return Err("Ungültiger Paketname (erlaubt sind Kleinbuchstaben, Ziffern und + - .)");
         }
         Ok(())
     }
 }
 
-/// POST /hosts/{id}/patch-jobs: order a change. Everything but reading the package lists anew needs the own password.
+/// POST /hosts/{id}/patch-jobs: order a change. Everything but looking for updates has to be
+/// confirmed with the own password, a passkey or the code of the authenticator app.
 pub async fn create(
     CsrfAuthed(me, _): CsrfAuthed<authz::p::HostsPatch>,
     State(st): State<AppState>,
@@ -154,9 +161,15 @@ pub async fn create(
     Path(id): Path<i64>,
     Json(mut b): Json<NewJob>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    b.check().map_err(|why| ApiError::BadRequest(why.into()))?;
+    let os: Option<String> = sqlx::query_scalar("SELECT os_id FROM hosts WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&st.pool)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    b.check(os.as_deref() == Some("windows"))
+        .map_err(|why| ApiError::BadRequest(why.into()))?;
     if b.action != "refresh" {
-        reauth(&st, &st.pool, &me, b.confirm_password.as_deref()).await?;
+        reauth_any(&st, &me, &b.proof).await?;
     }
     let mut tx = st.pool.begin().await?;
     // Locked: the host may be switching back to read-only right now.
@@ -173,7 +186,7 @@ pub async fn create(
     };
     if !allow.contains(&b.action) {
         return Err(ApiError::Conflict(
-            "Der Host erlaubt diese Aktion nicht (/etc/patchwatch/write.toml).".into(),
+            "Der Host erlaubt diese Aktion nicht (write.toml auf dem Host).".into(),
         ));
     }
     expire(&mut *tx).await?;

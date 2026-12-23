@@ -26,8 +26,8 @@ use std::time::{Duration, Instant};
 use url::Url;
 use uuid::Uuid;
 use webauthn_rs::prelude::{
-    DiscoverableAuthentication, DiscoverableKey, Passkey, PasskeyAuthentication,
-    PasskeyRegistration, PublicKeyCredential, RegisterPublicKeyCredential,
+    AuthenticationResult, DiscoverableAuthentication, DiscoverableKey, Passkey,
+    PasskeyAuthentication, PasskeyRegistration, PublicKeyCredential, RegisterPublicKeyCredential,
 };
 use webauthn_rs::{Webauthn, WebauthnBuilder};
 
@@ -41,6 +41,11 @@ enum Pending {
         state: Box<PasskeyRegistration>,
     },
     Login {
+        admin_id: i64,
+        state: Box<PasskeyAuthentication>,
+    },
+    /// Confirmation of a sensitive action within a session (see `confirm`).
+    Confirm {
         admin_id: i64,
         state: Box<PasskeyAuthentication>,
     },
@@ -334,6 +339,95 @@ pub async fn set_password_login(
     Ok(Json(json!({"password_login_disabled": b.disabled})))
 }
 
+// ---------- Bestätigung ----------
+
+#[derive(Deserialize)]
+pub struct Assertion {
+    ceremony: String,
+    credential: PublicKeyCredential,
+}
+
+async fn own_passkeys(st: &AppState, admin_id: i64) -> ApiResult<Vec<Passkey>> {
+    let stored: Vec<Value> =
+        sqlx::query_scalar("SELECT credential FROM passkeys WHERE admin_id = $1")
+            .bind(admin_id)
+            .fetch_all(&st.pool)
+            .await?;
+    Ok(stored
+        .into_iter()
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect())
+}
+
+/// POST /auth/passkey/confirm/start: options for confirming one action with an own passkey.
+pub async fn confirm_start(
+    State(st): State<AppState>,
+    SelfCsrfAdmin(me): SelfCsrfAdmin,
+) -> ApiResult<Json<Value>> {
+    let window = Duration::from_secs(600);
+    st.limiter
+        .check(&format!("passkey-confirm:{}", me.id), 30, window)?;
+    let w = webauthn(&st)?;
+    let passkeys = own_passkeys(&st, me.id).await?;
+    if passkeys.is_empty() {
+        return Err(ApiError::Conflict(
+            "Für dein Konto ist kein Passkey angelegt".into(),
+        ));
+    }
+    let (options, state) = w
+        .start_passkey_authentication(&passkeys)
+        .map_err(|e| ApiError::Internal(anyhow::anyhow!("webauthn: {e}")))?;
+    let ceremony = put(Pending::Confirm {
+        admin_id: me.id,
+        state: Box::new(state),
+    })?;
+    Ok(Json(json!({"ceremony": ceremony, "options": options})))
+}
+
+/// Did the device of this very user answer? Counts once, and only for a ceremony that was started as a confirmation.
+pub(super) async fn confirm(st: &AppState, admin_id: i64, a: &Assertion) -> ApiResult<bool> {
+    let w = webauthn(st)?;
+    let Some(Pending::Confirm {
+        admin_id: owner,
+        state,
+    }) = take(&a.ceremony)
+    else {
+        return Ok(false);
+    };
+    if owner != admin_id {
+        return Ok(false);
+    }
+    match w.finish_passkey_authentication(&a.credential, &state) {
+        Ok(result) => used(st, admin_id, &result).await,
+        Err(_) => Ok(false),
+    }
+}
+
+/// Notes the use of a passkey and its counter (clone detection). `false` if it was deleted in the meantime.
+async fn used(st: &AppState, admin_id: i64, result: &AuthenticationResult) -> ApiResult<bool> {
+    let cred_id: Vec<u8> = result.cred_id().as_ref().to_vec();
+    let row: Option<(i64, Value)> = sqlx::query_as(
+        "UPDATE passkeys SET last_used_at = now() WHERE credential_id = $1 AND admin_id = $2 RETURNING id, credential",
+    )
+    .bind(&cred_id)
+    .bind(admin_id)
+    .fetch_optional(&st.pool)
+    .await?;
+    let Some((id, stored)) = row else {
+        return Ok(false);
+    };
+    if let Ok(mut key) = serde_json::from_value::<Passkey>(stored) {
+        if key.update_credential(result).unwrap_or(false) {
+            sqlx::query("UPDATE passkeys SET credential = $2 WHERE id = $1")
+                .bind(id)
+                .bind(serde_json::to_value(&key).map_err(anyhow::Error::from)?)
+                .execute(&st.pool)
+                .await?;
+        }
+    }
+    Ok(true)
+}
+
 // ---------- Anmeldung ----------
 
 #[derive(Deserialize)]
@@ -376,19 +470,10 @@ pub async fn login_start(
     .bind(&b.username)
     .fetch_optional(&st.pool)
     .await?;
-    let keys: Vec<(Vec<u8>, Value)> = match acct {
-        Some(id) => {
-            sqlx::query_as("SELECT credential_id, credential FROM passkeys WHERE admin_id = $1")
-                .bind(id)
-                .fetch_all(&st.pool)
-                .await?
-        }
+    let passkeys = match acct {
+        Some(id) => own_passkeys(&st, id).await?,
         None => vec![],
     };
-    let passkeys: Vec<Passkey> = keys
-        .into_iter()
-        .filter_map(|(_, v)| serde_json::from_value(v).ok())
-        .collect();
     if let (Some(admin_id), false) = (acct, passkeys.is_empty()) {
         let (options, state) = w
             .start_passkey_authentication(&passkeys)
@@ -433,26 +518,20 @@ pub async fn login_start(
     })))
 }
 
-#[derive(Deserialize)]
-pub struct LoginFinish {
-    ceremony: String,
-    credential: PublicKeyCredential,
-}
-
 pub async fn login_finish(
     State(st): State<AppState>,
     ClientIp(ip): ClientIp,
     headers: axum::http::HeaderMap,
-    Json(b): Json<LoginFinish>,
+    Json(b): Json<Assertion>,
 ) -> ApiResult<Response> {
     st.limiter
         .check_ip("passkey-fin", &ip, 20, Duration::from_secs(600))?;
     let w = webauthn(&st)?;
-    // Beide Wege liefern Konto, Ergebnis und die gespeicherte Zeile des benutzten Passkeys.
-    let (admin_id, result, row) = match take(&b.ceremony) {
+    // Beide Wege liefern Konto und Ergebnis.
+    let (admin_id, result) = match take(&b.ceremony) {
         Some(Pending::Login { admin_id, state }) => {
             let r = w.finish_passkey_authentication(&b.credential, &state);
-            (admin_id, r, None)
+            (admin_id, r)
         }
         Some(Pending::Discoverable { state }) => {
             // Konto und Schlüssel aus Benutzerkennung und Credential-ID der Antwort bestimmen.
@@ -460,8 +539,8 @@ pub async fn login_finish(
             else {
                 return Err(refused());
             };
-            let found: Option<(i64, i64, Value)> = sqlx::query_as(
-                "SELECT u.id, k.id, k.credential FROM passkeys k JOIN admin_users u ON u.id = k.admin_id \
+            let found: Option<(i64, Value)> = sqlx::query_as(
+                "SELECT u.id, k.credential FROM passkeys k JOIN admin_users u ON u.id = k.admin_id \
                  WHERE u.webauthn_handle::text = $1 AND k.credential_id = $2 \
                    AND u.status = 'active' AND u.deleted_at IS NULL",
             )
@@ -469,10 +548,10 @@ pub async fn login_finish(
             .bind(cred_id)
             .fetch_optional(&st.pool)
             .await?;
-            let Some((admin_id, pk_id, stored)) = found else {
+            let Some((admin_id, stored)) = found else {
                 return Err(refused());
             };
-            let Ok(key) = serde_json::from_value::<Passkey>(stored.clone()) else {
+            let Ok(key) = serde_json::from_value::<Passkey>(stored) else {
                 return Err(refused());
             };
             let r = w.finish_discoverable_authentication(
@@ -480,7 +559,7 @@ pub async fn login_finish(
                 *state,
                 &[DiscoverableKey::from(&key)],
             );
-            (admin_id, r, Some((pk_id, stored)))
+            (admin_id, r)
         }
         _ => return Err(refused()),
     };
@@ -501,30 +580,8 @@ pub async fn login_finish(
             return Err(e);
         }
     };
-    // Gespeicherten Zähler und Sicherungsstatus nachziehen (Klon-Erkennung).
-    let cred_id: Vec<u8> = result.cred_id().as_ref().to_vec();
-    let row: Option<(i64, Value)> =
-        match row {
-            Some(r) => Some(r),
-            None => sqlx::query_as(
-                "SELECT id, credential FROM passkeys WHERE credential_id = $1 AND admin_id = $2",
-            )
-            .bind(&cred_id)
-            .bind(admin_id)
-            .fetch_optional(&st.pool)
-            .await?,
-        };
-    let Some((pk_id, stored)) = row else {
+    if !used(&st, admin_id, &result).await? {
         return Err(refused());
-    };
-    if let Ok(mut key) = serde_json::from_value::<Passkey>(stored) {
-        if key.update_credential(&result).unwrap_or(false) {
-            sqlx::query("UPDATE passkeys SET credential = $2 WHERE id = $1")
-                .bind(pk_id)
-                .bind(serde_json::to_value(&key).map_err(anyhow::Error::from)?)
-                .execute(&st.pool)
-                .await?;
-        }
     }
     // Konto noch aktiv? (zwischen Start und Ende kann es gesperrt worden sein)
     let who: Option<(String, bool)> = sqlx::query_as(
@@ -536,10 +593,6 @@ pub async fn login_finish(
     let Some((username, must_change)) = who else {
         return Err(refused());
     };
-    sqlx::query("UPDATE passkeys SET last_used_at = now() WHERE id = $1")
-        .bind(pk_id)
-        .execute(&st.pool)
-        .await?;
     sqlx::query("UPDATE admin_users SET last_login_at = now() WHERE id = $1")
         .bind(admin_id)
         .execute(&st.pool)

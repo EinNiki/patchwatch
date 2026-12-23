@@ -1,46 +1,11 @@
 //! Turns a job into calls of apt. The programs and every option are fixed here; from the server come only the action and
 //! package names, and those have to exist under exactly that name in the apt sources of this host.
+use crate::order::{self, nothing_to_do, refuse, Done, Job, Reason};
 use crate::policy::{Action, Policy};
 use debversion::valid_package;
 use patchwatch_agent::cmd::Runner;
 use patchwatch_agent::collect::updates::{self, parse_apt_simulation, Kind};
-use serde::{Deserialize, Serialize};
 use std::path::Path;
-
-pub const MAX_PACKAGES: usize = 50;
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct Job {
-    pub id: i64,
-    pub action: Action,
-    #[serde(default)]
-    pub packages: Vec<String>,
-}
-
-/// Why a job did not run, or had nothing to do. A fixed key, translated by the web interface.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Reason {
-    ActionNotAllowed,
-    PackageNotAllowed,
-    InvalidPackage,
-    PackageNotFound,
-    /// Removing it would take other packages along.
-    WouldRemoveOthers,
-    NothingToDo,
-    StartFailed,
-    /// The program ended while the job was running, e.g. through a restart of the host.
-    Interrupted,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Done {
-    pub ok: bool,
-    pub exit_code: Option<i32>,
-    pub reason: Option<Reason>,
-    /// Names the reason refers to.
-    pub detail: Option<String>,
-}
 
 /// Runs `apt-get` with these arguments and appends its output to `log`. `None`: ended by a signal.
 pub trait Apply {
@@ -73,24 +38,6 @@ const OPTIONS: [&str; 10] = [
     "DPkg::Lock::Timeout=60",
 ];
 
-fn refuse(reason: Reason, detail: Option<&str>) -> Done {
-    Done {
-        ok: false,
-        exit_code: None,
-        reason: Some(reason),
-        detail: detail.map(str::to_owned),
-    }
-}
-
-fn nothing_to_do() -> Done {
-    Done {
-        ok: true,
-        exit_code: None,
-        reason: Some(Reason::NothingToDo),
-        detail: None,
-    }
-}
-
 fn apply(sys: &impl Apply, log: &Path, command: &[&str], packages: &[&str]) -> Done {
     let mut args = OPTIONS.to_vec();
     args.extend(command);
@@ -110,23 +57,10 @@ fn apply(sys: &impl Apply, log: &Path, command: &[&str], packages: &[&str]) -> D
 }
 
 pub fn run<S: Runner + Apply>(job: &Job, policy: &Policy, sys: &S, log: &Path) -> Done {
-    if !policy.allows(job.action) {
-        return refuse(Reason::ActionNotAllowed, None);
-    }
-    let names: Vec<&str> = job.packages.iter().map(String::as_str).collect();
-    if matches!(job.action, Action::Install | Action::Remove) {
-        if names.is_empty() || names.len() > MAX_PACKAGES {
-            return refuse(Reason::InvalidPackage, None);
-        }
-        for name in &names {
-            if !valid_package(name) {
-                return refuse(Reason::InvalidPackage, Some(name));
-            }
-            if !policy.allows_package(name) {
-                return refuse(Reason::PackageNotAllowed, Some(name));
-            }
-        }
-    }
+    let names = match order::check(job, policy, valid_package) {
+        Ok(names) => names,
+        Err(refused) => return *refused,
+    };
     // One unreachable source must not hold back the others: apt then works with the lists it has.
     if matches!(
         job.action,
@@ -216,6 +150,7 @@ pub fn run<S: Runner + Apply>(job: &Job, policy: &Policy, sys: &S, log: &Path) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::order::MAX_PACKAGES;
     use std::cell::RefCell;
 
     const JQ: &str = "jq:\n  Installed: (none)\n  Candidate: 1.7.1-6+deb13u4\n  Version table:\n";

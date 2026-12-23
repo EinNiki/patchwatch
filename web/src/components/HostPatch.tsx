@@ -7,15 +7,15 @@ import { CodeField } from "@/components/CopyButton";
 import { Dialog } from "@/components/Dialog";
 import { NavIcon } from "@/components/Icons";
 import { SectionHeader } from "@/components/PageHeader";
-import { ReauthDialog } from "@/components/Reauth";
+import { ReauthDialog, type Proof } from "@/components/Reauth";
 import { RelTime } from "@/components/RelTime";
 import { Empty, ErrorNote, Loading } from "@/components/States";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Mono } from "@/components/Version";
 import { useT } from "@/i18n";
-import { installHere, modeCommand } from "@/lib/agentCommands";
+import { installHere, modeCommand, windowsModeCommand } from "@/lib/agentCommands";
 import { api } from "@/lib/api";
-import { JOB_STATUS, PATCH_ACTIONS, actionLabel, isOpen, parsePackages, reasonText, type PatchAction, type PatchJob, type PatchState } from "@/lib/patch";
+import { JOB_STATUS, PATCH_ACTIONS, actionLabel, hasOutput, isOpen, parsePackages, reasonHint, reasonText, type PatchAction, type PatchJob, type PatchState } from "@/lib/patch";
 import { can } from "@/lib/roles";
 import { toast } from "@/lib/toastStore";
 import type { Host } from "@/lib/types";
@@ -28,12 +28,19 @@ const CONFIRM_TEXT = {
   remove: "hosts.patch.do.remove",
 } as const;
 type Confirmed = keyof typeof CONFIRM_TEXT;
+const CONFIRM_WINDOWS = {
+  upgrade_security: "hosts.patch.win.upgrade_security",
+  upgrade_all: "hosts.patch.win.upgrade_all",
+  install: "hosts.patch.win.install",
+  remove: "hosts.patch.win.remove",
+} as const satisfies Record<Confirmed, string>;
 
 /** Tab "Patchmanagement" of the host page: order changes on a host with the write agent and see what became of them. */
 export function HostPatch({ host }: { host: Host }) {
   const t = useT();
   const { me } = useAuth();
   const mayPatch = can(me.permissions, "hosts.patch");
+  const windows = host.os_id === "windows";
   const path = `/hosts/${host.id}/patch-jobs`;
   const state = useApi<PatchState>(path, 30_000, ["patch_job"], undefined, { keepPrevious: true });
   const [asking, setAsking] = useState<Confirmed | null>(null);
@@ -46,9 +53,9 @@ export function HostPatch({ host }: { host: Host }) {
   const open = data.items.some(isOpen);
   const forbidden = PATCH_ACTIONS.filter((a) => allow && !allow.includes(a));
 
-  async function order(action: PatchAction, body: { packages?: string[]; confirm_password?: string }, opts: { silent?: boolean; what?: string }) {
+  async function order(action: PatchAction, body: { packages?: string[] } & Proof, opts: { silent?: boolean; what?: string }) {
     await api.post(path, { action, ...body }, opts);
-    toast.success(t("hosts.patch.ordered", { action: actionLabel(action) }));
+    toast.success(t("hosts.patch.ordered", { action: actionLabel(action, windows) }));
     await state.reload();
   }
 
@@ -76,7 +83,7 @@ export function HostPatch({ host }: { host: Host }) {
         onClick={() => (action === "refresh" ? void refresh() : setAsking(action))}
       >
         {action === "refresh" ? <NavIcon name="refresh" /> : null}
-        {actionLabel(action)}
+        {actionLabel(action, windows)}
         {n ? ` (${n})` : ""}
       </Button>
     );
@@ -85,9 +92,7 @@ export function HostPatch({ host }: { host: Host }) {
   return (
     <section aria-labelledby="patch-h" className="min-w-0">
       <SectionHeader id="patch-h" title={t("hosts.patch.title")} />
-      {host.os_id === "windows" ? (
-        <p className="m-0 max-w-prose text-sm text-fg2">{t("hosts.patch.windows")}</p>
-      ) : allow ? (
+      {allow ? (
         <>
           {mayPatch ? <div className="mb-3 flex flex-wrap gap-2">{PATCH_ACTIONS.map(button)}</div> : <p className="m-0 mb-3 text-sm text-fg2">{t("hosts.patch.noRight")}</p>}
           <div className="mb-4 max-w-prose text-xs text-fg2">
@@ -95,22 +100,24 @@ export function HostPatch({ host }: { host: Host }) {
               {t("hosts.patch.seen")}: {data.seen_at ? <RelTime iso={data.seen_at} /> : t("hosts.patch.never")}
             </p>
             <p className="m-0 mt-1">
-              {t("hosts.patch.file")} <Mono>/etc/patchwatch/write.toml</Mono>.{" "}
-              {forbidden.length > 0 ? t("hosts.patch.notAllowed", { actions: forbidden.map(actionLabel).join(", ") }) : null}
+              {t("hosts.patch.file")} <Mono>{windows ? "C:\\Program Files\\patchwatch\\write.toml" : "/etc/patchwatch/write.toml"}</Mono>.{" "}
+              {forbidden.length > 0 ? t("hosts.patch.notAllowed", { actions: forbidden.map((a) => actionLabel(a, windows)).join(", ") }) : null}
             </p>
-            <p className="m-0 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span>{t("hosts.patch.back")}</span>
-              <CodeField inline text={modeCommand("read-only")} label={t("common.copyCommand")} />
-            </p>
+            <details className="mt-1">
+              <summary className="min-h-6 cursor-pointer max-md:min-h-11">{t("hosts.patch.back")}</summary>
+              <p className="m-0 my-1">{t(windows ? "hosts.patch.ro.step1Windows" : "hosts.patch.ro.step1")}</p>
+              <CodeField text={windows ? windowsModeCommand("read-only") : modeCommand("read-only")} label={t("common.copyCommand")} />
+            </details>
           </div>
         </>
       ) : (
-        <Migrate />
+        <Migrate windows={windows} />
       )}
-      {allow || data.items.length > 0 ? <Jobs items={data.items} mayPatch={mayPatch} reload={state.reload} /> : null}
+      {allow || data.items.length > 0 ? <Jobs windows={windows} items={data.items} mayPatch={mayPatch} reload={state.reload} /> : null}
       <OrderDialog
         action={asking}
         host={host.name}
+        windows={windows}
         onClose={() => setAsking(null)}
         run={(packages, confirm) => order(asking!, { packages, ...confirm }, { silent: true })}
       />
@@ -118,22 +125,39 @@ export function HostPatch({ host }: { host: Host }) {
   );
 }
 
-/** Read-only host: how to switch it over. */
-function Migrate() {
+/** Read-only host: installing has to be released on the host itself, once. */
+function Migrate({ windows }: { windows: boolean }) {
   const t = useT();
+  const [shown, setShown] = useState(false);
   return (
     <div className="mb-4 max-w-prose rounded-xs border border-line bg-surface p-3 text-sm">
       <h3 className="m-0 mb-1 text-sm font-semibold">{t("hosts.patch.ro.title")}</h3>
       <p className="m-0 mb-3 text-fg2">{t("hosts.patch.ro.text")}</p>
-      <p className="m-0 mb-1 text-xs font-semibold text-fg2">{t("hosts.patch.ro.command")}</p>
-      <CodeField className="mb-3" text={modeCommand("write")} label={t("common.copyCommand")} />
-      <p className="m-0 mb-1 text-xs font-semibold text-fg2">{t("hosts.patch.ro.older")}</p>
-      <CodeField text={installHere("write")} label={t("common.copyCommand")} />
+      {shown ? (
+        <>
+          <ol className="m-0 mb-2 list-decimal pl-5 text-fg2">
+            <li>{t(windows ? "hosts.patch.ro.step1Windows" : "hosts.patch.ro.step1")}</li>
+            <li>{t("hosts.patch.ro.step2")}</li>
+            <li>{t("hosts.patch.ro.step3")}</li>
+          </ol>
+          <CodeField text={windows ? windowsModeCommand("write") : modeCommand("write")} label={t("common.copyCommand")} />
+          {windows ? (
+            <p className="m-0 mt-2 text-xs text-fg2">{t("hosts.patch.ro.releaseWindows")}</p>
+          ) : (
+            <>
+              <p className="m-0 mt-3 mb-1 text-xs text-fg2">{t("hosts.patch.ro.older")}</p>
+              <CodeField text={installHere("write")} label={t("common.copyCommand")} />
+            </>
+          )}
+        </>
+      ) : (
+        <Button variant="primary" onClick={() => setShown(true)}>{t("hosts.patch.ro.show")}</Button>
+      )}
     </div>
   );
 }
 
-function OrderDialog({ action, host, run, onClose }: { action: Confirmed | null; host: string; run: (packages: string[], confirm: { confirm_password?: string }) => Promise<void>; onClose: () => void }) {
+function OrderDialog({ action, host, windows, run, onClose }: { action: Confirmed | null; host: string; windows: boolean; run: (packages: string[], confirm: Proof) => Promise<void>; onClose: () => void }) {
   const t = useT();
   const [text, setText] = useState("");
   const named = action === "install" || action === "remove";
@@ -143,38 +167,40 @@ function OrderDialog({ action, host, run, onClose }: { action: Confirmed | null;
     onClose();
   }
 
-  async function submit(confirm: { confirm_password?: string }) {
-    const { packages, invalid } = named ? parsePackages(text) : { packages: [], invalid: [] };
-    if (invalid.length > 0) throw new Error(t("hosts.patch.packagesInvalid", { names: invalid.join(", ") }));
+  const { packages, invalid } = named ? parsePackages(text, windows) : { packages: [], invalid: [] };
+
+  function check() {
+    if (invalid.length > 0) throw new Error(t(windows ? "hosts.patch.packagesInvalidWindows" : "hosts.patch.packagesInvalid", { names: invalid.join(", ") }));
     if (named && packages.length === 0) throw new Error(t("hosts.patch.packagesMissing"));
-    await run(packages, confirm);
   }
 
   return (
     <ReauthDialog
       open={action !== null}
-      title={action ? actionLabel(action) : ""}
+      title={action ? actionLabel(action, windows) : ""}
       confirmLabel={t("hosts.patch.start")}
       danger={action === "remove"}
-      run={submit}
+      anyWay
+      check={check}
+      run={(confirm) => run(packages, confirm)}
       onClose={close}
       fields={
         named ? (
           <div>
             <Field label={t("hosts.patch.packages")}>
-              <TextInput value={text} onChange={(e) => setText(e.target.value)} className="mono" placeholder="htop jq" autoComplete="off" autoCapitalize="none" spellCheck={false} autoFocus />
+              <TextInput value={text} onChange={(e) => setText(e.target.value)} className="mono" placeholder={windows ? "7zip.7zip" : "htop jq"} autoComplete="off" autoCapitalize="none" spellCheck={false} autoFocus />
             </Field>
-            <p className="m-0 mt-1 text-xs text-fg3">{t("hosts.patch.packagesHint")}</p>
+            <p className="m-0 mt-1 text-xs text-fg3">{t(windows ? "hosts.patch.packagesHintWindows" : "hosts.patch.packagesHint")}</p>
           </div>
         ) : undefined
       }
     >
-      {action ? `${t(CONFIRM_TEXT[action], { host })} ${t("hosts.patch.do.restart")}` : null}
+      {action ? `${t((windows ? CONFIRM_WINDOWS : CONFIRM_TEXT)[action], { host })} ${t(windows ? "hosts.patch.do.restartWindows" : "hosts.patch.do.restart")}` : null}
     </ReauthDialog>
   );
 }
 
-function Jobs({ items, mayPatch, reload }: { items: PatchJob[]; mayPatch: boolean; reload: () => Promise<void> }) {
+function Jobs({ windows, items, mayPatch, reload }: { windows: boolean; items: PatchJob[]; mayPatch: boolean; reload: () => Promise<void> }) {
   const t = useT();
   const [shown, setShown] = useState<PatchJob | null>(null);
 
@@ -208,8 +234,9 @@ function Jobs({ items, mayPatch, reload }: { items: PatchJob[]; mayPatch: boolea
             </thead>
             <tbody>
               {items.map((j) => {
-                const action = actionLabel(j.action);
+                const action = actionLabel(j.action, windows);
                 const reason = reasonText(j.reason);
+                const hint = reasonHint(j.reason, windows);
                 return (
                   <tr key={j.id}>
                     <td className="cell-primary">
@@ -224,13 +251,14 @@ function Jobs({ items, mayPatch, reload }: { items: PatchJob[]; mayPatch: boolea
                           {j.detail ? <>: <span className="mono">{j.detail}</span></> : null}
                         </span>
                       ) : null}
+                      {hint ? <span className="mt-0.5 block max-w-prose text-xs text-fg">{hint}</span> : null}
                     </td>
                     <td data-label={t("hosts.patch.col.time")} className="whitespace-nowrap"><RelTime iso={j.finished_at ?? j.started_at ?? j.created_at} /></td>
                     <td data-label={t("hosts.patch.col.by")}>{j.requested_by}</td>
                     <td className="cell-actions stacked:flex-[1_0_100%] stacked:empty:hidden">
                       {j.status === "queued" ? (
                         mayPatch ? <Button size="row" aria-label={t("hosts.patch.cancelAria", { action })} onClick={() => void cancel(j)}>{t("hosts.patch.cancel")}</Button> : null
-                      ) : j.status === "done" || j.status === "failed" ? (
+                      ) : hasOutput(j) ? (
                         <Button size="row" aria-haspopup="dialog" aria-label={t("hosts.patch.outputAria", { action })} onClick={() => setShown(j)}>{t("hosts.patch.output")}</Button>
                       ) : null}
                     </td>
@@ -241,7 +269,7 @@ function Jobs({ items, mayPatch, reload }: { items: PatchJob[]; mayPatch: boolea
           </table>
         </div>
       )}
-      <Dialog open={shown !== null} wide sizeKey="patch-output" title={shown ? t("hosts.patch.outputOf", { action: actionLabel(shown.action) }) : ""} onClose={() => setShown(null)}>
+      <Dialog open={shown !== null} wide sizeKey="patch-output" title={shown ? t("hosts.patch.outputOf", { action: actionLabel(shown.action, windows) }) : ""} onClose={() => setShown(null)}>
         {shown ? <Output id={shown.id} /> : null}
       </Dialog>
     </>

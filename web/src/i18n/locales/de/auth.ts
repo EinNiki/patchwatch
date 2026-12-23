@@ -458,4 +458,12 @@ export const auth = {
   "auth.login.or": "oder",
   "auth.login.passkey": "Mit Passkey anmelden",
   "auth.login.sso": "Mit {name} anmelden",
+  "auth.confirm.with": "Bestätigen mit",
+  "auth.confirm.passkey": "Passkey",
+  "auth.confirm.code": "2FA-Code",
+  "auth.confirm.password": "Passwort",
+  "auth.confirm.fresh": "Frische Anmeldung",
+  "auth.confirm.passkeyHint": "Nach dem Klick fragt dein Gerät nach Fingerabdruck, Gesicht, PIN oder Sicherheitsschlüssel.",
+  "auth.confirm.codeLabel": "Code aus deiner Authenticator-App",
+  "auth.confirm.more": "Mit einem Passkey oder 2FA (in deinem Konto einrichtbar) kannst du auch ohne Passwort bestätigen. Passkeys gehen nur über HTTPS.",
 } as const;

@@ -458,4 +458,12 @@ export const auth = {
   "auth.login.or": "or",
   "auth.login.passkey": "Sign in with passkey",
   "auth.login.sso": "Sign in with {name}",
+  "auth.confirm.with": "Confirm with",
+  "auth.confirm.passkey": "Passkey",
+  "auth.confirm.code": "2FA code",
+  "auth.confirm.password": "Password",
+  "auth.confirm.fresh": "Recent sign-in",
+  "auth.confirm.passkeyHint": "After the click your device asks for fingerprint, face, PIN or security key.",
+  "auth.confirm.codeLabel": "Code from your authenticator app",
+  "auth.confirm.more": "With a passkey or 2FA (set up in your account) you can also confirm without a password. Passkeys only work over HTTPS.",
 } as const;
