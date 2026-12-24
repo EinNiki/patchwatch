@@ -59,6 +59,14 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - run: sudo apt-get update && sudo apt-get install -y ${{ matrix.packages }}
+      # Der Agent meldet seine Version selbst; sie muss zum Release passen.
+      - name: Version prüfen
+        run: |
+          want="${GITHUB_REF_NAME#v}"; want="${want%%-*}"
+          for f in agent agent-write server; do
+            have="$(sed -n 's/^version = "\(.*\)"/\1/p' "$f/Cargo.toml" | head -n 1)"
+            [ "$have" = "$want" ] || { echo "::error::$f/Cargo.toml nennt $have, das Tag $want"; exit 1; }
+          done
       - name: Bauen
         run: |
           for bin in ${{ matrix.bins }}; do
@@ -161,6 +169,8 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
+          # v1.2.3-rc.1: zum Ausprobieren. "latest" und die automatischen Updates der Agents bleiben beim letzten Release.
+          prerelease: ${{ contains(github.ref_name, '-') }}
 
   images:
     name: Docker (${{ matrix.image }})
@@ -187,7 +197,7 @@ jobs:
           images: ghcr.io/einniki/patchwatch-${{ matrix.image }}
           tags: |
             type=semver,pattern={{version}}
-            type=raw,value=latest
+            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .

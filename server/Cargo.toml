@@ -1,6 +1,6 @@
 [package]
 name = "patchwatch-server"
-version = "0.1.0"
+version = "0.3.0"
 description = "patchwatch Server: Report-API, CVE-Abgleich, Benachrichtigungen"
 edition.workspace = true
 license.workspace = true

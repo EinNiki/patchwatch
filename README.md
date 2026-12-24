@@ -142,8 +142,8 @@ Dafür gibt es ein zweites, eigenes Programm. Ohne es kann patchwatch auf einem 
 | Installieren freigeben | `sudo patchwatch-switch write` | `& "$env:ProgramFiles\patchwatch\switch.cmd" write` |
 | Wieder nur lesen | `sudo patchwatch-switch read` | `& "$env:ProgramFiles\patchwatch\switch.cmd" read` |
 
-> **Ab dem nächsten Release:** `patchwatch-switch`, der Write-Agent und der Windows-Agent sind in Version 0.2.2 noch nicht enthalten. Bis dahin
-> melden die Befehle dafür „404“ oder „nicht gefunden“.
+> **Ab Version 0.3.0.** Kennt ein Rechner `patchwatch-switch` noch nicht, führe dort einmal den Installationsbefehl aus
+> [Agent einrichten](#agent-einrichten) neu aus; Token und Einstellungen bleiben.
 
 Danach findest du beim Host unter **Patchmanagement**: nach Updates suchen, Sicherheitsupdates oder alle Updates installieren, Software
 installieren oder entfernen. Jeder Auftrag, der etwas ändert, wird mit Passkey, 2FA-Code oder Passwort bestätigt und steht im Protokoll. Nötig ist
@@ -318,7 +318,7 @@ Die Datenbank wird beim Start angepasst. Ein Weg zurück auf eine ältere Versio
 |---|---|
 | `latest` | aktueller Stand von `main` |
 | `dev` | Entwicklungsstand |
-| `0.2.2` | feste Version aus einem Release |
+| `0.3.0` | feste Version aus einem Release |
 
 Alle patchwatch-Dienste müssen denselben Tag haben. Agents aktualisierst du getrennt mit `sudo patchwatch-agent-update`.
 

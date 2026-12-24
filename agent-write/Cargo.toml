@@ -1,6 +1,6 @@
 [package]
 name = "patchwatch-agent-write"
-version = "0.1.2"
+version = "0.3.0"
 description = "The writing part of the patchwatch agent: installs updates and software on request"
 edition.workspace = true
 license.workspace = true
